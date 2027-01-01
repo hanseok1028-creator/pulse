@@ -11,8 +11,16 @@
 	    캐릭터에 붉은 색 Highlight를 아주 짧게(0.18초) 번쩍여 가벼운 피드백을 줍니다.
 	  · clear() — 위 연출로 만든 인스턴스를 모두 정리합니다.
 
-	아직 하지 않는 것 (3~4단계)
-	  · 실드 켜짐/꺼짐, 무기 발사 총구 섬광, 피격·제거 연출, 카메라 흔들림, 사운드
+	아직 하지 않는 것 (4단계)
+	  · 무기 발사 총구 섬광, 피격·제거 연출, 카메라 흔들림, 사운드
+
+	3단계에서 붙인 것 (실드 로컬 강조 훅 · 선택적)
+	  · 3D 실드 구체는 서버 ShieldVisualService가 캐릭터에 부착해 모든 클라이언트에 복제됩니다.
+	    여기서는 추가로 내 캐릭터에만 짧은 강조를 넣습니다.
+	  · playShield(active, position?) — 켜짐(true): 실드 색 Highlight + 펄스 색 테두리 페이드 /
+	    꺼짐(false): 얇은 마무리 강조
+	  · playShieldDenied(reason?) — 실드 요청 거부(에너지 부족 · 쿨다운 · 이미 활성 등): 붉은 Highlight
+	  · playShieldBlocked(position?) — 실드에 막힌 공격 피드백: 위치에 실드 색 소구가 잠깐 번쩍
 
 	원칙
 	  · 연출은 "보이는 것"만 담당합니다. 피해량·에너지·점수 같은 게임 값은 절대 바꾸지 않습니다.
@@ -21,6 +29,7 @@
 
 local Players = game:GetService("Players")
 local TweenService = game:GetService("TweenService")
+local Workspace = game:GetService("Workspace")
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Config = require(ReplicatedStorage.PulseShared.Config)
@@ -96,7 +105,7 @@ function EffectsController.init(): ()
 	print(
 		"[PulseClient] EffectsController 초기화 — 펄스 색상 "
 			.. EffectsController.getPulseColorHex()
-			.. " (대시 Highlight·Trail 연출 준비 완료)"
+			.. " (대시 Highlight·Trail, 실드 강조 훅 준비 완료)"
 	)
 end
 
@@ -222,12 +231,89 @@ function EffectsController.playDashFailed(_reason: string?): ()
 end
 
 -- ────────────────────────────────────────────────────────────────
--- 공개 API: 3~4단계에서 구현할 연출 (시그니처만 유지)
+-- 공개 API: 4단계에서 구현할 연출 (시그니처만 유지)
 -- ────────────────────────────────────────────────────────────────
 
--- 실드 켜짐/꺼짐 연출
-function EffectsController.playShield(_active: boolean, _position: Vector3?): ()
-	-- 3단계: 구형 Highlight/Beam과 펄스 색광을 켜고 끕니다.
+-- 실드 켜짐/꺼짐 로컬 강조 (3단계). 3D 구체 자체는 서버 ShieldVisualService가 모든 클라이언트에 복제합니다.
+--   active = true  → 실드 색 Highlight + 펄스 색 테두리 페이드아웃(0.35초)
+--   active = false → 실드 색 Highlight 짧은 마무리(0.2초)
+function EffectsController.playShield(active: boolean, _position: Vector3?): ()
+	if not initialized then
+		return
+	end
+	local target = getLocalCharacter()
+	if target == nil then
+		return
+	end
+	local shieldColor = Color3.fromHex(Config.UI.ShieldColor)
+	local highlight = makeHighlight(target, "PulseShieldHighlight", shieldColor, 0.7)
+	if highlight == nil then
+		return
+	end
+	if active then
+		highlight.OutlineColor = pulseColor
+		fadeOutAndDestroy(highlight, 0.35, { FillTransparency = 1, OutlineTransparency = 1 })
+	else
+		fadeOutAndDestroy(highlight, 0.2, { FillTransparency = 1, OutlineTransparency = 1 })
+	end
+end
+
+-- 실드 요청 거부(에너지 부족 · 쿨다운 · 이미 활성 등) 가벼운 피드백: 붉은 Highlight 짧게.
+function EffectsController.playShieldDenied(_reason: string?): ()
+	if not initialized then
+		return
+	end
+	local target = getLocalCharacter()
+	if target == nil then
+		return
+	end
+	local denyColor = Color3.fromHex(Config.UI.EnergyLowColor)
+	local highlight = makeHighlight(target, "PulseShieldDenied", denyColor, 0.45)
+	if highlight ~= nil then
+		highlight.OutlineTransparency = 0.1
+		fadeOutAndDestroy(highlight, 0.18, { FillTransparency = 1, OutlineTransparency = 1 })
+	end
+end
+
+-- 실드에 막힌 공격 피드백(3단계): 위치가 있으면 그 지점에 실드 색 소구가 잠깐 번졌다 사라집니다.
+-- 위치가 없으면 내 캐릭터에 실드 색 Highlight.
+function EffectsController.playShieldBlocked(position: Vector3?): ()
+	if not initialized then
+		return
+	end
+	local shieldColor = Color3.fromHex(Config.UI.ShieldColor)
+	if position == nil then
+		local target = getLocalCharacter()
+		if target == nil then
+			return
+		end
+		local highlight = makeHighlight(target, "PulseShieldBlocked", shieldColor, 0.5)
+		if highlight ~= nil then
+			fadeOutAndDestroy(highlight, 0.22, { FillTransparency = 1, OutlineTransparency = 1 })
+		end
+		return
+	end
+	local ok, err = pcall(function()
+		local burst = Instance.new("Part")
+		burst.Name = "PulseShieldBlockedBurst"
+		burst.Shape = Enum.PartType.Ball
+		burst.Size = Vector3.new(2.6, 2.6, 2.6)
+		burst.Position = position
+		burst.Anchored = true
+		burst.CanCollide = false
+		burst.CanTouch = false
+		burst.CanQuery = false
+		burst.CastShadow = false
+		burst.Material = Enum.Material.Neon
+		burst.Color = shieldColor
+		burst.Transparency = 0.25
+		burst.Parent = Workspace
+		track(burst)
+		fadeOutAndDestroy(burst, 0.25, { Transparency = 1 })
+	end)
+	if not ok then
+		warn("[PulseClient] EffectsController: 실드 차단 연출 실패 — " .. tostring(err))
+	end
 end
 
 -- 무기 발사 연출

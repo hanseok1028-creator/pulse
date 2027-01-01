@@ -12,6 +12,7 @@ __pycache__/
 # ── 배포용 압축 파일 (GitHub에는 소스만 올립니다) ──
 PULSE-phase1.zip
 PULSE-phase2.zip
+PULSE-phase3.zip
 
 # ── OS / 편집기 ──
 .DS_Store

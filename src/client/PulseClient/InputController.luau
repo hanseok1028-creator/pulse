@@ -15,7 +15,12 @@
 	      - 왼쪽 가상 조이스틱(터치 드래그 → 아날로그 이동 벡터 → 카메라 기준 상대 방향으로 Humanoid:Move)
 	      - 오른쪽 점프 버튼(누르면 Humanoid.Jump = true)
 	      - 오른쪽 대시 버튼(서버에 Dash 요청, 쿨다운 중 남은 초 / 에너지 부족 시 "부족" + 어두운 오버레이)
-	      - 공격(발사) 버튼은 3단계에서 추가합니다.
+
+	3단계에서 추가한 것 (실드)
+	  · PC: E 키 → 서버에 Shield 요청(Config.Input.Desktop.Shield = { "E" })
+	  · 모바일: 점프 버튼 바로 위에 실드 버튼(72px, Config.UI.ShieldButtonColor) 추가.
+	      쿨다운 중에는 남은 초 + 어두운 오버레이, 활성 중에는 강조 테두리(UIStroke) + 남은 유지 시간,
+	      에너지 부족(<40)이면 "부족" + 비활성 색. 공격(발사) 버튼 자리(대시 버튼 왼쪽)는 비워 둡니다(4단계).
 	  · 기본 Roblox 모바일 TouchGui(썸네일 스틱·점프 버튼)와 겹치지 않도록
 	    PlayerScripts의 PlayerModule:GetControls():Disable()로 기본 모바일 컨트롤을 끕니다.
 	    (카메라 터치 회전은 Roblox 기본 CameraModule이 그대로 담당합니다. 실패하면 경고만 남기고 계속 진행)
@@ -57,6 +62,7 @@ local joystickInput: Vector2 = Vector2.zero
 local activeTouch: InputObject? = nil
 local wasMoving = false
 local lastDashRequestAt = 0
+local lastShieldRequestAt = 0
 
 local dashStatusCooldown = 0
 
@@ -70,6 +76,10 @@ local jumpButton: TextButton? = nil
 local dashButton: TextButton? = nil
 local dashOverlay: Frame? = nil
 local dashLabel: TextLabel? = nil
+local shieldButton: TextButton? = nil
+local shieldOverlay: Frame? = nil
+local shieldLabel: TextLabel? = nil
+local shieldStroke: UIStroke? = nil
 
 local connections: { RBXScriptConnection } = {}
 
@@ -92,6 +102,7 @@ local KEY_CODES: { [string]: Enum.KeyCode } = {
 	LeftShift = Enum.KeyCode.LeftShift,
 	RightShift = Enum.KeyCode.RightShift,
 	Q = Enum.KeyCode.Q,
+	E = Enum.KeyCode.E,
 }
 
 -- ────────────────────────────────────────────────────────────────
@@ -206,6 +217,8 @@ local function connectPCInput(): ()
 			setSprint(true)
 		elseif matchesBinding(input, Config.Input.Desktop.Dash) then
 			InputController.requestDash()
+		elseif matchesBinding(input, Config.Input.Desktop.Shield) then
+			InputController.requestShield()
 		end
 	end))
 
@@ -342,6 +355,55 @@ local function buildTouchControls(): ()
 	label.ZIndex = 2
 	label.Parent = dash
 	dashLabel = label
+
+	-- ── 점프 바로 위: 실드 버튼 (+ 어두운 오버레이, 쿨다운/부족 숫자, 활성 중 강조 테두리) ──
+	-- 공격(발사) 버튼 자리는 대시 버튼 왼쪽(x = 1, -(safe + 2 × (buttonSize + gap)))을 비워 둡니다 — 4단계에서 추가.
+	local shield = Instance.new("TextButton")
+	shield.Name = "ShieldButton"
+	shield.AnchorPoint = Vector2.new(1, 1)
+	shield.Position = UDim2.new(1, -safe, 1, -(safe + buttonSize + gap))
+	shield.Size = UDim2.fromOffset(buttonSize, buttonSize)
+	shield.BackgroundColor3 = Color3.fromHex(ui.ShieldButtonColor)
+	shield.BackgroundTransparency = 0.05
+	shield.BorderSizePixel = 0
+	shield.AutoButtonColor = true
+	shield.Text = ""
+	shield.Parent = gui
+	makeCorner(shield, buttonSize / 2)
+	shieldButton = shield
+
+	local shieldOverlayFrame = Instance.new("Frame")
+	shieldOverlayFrame.Name = "ShieldCooldownOverlay"
+	shieldOverlayFrame.Size = UDim2.fromScale(1, 1)
+	shieldOverlayFrame.BackgroundColor3 = Color3.fromHex(ui.CooldownOverlayColor)
+	shieldOverlayFrame.BackgroundTransparency = 1
+	shieldOverlayFrame.BorderSizePixel = 0
+	shieldOverlayFrame.ZIndex = 1
+	shieldOverlayFrame.Parent = shield
+	makeCorner(shieldOverlayFrame, buttonSize / 2)
+	shieldOverlay = shieldOverlayFrame
+
+	local shieldText = Instance.new("TextLabel")
+	shieldText.Name = "ShieldLabel"
+	shieldText.Size = UDim2.fromScale(1, 1)
+	shieldText.BackgroundTransparency = 1
+	shieldText.Font = Enum.Font.GothamBold
+	shieldText.TextSize = 18
+	shieldText.TextColor3 = Color3.fromHex(ui.TextColor)
+	shieldText.Text = "실드"
+	shieldText.ZIndex = 2
+	shieldText.Parent = shield
+	shieldLabel = shieldText
+
+	-- 활성 중 강조 테두리(평소에는 두께 0 → 보이지 않음)
+	local stroke = Instance.new("UIStroke")
+	stroke.Name = "ShieldActiveStroke"
+	stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	stroke.Color = Color3.fromHex(ui.TextColor)
+	stroke.Thickness = 0
+	stroke.Transparency = 1
+	stroke.Parent = shield
+	shieldStroke = stroke
 end
 
 local function updateJoystick(touchPosition: Vector3): ()
@@ -424,6 +486,16 @@ local function connectMobileInput(): ()
 				return
 			end
 			InputController.requestDash()
+		end))
+	end
+
+	local shield = shieldButton
+	if shield ~= nil then
+		track(shield.InputBegan:Connect(function(input: InputObject)
+			if not enabled or not isPressInput(input) then
+				return
+			end
+			InputController.requestShield()
 		end))
 	end
 end
@@ -535,6 +607,10 @@ function InputController.init(options: InitOptions?): ()
 	dashButton = nil
 	dashOverlay = nil
 	dashLabel = nil
+	shieldButton = nil
+	shieldOverlay = nil
+	shieldLabel = nil
+	shieldStroke = nil
 
 	platform = InputController.detectPlatform()
 	enabled = true
@@ -545,6 +621,7 @@ function InputController.init(options: InitOptions?): ()
 	activeTouch = nil
 	wasMoving = false
 	lastDashRequestAt = 0
+	lastShieldRequestAt = 0
 	dashStatusCooldown = 0
 	sendAction = if options ~= nil then options.sendAction else nil
 
@@ -565,7 +642,7 @@ function InputController.init(options: InitOptions?): ()
 	print(
 		"[PulseClient] InputController 초기화 — 플랫폼 "
 			.. platform
-			.. (if platform == "Mobile" then " (가상 조이스틱·점프·대시 버튼 생성)" else " (WASD·Space 기본, Shift 달리기, Q 대시)")
+			.. (if platform == "Mobile" then " (가상 조이스틱·점프·대시·실드 버튼 생성)" else " (WASD·Space 기본, Shift 달리기, Q 대시, E 실드)")
 			.. ", 1인당 초당 요청 상한 "
 			.. tostring(Config.Input.MaxActionsPerSecond)
 			.. "회"
@@ -687,6 +764,77 @@ function InputController.setDashStatus(cooldownRemaining: number, energyEnough: 
 	end
 end
 
+-- 3단계: 실드 요청을 서버로 보냅니다. (PC E / 모바일 실드 버튼 공용 · payload 없음)
+-- 반환: 실제로 요청을 보냈으면 true (짧은 연속 탭은 0.15초 디바운스로 무시)
+function InputController.requestShield(): boolean
+	if not enabled then
+		return false
+	end
+	local send = sendAction
+	if send == nil then
+		return false
+	end
+	local now = os.clock()
+	if now - lastShieldRequestAt < 0.15 then
+		return false
+	end
+	lastShieldRequestAt = now
+	send(Constants.Actions.Shield, nil)
+	return true
+end
+
+-- 3단계: 실드 버튼 표시 갱신.
+--   활성 중 → 강조 테두리 + 남은 유지 시간 / 쿨다운 → 남은 초 + 어두운 오버레이 /
+--   에너지 부족(<40) → "부족" + 비활성 색 / 그 외 → "실드"
+function InputController.setShieldStatus(active: boolean, remaining: number, cooldownRemaining: number, energyEnough: boolean): ()
+	local button = shieldButton
+	local overlay = shieldOverlay
+	local label = shieldLabel
+	local stroke = shieldStroke
+	if button == nil or overlay == nil or label == nil then
+		return
+	end
+
+	local ui = Config.UI
+	if active then
+		label.Text = string.format("%.1f", math.max(0, remaining))
+		label.TextColor3 = Color3.fromHex(ui.TextColor)
+		button.BackgroundColor3 = Color3.fromHex(ui.ShieldButtonColor)
+		overlay.BackgroundTransparency = 1
+		if stroke ~= nil then
+			stroke.Thickness = 3
+			stroke.Transparency = 0.05
+		end
+	elseif cooldownRemaining > 0.05 then
+		label.Text = string.format("%.1f", cooldownRemaining)
+		label.TextColor3 = Color3.fromHex(ui.TextColor)
+		button.BackgroundColor3 = Color3.fromHex(ui.TouchButtonDisabledColor)
+		overlay.BackgroundTransparency = 0.35
+		if stroke ~= nil then
+			stroke.Thickness = 0
+			stroke.Transparency = 1
+		end
+	elseif not energyEnough then
+		label.Text = "부족"
+		label.TextColor3 = Color3.fromHex(ui.EnergyLowColor)
+		button.BackgroundColor3 = Color3.fromHex(ui.TouchButtonDisabledColor)
+		overlay.BackgroundTransparency = 0.45
+		if stroke ~= nil then
+			stroke.Thickness = 0
+			stroke.Transparency = 1
+		end
+	else
+		label.Text = "실드"
+		label.TextColor3 = Color3.fromHex(ui.TextColor)
+		button.BackgroundColor3 = Color3.fromHex(ui.ShieldButtonColor)
+		overlay.BackgroundTransparency = 1
+		if stroke ~= nil then
+			stroke.Thickness = 0
+			stroke.Transparency = 1
+		end
+	end
+end
+
 function InputController.destroy(): ()
 	disconnectAll()
 	local gui = touchGui
@@ -701,6 +849,10 @@ function InputController.destroy(): ()
 	dashButton = nil
 	dashOverlay = nil
 	dashLabel = nil
+	shieldButton = nil
+	shieldOverlay = nil
+	shieldLabel = nil
+	shieldStroke = nil
 	enabled = false
 	moveVector = Vector3.zero
 	aimDirection = Vector3.zero

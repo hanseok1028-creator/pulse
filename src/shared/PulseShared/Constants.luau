@@ -19,7 +19,7 @@
 
 local Constants = {}
 
-Constants.Version = "0.2.0-phase2"
+Constants.Version = "0.3.0-phase3"
 
 -- ────────────────────────────────────────────────────────────────
 -- Remote 이름
@@ -104,6 +104,11 @@ Constants.Attributes = {
 	Energy = "Pulse_Energy",
 	MaxEnergy = "Pulse_MaxEnergy",
 	ShieldActive = "Pulse_ShieldActive",
+	ShieldRemaining = "Pulse_ShieldRemaining", -- 3단계: 실드 남은 유지 시간(초)
+	ShieldCooldown = "Pulse_ShieldCooldown", -- 3단계: 실드 재사용 대기 남은 시간(초)
+	ChargingZone = "Pulse_ChargingZone", -- 3단계: "A"|"B"|"C"|"" (구역 밖)
+	ChargingRate = "Pulse_ChargingRate", -- 3단계: 구역 추가 회복량(/s), 밖이면 0
+	PulseColor = "Pulse_PulseColor", -- 3단계: 플레이어 개인 펄스 색 "#RRGGBB" (실드 구체 색)
 	TeamId = "Pulse_TeamId",
 	WeaponId = "Pulse_WeaponId",
 	IsAlive = "Pulse_IsAlive",
@@ -112,9 +117,13 @@ Constants.Attributes = {
 
 	-- 맵 파트에 붙는 값
 	ZoneId = "Pulse_ZoneId",
+	ZoneLabel = "Pulse_ZoneLabel", -- 3단계: 충전 구역 "A"|"B"|"C"
 	ZoneRegen = "Pulse_ZoneRegen",
+	ZoneOccupied = "Pulse_ZoneOccupied", -- 3단계: 지금 이 구역을 쓰는 플레이어가 있는가(boolean)
+	OccupiedCount = "Pulse_OccupiedCount", -- 3단계: 이 구역을 쓰는 플레이어 수(number)
 	SpawnIndex = "Pulse_SpawnIndex",
 	TestZonePart = "Pulse_TestZonePart",
+	ShieldVisual = "Pulse_ShieldVisual", -- 3단계: 서버가 만든 3D 실드 구체 파트 표시
 }
 
 Constants.Tags = {
@@ -125,6 +134,7 @@ Constants.Tags = {
 	SecondFloor = "Pulse_SecondFloor",
 	TestZone = "Pulse_TestZone",
 	TestWall = "Pulse_TestWall",
+	ShieldVisual = "Pulse_ShieldVisual", -- 3단계: 3D 실드 구체 파트
 }
 
 -- ────────────────────────────────────────────────────────────────
@@ -161,13 +171,17 @@ Constants.Errors = {
 	AlreadyDashing = "ALREADY_DASHING", -- 2단계: 대시가 이미 진행 중
 	DashBlocked = "DASH_BLOCKED", -- 2단계: 바로 앞에 벽이 있어 안전 거리를 확보할 수 없음
 	AirDashDisabled = "AIR_DASH_DISABLED", -- 2단계: 공중 대시가 설정으로 꺼져 있음
+	AlreadyShielded = "ALREADY_SHIELDED", -- 3단계: 실드가 이미 켜져 있음
+	ShieldBlocked = "SHIELD_BLOCKED", -- 3단계: 실드가 공격을 막음(피해 0, blocked = true)
 	InvalidWeapon = "INVALID_WEAPON",
 	BadPlayerCount = "BAD_PLAYER_COUNT",
 	AlreadyRunning = "ALREADY_RUNNING",
 	NotRunning = "NOT_RUNNING",
 	ServerOnly = "SERVER_ONLY",
-	-- 아직 구현하지 않은 Action(Shield·Fire·SwitchWeapon 등)에는 이 코드로 응답합니다.
+	-- 1~2단계에서 구현하지 않은 Action 호환 코드(값 유지 — 기존 문서·테스트 참조)
 	NotImplemented = "NOT_IMPLEMENTED_PHASE_2",
+	-- 3단계에서도 구현하지 않은 Action(Fire·SwitchWeapon — 4단계 전투)에 이 코드로 응답합니다.
+	NotImplementedPhase3 = "NOT_IMPLEMENTED_PHASE_3",
 }
 
 Constants.Limits = {

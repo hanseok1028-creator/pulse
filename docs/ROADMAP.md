@@ -1,7 +1,7 @@
 # PULSE 개발 로드맵
 
-> 현재 상태: **2단계 완료 (v0.2.0-phase2 · 2027-01-02)**
-> 1단계: 프로젝트 뼈대·설정·문서·환경 검증 → 2단계: **캐릭터 이동·달리기·점프·펄스 대시·모바일/PC 조작·2단계 테스트용 구역**
+> 현재 상태: **3단계 완료 (v0.3.0-phase3 · 2027-01-02)**
+> 1단계: 프로젝트 뼈대·설정·문서·환경 검증 → 2단계: 캐릭터 이동·달리기·점프·펄스 대시·모바일/PC 조작·2단계 테스트용 구역 → **3단계: 펄스 에너지·실드·충전 구역 A/B/C·HUD·시각 효과·요청 검증**
 
 ---
 
@@ -19,106 +19,105 @@
 
 ## 2단계 — 캐릭터 이동 · 달리기 · 펄스 대시 · 모바일/PC 조작 ✅ 완료 (v0.2.0-phase2)
 
-**이번 2단계 범위:** 캐릭터 이동·달리기·점프·펄스 대시·모바일/PC 조작·최소 테스트용 바닥/장애물까지.
-(무기·전투·실드·매칭·GRID 전체 맵 본구현은 다음 단계로 미룸)
+**2단계 범위:** 캐릭터 이동·달리기·점프·펄스 대시·모바일/PC 조작·최소 테스트용 바닥/장애물까지.
 
 ### 한 일
 
 | 영역 | 결과 |
 |---|---|
 | 이동 설정 (`Config.Movement`) | `WalkSpeed 16` · `SprintSpeed 22` · `JumpPower 50` · `UseJumpPower true` · `AirControl 1.0`(참고값). `Config.Character`는 이 값을 가리키는 별칭, `default.project.json` StarterPlayer 값도 일치(테스트로 검증) |
-| 대시 설정 (`Config.Dash`) | `Speed 70` · `Duration 0.2`(→14 studs) · `Cooldown 1.1` · `WallRayPadding 2.5` · `AllowAirDash true` · `RequestRateLimit 20`(전체 요청 상한과 동일) · `MaxDirectionMagnitude 2`. 에너지 소모는 `Config.Energy.DashCost 25`를 그대로 참조(중복 정의 없음) |
+| 대시 설정 (`Config.Dash`) | `Speed 70` · `Duration 0.2`(→14 studs) · `Cooldown 1.1` · `WallRayPadding 2.5` · `AllowAirDash true` · `RequestRateLimit 20` · `MaxDirectionMagnitude 2`. 에너지 소모는 `Config.Energy.DashCost 25`를 그대로 참조(중복 정의 없음) |
 | 서버 권위 대시 (`MovementService`) | 요청 속도 제한(토큰 버킷) → 캐릭터·생존 → 중복 대시 → 쿨다운 → 공중 대시 허용 → 방향 검증·수평 단위 벡터 정규화 → 에너지 ≥25 확인 → 벽 레이캐스트 클램프(`DashBlocked`) → `EnergyService.spendDash`로 25 차감 + 상태 알림 → Heartbeat에서 `HumanoidRootPart.CFrame`을 Speed×dt만큼 서버 이동 |
 | 대시 중 보호 | 대시 중 `Humanoid.WalkSpeed = 0`(입력 이동 차단), 그동안 들어온 Sprint 요청은 기록만 하고 종료 시 22/16으로 반영 |
 | 달리기 (`Sprint`) | 요청 boolean 검증 후 서버가 `Humanoid.WalkSpeed` 16↔22 전환 |
-| 자동 충전 루프 | `init.server.luau` Heartbeat에서 `EnergyService.update` 호출 — 대시로 25 소모 후 2.5초 지연 → 10/s 회복(지연 경계는 부분 회복), 정수 표시가 바뀔 때만 알림. 충전 구역 가산은 매치 진행 중에만 |
+| 자동 충전 루프 | `init.server.luau` Heartbeat에서 `EnergyService.update` 호출 — 대시로 25 소모 후 2.5초 지연 → 10/s 회복(지연 경계는 부분 회복), 정수 표시가 바뀔 때만 알림 |
 | RequestState 핸드셰이크 | 1단계 연결 확인 요청에 실제 에너지·이동 상태 스냅샷으로 응답 |
 | PC 조작 (`InputController`) | WASD·Space는 Roblox 기본 그대로, Shift(좌/우) 달리기, Q 대시(이동 방향 → 카메라 방향), 창 포커스 잃으면 달리기 해제 |
-| 모바일 조작 | 왼쪽 가상 조이스틱(드래그·아날로그·데드존·복귀), 오른쪽 점프(72px)·대시(72px) 버튼. 대시 버튼은 쿨다운 남은 초/에너지 부족("부족")·어두운 오버레이. `PlayerModule:GetControls():Disable()`로 기본 모바일 컨트롤과 겹침 방지. PC 화면에서는 모바일 UI 생성 안 함 |
-| HUD (`HudController`) | 에너지 바 0~100 숫자·폭 부드럽게 보간, 이동 상태(걷기/달리기/대시/공중), 대시 상태(준비/쿨다운/에너지 부족), 무기·버전 문구, PC 키 안내, ViewportSize 반응형 UIScale(0.9~1.25) |
+| 모바일 조작 | 왼쪽 가상 조이스틱, 오른쪽 점프(72px)·대시(72px) 버튼. 대시 버튼은 쿨다운 남은 초/에너지 부족("부족")·어두운 오버레이. `PlayerModule:GetControls():Disable()`로 기본 모바일 컨트롤과 겹침 방지. PC 화면에서는 모바일 UI 생성 안 함 |
+| HUD (`HudController`) | 에너지 바 0~100 숫자·폭 부드럽게 보간, 이동 상태, 대시 상태, 무기·버전 문구, PC 키 안내, ViewportSize 반응형 UIScale(0.9~1.25) |
 | 연출 (`EffectsController`) | 대시 시 펄스 색 Highlight + RootPart Trail 잔상(기본 인스턴스만, 외부 에셋 ID 없음), 실패 시 붉은 Highlight 깜빡임 |
 | 2단계 테스트용 구역 (`MapService.buildTestZone`) | `Workspace.PulseTestZone`: 바닥 96×96, 벽 2, 엄폐물 2, 경계벽 4, SpawnLocation 1. `Config.TestZone` 데이터 기반 |
 | 테스트 | 설정 정합성 395항목(+ project.json 4) · 이동·대시 로직 177항목(`run_movement_test.py`) · `luau-compile` 17파일 · `luau-lsp analyze` 소스 15파일 진단 0 · `rojo build` 성공 |
-| 아직 못 한 검증 | Roblox Studio 실실행, 실기기 터치, 대시 CFrame 이동 물리 체감, 기본 Animate 달리기 애니메이션, 멀티플레이 동시 접속 (README 6장) |
-
-### 2단계에서 일부러 하지 않은 것 (다음 단계)
-
-- GRID 3D 맵 본구현(중앙 광장·좌우 통로·2층·계단·실제 충전 구역 파트)과 매치 시작 UI/대기열
-- 실드(40) 발동·데미지 규칙
-- 무기 3종 발사·투사체·피해/사망/부활
-- 모바일 달리기 버튼, 무기 전환·실드 버튼
-- DataStore 실연동(접속 불러오기·저장·자동 저장)
 
 ---
 
-## 2.5단계 (다음 권장) — GRID 맵 + 매치 진행 + 실드
+## 3단계 — 펄스 에너지 · 실드 · 충전 구역 A/B/C ✅ 완료 (v0.3.0-phase3)
 
-**목표:** 연습장(Practice)에서 GRID를 걸어 다니며 실드(40)까지 쓰고, 매치가 대기→시작→진행→종료로 흐릅니다.
+**3단계 범위:** 에너지·실드 시스템(서버 권위) · 충전 구역 A/B/C 실제 파트와 판정 · 점유 표시 · HUD · 실드 3D 시각 효과 · 요청 검증·정리.
+(무기 발사·전투, 상점/꾸미기, 매치메이킹, DataStore 실연동은 이번 단계에 포함하지 않음)
 
-### 할 일
-1. **GRID 3D 맵 생성 (`MapService.buildGrid`)**
-   - `Config.Maps.GRID` 크기(160 × 112 × 32 studs)로 바닥·외벽 생성 (`buildTestZone`은 연습용으로 유지하거나 옵션화)
-   - 중앙 광장, 좌우 통로, 2층 바닥(높이 14 studs)과 계단, 엄폐물 배치
-   - 스폰 지점 8곳을 `Constants.Tags.SpawnPoint` / `Constants.Attributes.SpawnIndex`로 표시
-   - 충전 구역 3곳을 `Constants.Tags.EnergyZone` / `ZoneId` / `ZoneRegen`으로 표시 (2단계에서 만든 Heartbeat의 `findEnergyZone` 경로가 매치 진행 중 실제로 동작)
-2. **매치 시작 UI·흐름**
-   - 대기열/방 선택 UI(클라이언트), `MatchService.startMatch`를 부르는 경로, 3-2-1 카운트다운(`Starting` 활용), 스폰 배정
-   - `GetPlayerState` / `GetMatchState` RemoteFunction 구현(입력 검증 포함)
-3. **실드 (서버 권위)**
-   - `CombatService.requestShield` → `EnergyService.activateShield`(40, 4초 유지, 재사용 1.5초) 실제 동작 + 피해 감소/무효 규칙 확정
-   - E 키 / 모바일 실드 버튼, HUD 실드 표시·연출(`EffectsController.playShield`)
-4. **모바일 보완**
-   - 달리기 버튼(또는 조이스틱 최대 기울기 달리기), 실드 버튼
+### 한 일
 
-### 완료 기준
-- Studio ▶ Play(연습장)에서 GRID를 걸어 다니고, 대시(25)·실드(40)가 줄고, 2.5초 뒤부터 자동 충전되며, 충전 구역에서 더 빠르게 차는 것이 보인다.
-- 모바일 에뮬레이션(가로)에서 조이스틱·버튼으로 같은 동작이 된다.
-- 2명 로컬 멀티플레이에서 각자의 에너지·대시 쿨다운이 서로 섞이지 않는다.
+| 영역 | 결과 |
+|---|---|
+| 에너지·실드 설정 (`Config.Energy`) | 최대 **100** · 자동 회복 **10/s** (지연 **2.5초** 유지) · 대시 **25** · 실드 **40** · 실드 지속 **3.5초** · 재사용 대기 **2.5초**(실드 종료 시점부터) · 3D 구체 지름 **7 studs** · 투명도 **0.55**. 균형: 100으로 실드 2회(80)까지, 3회(120) 불가 |
+| 충전 구역 3곳 (`Config.Maps.GRID.EnergyZones`) | **A 중앙 광장** `CenterPlaza` (0,0) 반지름 14 · 높이 10 · **+30/s** `#22D3EE` / **B 좌측 통로** `LeftLane` (−36,0) 반지름 8 · 높이 10 · **+20/s** `#A78BFA` / **C 우측 통로** `RightLane` (+36,0) 반지름 8 · 높이 10 · **+20/s** `#F59E0B`. 각 구역에 `Label`("A"/"B"/"C")·`Color` 추가, `validate()`가 매핑·좌표·회복량 검사 |
+| 실드 서버 로직 (`EnergyService`) | `requestShield`: 토큰 버킷(20/s) → 캐릭터·생존 → 중복 `ALREADY_SHIELDED` → 재사용 대기 `ON_COOLDOWN` → 에너지 40 `NOT_ENOUGH_ENERGY` → 40 차감 + 활성(`ShieldExpiresAt = t+3.5`, `ShieldCooldownUntil = 만료+2.5`) + 알림. Heartbeat `update`가 만료 시 자동 종료 + 알림 + 시각 리스너(false) |
+| 공격 차단 판정 (`CombatService.validateHit`) | `EnergyService.tryBlockHit(target)`가 활성 중이면 `(true, 0, SHIELD_BLOCKED, true)` — 피해 0 · `blocked = true`, 만료 후엔 원래 피해량(BLASTER 25 · CHARGER 60). `isShieldActive`·`getShieldRemaining`·`getShieldCooldownRemaining`·`canActivateShield`·`deactivateShield` 추가 |
+| 실드 중 이동 | 이동·달리기·점프·대시 코드는 변경 없음(실드가 이동 속도를 0으로 만들지 않음). 단위 테스트로 실드 중 달리기 22 · 대시 승인(60→35) 확인 |
+| 3D 실드 구체 (`ShieldVisualService`, 신규) | 서버가 실드 발동 시 `HumanoidRootPart`에 반투명 구형 파트 `PulseShieldSphere`(Ball · **ForceField** · 투명 0.55 · 지름 7 · `CanCollide=false` · `Massless=true` · `CastShadow=false`) + `WeldConstraint PulseShieldWeld`(Part0=Root, Part1=구체). 색상은 플레이어 `Pulse_PulseColor` 속성(기본 `#22D3EE`). 만료·사망·캐릭터 제거·부활·퇴장 시 `Destroy()` |
+| 충전 구역 파트 (`MapService.buildEnergyZones`) | `Workspace.PulseEnergyZones` 폴더에 `EnergyZone_A/B/C` — 바닥 네온 원판(Cylinder 90° · 두께 0.2 · 지름 반지름×2 · `Anchored` · `CanCollide=false` · `CanTouch=false` · `CanQuery=false`) + `PointLight ZoneGlow` + `BillboardGui ZoneLabel`("A · 충전 +30/s"). 속성 `ZoneId`·`ZoneLabel`·`ZoneRegen`·`OccupiedCount`·`ZoneOccupied`, 태그 `Pulse_EnergyZone` |
+| 충전 구역 판정·회복 | Heartbeat가 **매치 상태와 무관하게** 매 프레임 `HumanoidRootPart.Position` → `MapService.findEnergyZone` → `EnergyService.setChargingZone` → `update(inZone, zone.RegenPerSecond)`. 구역 안이면 기본 10/s + 구역 회복(A 40/s · B·C 30/s), 최대 100 상한, **벗어나면 즉시 추가 회복 중단**. 플레이어별 독립 계산 |
+| 점유 표시 | 0.25초 간격(퇴장 시 즉시) `recomputeZoneOccupancy` → `MapService.applyZoneOccupancy`: 바뀐 구역만 `OccupiedCount`·`ZoneOccupied`, 투명도 0.5↔0.15, 빛 밝기 0.4↔2.2, 라벨 `… · 사용 중 N명` — 서버가 바꿔 모든 클라이언트에 복제 |
+| 요청 검증 (`ActionService`, 신규) | ActionRequest 형식 검사 → RequestState(속도 제한 예외) → 허용 Action → payload 허용 키 검사(에너지 조작 시도 거부) → 속도 제한 → Dash·Sprint·Shield 분배. Fire·SwitchWeapon → `NOT_IMPLEMENTED_PHASE_3`. Shield 응답에 shieldActive·shieldRemaining·shieldCooldownRemaining 포함 |
+| 상태 동기화 (`PlayerStateChanged`) | `shieldRemaining` · `shieldCooldownRemaining` · `dashAvailable` · `shieldAvailable` · `chargingZoneId` · `chargingZoneName` · `chargingRate` · `zoneRegenPerSecond` · `isCharging` 추가 + 플레이어 `Pulse_*` 속성 |
+| 퇴장 정리 | `onPlayerRemoving`: 캐릭터 이벤트 연결 Disconnect → 3D 구체 제거 → Movement/Energy remove(실드 리스너 false 포함) → `lastZoneLabel` 제거 → 즉시 점유 재계산 → 프로필 해제. `BindToClose`도 동일 + `resetZoneOccupancy` |
+| PC·모바일 조작 (`InputController`) | PC **E 실드**. 모바일 점프 바로 위 **실드 버튼(72px)** + 어두운 오버레이·쿨다운 숫자·활성 강조 테두리(UIStroke)·에너지 <40 "부족". 공격 버튼 자리(대시 왼쪽)는 비워 둠. `requestShield()` · `setShieldStatus()` |
+| HUD (`HudController`) | 에너지 수치·게이지(보간 유지), `대시: 가능/쿨다운 N.N초/부족`, **`실드: 가능/활성 N.N초/쿨다운 N.N초/부족`**, **실드 지속시간 게이지**(활성 중만), **`충전 중 (A +30/s)`**(구역 밖 숨김, 가득 차면 `충전 구역 A · 에너지 가득`), 키 안내에 E 추가 |
+| 연출 (`EffectsController`) | `playShield(true/false)` 로컬 강조, `playShieldDenied(reason)` 붉은 깜빡임, `playShieldBlocked(position?)` 실드 색 소구 |
+| 테스트 | 설정 정합성 **481항목**(+ project.json 4) · 이동·대시 **177항목** 그대로 통과 · **신규 `energy_shield_test.luau` 275항목**(12개 요구사항) · `luau-compile` 20파일(소스 17 + 테스트 3) · `luau-lsp analyze` 소스 17파일 진단 0 · `rojo build` 성공(25 인스턴스) · `PULSE-phase3.zip` |
+| 아직 못 한 검증 | Roblox Studio 실실행, 3D 실드 구체의 실제 모습·WeldConstraint 추적·복제, 모바일 실드 버튼/HUD 배치 실기기, 충전 구역 원판·라벨·빛의 시각 확인, Heartbeat 배선 실측 (README 6장) |
+
+### 3단계에서 일부러 하지 않은 것 (다음 단계)
+
+- 무기 3종 발사·투사체·피해/사망/부활 (`Fire`·`SwitchWeapon`은 `NOT_IMPLEMENTED_PHASE_3`) — 4단계
+- GRID 3D 맵 본구현(중앙 광장·좌우 통로·2층·계단·엄폐물)과 매치 시작 UI/대기열 — 5단계
+- 데이터 저장 실연동·꾸미기·상점 — 6단계
+- 매치메이킹, 사운드, 최적화 — 7단계
 
 ---
 
-## 3단계 — 무기 3종과 전투
+## 4단계 — 무기 3종과 전투
 
-**목표:** BLASTER · RAPID · CHARGER가 각자 다른 느낌으로 동작하고, 피해가 서버에서만 확정됩니다.
+**목표:** BLASTER · RAPID · CHARGER가 각자 다른 느낌으로 동작하고, 피해가 서버에서만 확정됩니다. 3단계의 실드 차단(`validateHit` · `tryBlockHit`)과 `resetForRespawn`을 그대로 활용합니다.
 
 ### 할 일
-1. 무기 발사 요청: `FireIntent`(weaponId·origin·direction)를 서버가 검증(무기 존재·매치 진행·생존·에너지·연사 간격·충전 시간)
-2. `EnergyService.spend(player, EnergyCost)`로 발사당 에너지 소모
+1. 무기 발사 요청: `FireIntent`(weaponId·origin·direction)를 서버가 검증(무기 존재·생존·에너지·연사 간격 `FireRate`·충전 시간 `ChargeTimeSeconds`)
+2. `EnergyService.spend(player, EnergyCost)`로 발사당 에너지 소모 (4단계에서는 매치 진행 중 검사도 연결)
 3. 투사체(또는 히트스캔) 생성과 이동, `ProjectileSpeed`·`Range`·`ProjectileRadius` 적용
-4. 명중 판정: `CombatService.validateHit` 확장 — 사거리·자기 자신·같은 팀·엄폐물 가림·실드 확인
-5. 서버가 `Humanoid.Health` 감소 → 0이면 제거·부활 대기(`Mode.RespawnSeconds`)·`EnergyService.resetForRespawn`
-6. 연출: `EffectsController.playShot` / `playHit` / `playElimination` / `shakeCamera` 연결
-7. 연사 간격·충전 UI(차저 충전 바), 모바일 발사·무기 전환 버튼(`Config.Input.Mobile`의 예약 플래그 사용)
+4. 명중 판정: `CombatService.validateHit` 확장 — 3단계의 실드 차단(피해 0 · `SHIELD_BLOCKED` · `blocked = true`)에 이어 엄폐물 가림·팀 구분(FriendlyFire) 확인
+5. 서버가 `Humanoid.Health` 감소 → 0이면 제거·부활 대기(`Mode.RespawnSeconds`)·`EnergyService.resetForRespawn`·`ShieldVisualService.detach`
+6. `CombatFeedback` 전송 + 연출: `EffectsController.playShot` / `playHit` / `playElimination` / `playShieldBlocked` / `shakeCamera` 연결
+7. 연사 간격·충전 UI(차저 충전 바), 모바일 발사·무기 전환 버튼(비워 둔 공격 버튼 자리 사용), `ActionService`에서 Fire·SwitchWeapon 분기
 
 ### 완료 기준
 - 세 무기의 연사 속도·피해량·사거리·에너지 소모 차이가 체감된다.
 - 클라이언트가 피해량을 조작해도 서버는 `Config.Weapons[...].Damage`만 사용한다.
-- 에너지가 떨어지면 발사가 막히고 자동 충전으로 다시 싸운다.
+- 실드가 켜진 대상에게는 피해 0 · 차단 연출이 모든 클라이언트에서 같게 보인다.
+- 에너지가 떨어지면 발사가 막히고 자동 충전·충전 구역으로 다시 싸운다.
 
 ---
 
-## 4단계 — 게임 모드 4종과 매치 진행
+## 5단계 — GRID 맵과 게임 모드 4종·매치 진행
 
-**목표:** FFA(2~8명) · Duel(1대1) · Duo(2대2) · Practice가 대기 → 시작 → 진행 → 종료까지 자연스럽게 흐릅니다.
+**목표:** FFA(2~8명) · Duel(1대1) · Duo(2대2) · Practice가 대기 → 시작 → 진행 → 종료까지 자연스럽게 흐르고, GRID 경기장을 실제로 걸어 다닙니다.
 
 ### 할 일
-1. 대기열/방 선택 UI(클라이언트) — 모드별 인원 표시는 `Config.Modes` 사용
-2. `MatchService`: 참가 등록·팀 배정(TeamA/TeamB)·카운트다운·스폰 지점 배정
-3. 점수: 제거 수·팀 점수·`ScoreLimit` 도달 시 승리, `TimeLimitSeconds` 종료 시 점수 비교
-4. `MatchStateChanged` 스냅샷을 클라이언트 점수판·남은 시간·결과 화면에 반영
-5. Practice: 점수·시간 없이 무한 연습, 더미 타깃(선택)
-6. 재접속·중도 퇴장 처리(최소 인원 미만 시 종료 — `unregisterPlayer` 뼈대 활용)
+1. **GRID 3D 맵 (`MapService.buildGrid`)**: `Config.Maps.GRID` 크기(160 × 112 × 32)로 바닥·외벽, 중앙 광장·좌우 통로·2층(높이 14)·계단·엄폐물, 스폰 8곳(`Tags.SpawnPoint`·`Attributes.SpawnIndex`). 3단계 충전 구역 A/B/C는 `buildEnergyZones`를 그대로 사용(좌표는 GRID 기준으로 재조정 가능)
+2. 대기열/방 선택 UI, `MatchService`의 팀 배정·카운트다운·스폰 배정·점수·승패, `MatchStateChanged` 스냅샷을 점수판·남은 시간·결과 화면에 반영
+3. Practice 모드 무한 연습, 재접속·중도 퇴장 처리
+4. `GetPlayerState` / `GetMatchState` RemoteFunction 구현(입력 검증 포함)
+5. 매치 진행 중 규칙(발사·실드 제한 등)은 4단계 전투와 함께 조정
 
 ### 완료 기준
-- 2명이 Duel을 시작해 먼저 10점을 가져간 사람이 이기고, 결과 화면 후 Waiting으로 돌아온다.
-- 4명이 Duo에서 2대2 팀 점수가 반영되고 아군 피해가 없다.
-- 8명 FFA에서 스폰 8곳이 겹치지 않고 배정된다.
+- 연습장에서 GRID를 걸어 다니며 충전 구역 A/B/C와 실드·대시를 사용한다.
+- 2명이 Duel을 시작해 먼저 10점을 가져간 사람이 이기고, 4명 Duo에서 팀 점수가 반영되며, 8명 FFA에서 스폰 8곳이 겹치지 않는다.
 
 ---
 
-## 5단계 — 저장 데이터와 꾸미기
+## 6단계 — 저장 데이터와 꾸미기
 
-**목표:** DataStore로 외형·펄스 색상·통계가 안전하게 저장되고, 캐릭터를 자유롭게 꾸밀 수 있습니다.
+**목표:** DataStore로 외형·펄스 색상·통계가 안전하게 저장되고, 캐릭터를 자유롭게 꾸밀 수 있습니다. (3단계에서 `Pulse_PulseColor` 속성으로 실드 구체 색에 반영한 구조를 그대로 확장)
 
 ### 할 일
 1. `DataService.loadProfile`을 `loadFromStore` + `sanitize`에 연결, `releaseProfile`을 `saveToStore`에 연결
@@ -130,11 +129,11 @@
 
 ---
 
-## 6단계 — 완성도 · 최적화 · 배포
+## 7단계 — 완성도 · 최적화 · 배포
 
 - 사운드(발사·대시·실드·피격·UI), 배경 음악 토글(`ProfileData.Settings`)
-- 모바일 성능 최적화(파티클 수·해상도·그림자), 저사양 기기 확인
-- 밸런스 점검: `tests/config_consistency_test.luau`·`tests/movement_dash_test.luau` 수치를 실제 플레이 데이터로 조정
+- 실드 구체·충전 구역 원판의 페이드/펄스 연출 다듬기, 모바일 성능 최적화(파티클 수·해상도·그림자)
+- 밸런스 점검: `tests/config_consistency_test.luau` · `tests/movement_dash_test.luau` · `tests/energy_shield_test.luau` 수치를 실제 플레이 데이터로 조정
 - 보안 점검: 아키텍처 문서 5장 체크리스트 전체 재확인, 요청 속도 제한 실측
 - Roblox 공개(비공개 → 공개) 전 심사용 설명·아이콘·썸네일 준비
 
@@ -147,4 +146,4 @@
 3. **이름은 `Constants`에**: 새 Remote·태그·속성·오류 코드는 문자열을 직접 쓰지 않음.
 4. **타입은 `Types`에**: 새 상태 구조는 `--!strict` 타입으로 정의.
 5. **문서 갱신**: 구조가 바뀌면 `ARCHITECTURE.md`, 진행은 이 `ROADMAP.md`, 사용법은 `README.md` 갱신.
-6. **검증 기록**: `luau-compile` · `luau-lsp analyze` · `rojo build` · 테스트 두 종을 실제로 돌리고 결과를 정직하게 기록.
+6. **검증 기록**: `luau-compile` · `luau-lsp analyze` · `rojo build` · 테스트 세 종을 실제로 돌리고 결과를 정직하게 기록.

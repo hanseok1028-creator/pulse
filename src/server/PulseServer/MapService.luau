@@ -16,8 +16,18 @@
 	    바닥(96×96) · 벽 2 · 엄폐물 2 · 경계벽 4 + SpawnLocation 1개. 수치는 Config.TestZone.
 	    파트에는 CollectionService 태그(TestZone / TestWall / Cover)와 속성(TestZonePart)을 붙입니다.
 
-	2단계에서도 하지 않는 일 (다음 단계)
-	  · GRID 3D 맵 본구현(중앙 광장 · 좌우 통로 · 2층 · 계단 · 실제 충전 구역 파트)
+	3단계에서 붙인 것 (충전 구역 A/B/C 시각 파트 · 점유 표시)
+	  · buildEnergyZones() — Workspace.PulseEnergyZones 폴더에 Config.Maps.GRID.EnergyZones 3곳을
+	    실제 파트로 만듭니다: A 중앙(반지름 14 · +30/s) · B 좌(−36 · +20/s) · C 우(+36 · +20/s).
+	    바닥에 깔린 네온 원판(Shape Cylinder, CanCollide=false · Anchored) + PointLight + BillboardGui 라벨.
+	    지나가기만 해도 감지되도록(서버는 좌표만 계산) 아무런 물리·충돌을 막지 않습니다.
+	  · 점유 표시: setZoneOccupantCount(label, count) / applyZoneOccupancy(counts)가 구역 파트의
+	    OccupiedCount · ZoneOccupied 속성, 투명도(0.5 ↔ 0.15), 빛 밝기(0.4 ↔ 2.2), 라벨 문구를 바꿉니다.
+	    서버가 바꾸므로 모든 클라이언트가 누가 쓰고 있는지 그대로 복제해서 봅니다.
+	  · findEnergyZone(position)은 매치 상태와 무관하게 좌표만으로 판정합니다(테스트 구역에서도 동작).
+
+	3단계에서도 하지 않는 일 (다음 단계)
+	  · GRID 3D 맵 본구현(중앙 광장 · 좌우 통로 · 2층 · 계단 · 엄폐물 배치)
 	  · 실제 스폰 지점 8곳 배정·이동 (MatchService·스폰 시스템)
 
 	좌표 규칙: 원점 (0, 0, 0)이 경기장 바닥 중앙. X = 좌우(가로), Z = 앞뒤(세로), Y = 높이.
@@ -43,6 +53,26 @@ local MATERIALS: { [string]: Enum.Material } = {
 }
 
 local TEST_ZONE_FOLDER_NAME = "PulseTestZone"
+local ENERGY_ZONE_FOLDER_NAME = "PulseEnergyZones"
+
+-- 3단계: 충전 구역 점유 표시 수치(비어 있을 때 ↔ 사용 중일 때)
+local ZONE_IDLE_TRANSPARENCY = 0.5
+local ZONE_ACTIVE_TRANSPARENCY = 0.15
+local ZONE_IDLE_BRIGHTNESS = 0.4
+local ZONE_ACTIVE_BRIGHTNESS = 2.2
+
+type ZoneEntry = {
+	Label: string,
+	ZoneId: string,
+	DisplayName: string,
+	RegenPerSecond: number,
+	Part: BasePart,
+	Glow: PointLight?,
+	LabelText: TextLabel?,
+	OccupiedCount: number,
+}
+
+local zoneEntries: { [string]: ZoneEntry } = {}
 
 -- ────────────────────────────────────────────────────────────────
 -- 공개 API
@@ -66,9 +96,10 @@ function MapService.init(): ()
 			.. tostring(#spec.SpawnPoints)
 			.. "곳, 충전 구역 "
 			.. tostring(#spec.EnergyZones)
-			.. "곳). GRID 3D 본구현은 다음 단계, 지금은 2단계 테스트용 구역만 만듭니다."
+			.. "곳). GRID 3D 본구현은 다음 단계, 지금은 테스트용 구역과 충전 구역 A/B/C 시각 파트를 만듭니다."
 	)
 	MapService.buildTestZone()
+	MapService.buildEnergyZones()
 end
 
 -- ────────────────────────────────────────────────────────────────
@@ -157,6 +188,204 @@ function MapService.buildTestZone(): number
 			.. ")"
 	)
 	return partCount
+end
+
+-- ────────────────────────────────────────────────────────────────
+-- 3단계: 충전 구역 A/B/C 시각 파트 (Workspace.PulseEnergyZones)
+-- ────────────────────────────────────────────────────────────────
+
+local function makeZoneLabelText(label: string, regen: number, occupied: number): string
+	local base = label .. " · 충전 +" .. tostring(regen) .. "/s"
+	if occupied > 0 then
+		return base .. " · 사용 중 " .. tostring(occupied) .. "명"
+	end
+	return base
+end
+
+-- Workspace.PulseEnergyZones 폴더를 (있으면 지우고) 새로 만들어 구역 3곳을 배치합니다.
+-- 반환: 생성한 구역 수 (실패 시 0)
+function MapService.buildEnergyZones(): number
+	local spec = Config.getMap(currentMapId)
+	if spec == nil then
+		return 0
+	end
+	local existing = Workspace:FindFirstChild(ENERGY_ZONE_FOLDER_NAME)
+	if existing ~= nil then
+		existing:Destroy()
+	end
+	zoneEntries = {}
+
+	local folder = Instance.new("Folder")
+	folder.Name = ENERGY_ZONE_FOLDER_NAME
+	folder.Parent = Workspace
+
+	local created = 0
+	for _, zone in spec.EnergyZones do
+		local color = Color3.fromHex(zone.Color)
+
+		-- 바닥에 깔린 네온 원판: Cylinder를 90도 돌려 두께 0.2 studs 원판으로. CanCollide=false → 지나가기만 하면 감지
+		local part = Instance.new("Part")
+		part.Name = "EnergyZone_" .. zone.Label
+		part.Anchored = true
+		part.CanCollide = false
+		part.CanTouch = false
+		part.CanQuery = false
+		part.CastShadow = false
+		part.Shape = Enum.PartType.Cylinder
+		part.Size = Vector3.new(0.2, zone.Radius * 2, zone.Radius * 2)
+		part.CFrame = CFrame.Angles(0, 0, math.rad(90)) + Vector3.new(zone.Position.X, spec.FloorY + 0.12, zone.Position.Z)
+		part.Color = color
+		part.Material = Enum.Material.Neon
+		part.Transparency = ZONE_IDLE_TRANSPARENCY
+		part.TopSurface = Enum.SurfaceType.Smooth
+		part.BottomSurface = Enum.SurfaceType.Smooth
+		part.Parent = folder
+		part:SetAttribute(Constants.Attributes.ZoneId, zone.Id)
+		part:SetAttribute(Constants.Attributes.ZoneLabel, zone.Label)
+		part:SetAttribute(Constants.Attributes.ZoneRegen, zone.RegenPerSecond)
+		part:SetAttribute(Constants.Attributes.OccupiedCount, 0)
+		part:SetAttribute(Constants.Attributes.ZoneOccupied, false)
+		CollectionService:AddTag(part, Constants.Tags.EnergyZone)
+
+		-- 빛: 아무도 없을 때는 은은하게, 사용 중이면 밝아집니다.
+		local glow = Instance.new("PointLight")
+		glow.Name = "ZoneGlow"
+		glow.Color = color
+		glow.Range = zone.Radius + 6
+		glow.Brightness = ZONE_IDLE_BRIGHTNESS
+		glow.Enabled = true
+		glow.Parent = part
+
+		-- 바닥 원판 위 라벨 (A · 충전 +30/s [· 사용 중 N명])
+		local billboard = Instance.new("BillboardGui")
+		billboard.Name = "ZoneLabel"
+		billboard.Size = UDim2.fromOffset(220, 36)
+		billboard.StudsOffset = Vector3.new(0, 4, 0)
+		billboard.MaxDistance = 200
+		billboard.Adornee = part
+		billboard.Parent = part
+
+		local labelText = Instance.new("TextLabel")
+		labelText.Name = "Text"
+		labelText.Size = UDim2.fromScale(1, 1)
+		labelText.BackgroundTransparency = 1
+		labelText.Font = Enum.Font.GothamBold
+		labelText.TextSize = 18
+		labelText.TextColor3 = color
+		labelText.TextStrokeTransparency = 0.35
+		labelText.Text = makeZoneLabelText(zone.Label, zone.RegenPerSecond, 0)
+		labelText.Parent = billboard
+
+		zoneEntries[zone.Label] = {
+			Label = zone.Label,
+			ZoneId = zone.Id,
+			DisplayName = zone.DisplayName,
+			RegenPerSecond = zone.RegenPerSecond,
+			Part = part,
+			Glow = glow,
+			LabelText = labelText,
+			OccupiedCount = 0,
+		}
+		created += 1
+	end
+
+	local zoneSummary: { string } = {}
+	for _, zone in spec.EnergyZones do
+		table.insert(zoneSummary, zone.Label .. " " .. zone.DisplayName .. "(" .. tostring(zone.RegenPerSecond) .. "/s)")
+	end
+	print(
+		"[PulseServer] MapService: 충전 구역 "
+			.. tostring(created)
+			.. "곳 생성 — "
+			.. table.concat(zoneSummary, " · ")
+			.. " (Workspace."
+			.. ENERGY_ZONE_FOLDER_NAME
+			.. ")"
+	)
+	return created
+end
+
+-- 구역 라벨("A"|"B"|"C")의 점유 인원을 바꾸고 파트 속성·투명도·빛·라벨을 갱신합니다.
+-- 실제로 값이 바뀌었으면 true. (서버가 바꾼 파트 속성은 모든 클라이언트에 복제됩니다)
+function MapService.setZoneOccupantCount(label: string, count: number): boolean
+	local entry: ZoneEntry? = zoneEntries[label]
+	if entry == nil then
+		return false
+	end
+	local safeCount = math.max(0, math.floor(count))
+	if entry.OccupiedCount == safeCount then
+		return false
+	end
+	entry.OccupiedCount = safeCount
+	local occupied = safeCount > 0
+	local part = entry.Part
+	part:SetAttribute(Constants.Attributes.OccupiedCount, safeCount)
+	part:SetAttribute(Constants.Attributes.ZoneOccupied, occupied)
+	part.Transparency = if occupied then ZONE_ACTIVE_TRANSPARENCY else ZONE_IDLE_TRANSPARENCY
+	local glow = entry.Glow
+	if glow ~= nil then
+		glow.Brightness = if occupied then ZONE_ACTIVE_BRIGHTNESS else ZONE_IDLE_BRIGHTNESS
+	end
+	local labelText = entry.LabelText
+	if labelText ~= nil then
+		labelText.Text = makeZoneLabelText(entry.Label, entry.RegenPerSecond, safeCount)
+	end
+	return true
+end
+
+-- { ["A"] = 1, ["B"] = 0, ["C"] = 2 } 처럼 구역 라벨별 인원을 한 번에 반영합니다.
+-- 반환: 실제로 바뀐 구역 수
+function MapService.applyZoneOccupancy(counts: { [string]: number }?): number
+	local spec = Config.getMap(currentMapId)
+	if spec == nil then
+		return 0
+	end
+	local changed = 0
+	for _, zone in spec.EnergyZones do
+		local count = 0
+		if counts ~= nil then
+			count = counts[zone.Label] or 0
+		end
+		if MapService.setZoneOccupantCount(zone.Label, count) then
+			changed += 1
+		end
+	end
+	return changed
+end
+
+-- 모든 구역을 비어 있는 상태로 되돌립니다(퇴장 정리·맵 재생성 등).
+function MapService.resetZoneOccupancy(): number
+	return MapService.applyZoneOccupancy(nil)
+end
+
+function MapService.getZoneOccupantCount(label: string): number
+	local entry: ZoneEntry? = zoneEntries[label]
+	if entry == nil then
+		return 0
+	end
+	return entry.OccupiedCount
+end
+
+function MapService.getEnergyZonePart(label: string): BasePart?
+	local entry: ZoneEntry? = zoneEntries[label]
+	if entry == nil then
+		return nil
+	end
+	return entry.Part
+end
+
+-- 라벨로 충전 구역 설정표를 찾습니다(없으면 nil).
+function MapService.getEnergyZoneByLabel(label: string): Types.EnergyZoneSpec?
+	local spec = Config.getMap(currentMapId)
+	if spec == nil then
+		return nil
+	end
+	for _, zone in spec.EnergyZones do
+		if zone.Label == label then
+			return zone
+		end
+	end
+	return nil
 end
 
 function MapService.getCurrentMapId(): string

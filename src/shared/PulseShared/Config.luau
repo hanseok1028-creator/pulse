@@ -13,6 +13,9 @@
 
 	1단계에서는 수치와 검증 함수(Config.validate)만 확정하고,
 	실제 소모·충전·전투 계산은 2단계 이후 각 서비스가 이 값을 읽어 처리합니다.
+
+	3단계(v0.3.0-phase3): 펄스 에너지·실드(지속시간/재사용 대기/3D 구체 크기)·
+	충전 구역 A/B/C(라벨·위치·회전 속도·색상)와 실드 버튼/충전 표시용 UI 색·크기를 정비했습니다.
 ]]
 
 local Config = {}
@@ -35,8 +38,8 @@ local Game: GameInfo = {
 	Platforms = { "Mobile", "PC" },
 }
 
-Config.Version = "0.2.0-phase2"
-Config.Phase = 2
+Config.Version = "0.3.0-phase3"
+Config.Phase = 3
 Config.Game = Game
 
 -- 모든 "행동 요청"(대시·달리기 등)의 1인당 초당 요청 상한.
@@ -55,6 +58,8 @@ type EnergyConfig = {
 	ShieldCost: number,
 	ShieldDurationSeconds: number,
 	ShieldCooldownSeconds: number,
+	ShieldVisualDiameter: number,
+	ShieldVisualTransparency: number,
 	AutoRegenPerSecond: number,
 	AutoRegenDelaySeconds: number,
 	ZoneRegenPerSecond: number,
@@ -69,15 +74,23 @@ local Energy: EnergyConfig = {
 	DashCost = 25, -- 대시 1회 소모
 	ShieldCost = 40, -- 실드 1회 소모
 
-	ShieldDurationSeconds = 4, -- 실드 유지 시간
-	ShieldCooldownSeconds = 1.5, -- 실드 재사용 대기
+	-- 3단계 실드 균형 — 지속 3.5초 + 종료 후 재사용 대기 2.5초 = 최대 6초에 1회.
+	-- 무적이 길면 전투가 무의미해지고(과다 방지), 짧으면 쓸 이유가 없어 3~4초 범위로 잡습니다.
+	-- 실드 1회 40 소모 → 에너지 100으로 연속 2회(80)까지, 3회째는 에너지가 모자랍니다.
+	ShieldDurationSeconds = 3.5, -- 실드 유지 시간(초) — 시작 시점 기준
+	ShieldCooldownSeconds = 2.5, -- 실드가 끝난 뒤 다시 쓸 수 있을 때까지의 재사용 대기(초)
+
+	-- 3단계: 서버가 캐릭터(HumanoidRootPart)에 붙이는 반투명 실드 구체(모든 클라이언트에 복제)
+	ShieldVisualDiameter = 7, -- 구체 지름(studs) — 캐릭터를 감싸는 크기
+	ShieldVisualTransparency = 0.55, -- 0 = 불투명, 1 = 투명
 
 	AutoRegenPerSecond = 10, -- 마지막 사용 후 지연이 끝나면 1초에 10 회복
-	AutoRegenDelaySeconds = 2.5, -- 마지막 소모 후 자동 충전 시작까지 대기
+	AutoRegenDelaySeconds = 2.5, -- 마지막 소모 후 자동 충전 시작까지 대기(대시·실드 소모 모두 포함)
 
-	-- 충전 구역(GRID의 EnergyZones) 안에 있을 때의 기본 추가 회복량 (구역별 RegenPerSecond가 우선)
+	-- 충전 구역(GRID의 EnergyZones) 안에 있을 때의 추가 회복량 기본값 (구역별 RegenPerSecond가 우선)
 	ZoneRegenPerSecond = 30,
-	ZoneTickSeconds = 0.25, -- 충전 구역 판정 주기(서버 틱)
+	-- 충전 구역 점유 표시(파트 밝기·라벨) 갱신 주기(초). 회복 판정 자체는 Heartbeat 매 프레임 즉시 합니다.
+	ZoneTickSeconds = 0.25,
 
 	DeathResetTo = 100, -- 부활 시 에너지
 }
@@ -341,11 +354,13 @@ type Vec3 = { X: number, Y: number, Z: number }
 
 type EnergyZoneSpec = {
 	Id: string,
+	Label: string, -- 3단계: "A" | "B" | "C" — HUD·점유 표시·서버 판정에 쓰는 짧은 이름
 	DisplayName: string,
 	Position: Vec3,
 	Radius: number,
 	Height: number,
 	RegenPerSecond: number,
+	Color: string, -- 3단계: 바닥 원판·라벨·빛 색상 "#RRGGBB"
 }
 
 type SpawnPointSpec = {
@@ -379,30 +394,41 @@ local GRID: MapSpec = {
 
 	Features = { "CenterPlaza", "LeftLane", "RightLane", "SecondFloor", "Cover", "EnergyZones" },
 
+	-- 3단계 충전 구역 3곳 — Label A(중앙) · B(좌) · C(우).
+	--   · 회복량은 구역 안에 있을 때 기본 자동 회복(10/s)에 "합산"됩니다 → A 40/s, B·C 30/s.
+	--   · 좌표는 3단계 테스트 구역(Workspace.PulseTestZone, 96×96 · X/Z −48~48) 안에 들어오도록
+	--     좌우를 ±36으로 두었습니다(기존 ±56은 테스트 구역 바닥 밖이라 실제로 들어가 볼 수 없었음).
+	--   · Height 10: 캐릭터가 구역 안에서 점프해도(최대 약 6.4 studs) 판정이 끊기지 않게.
 	EnergyZones = {
 		{
 			Id = "CenterPlaza",
+			Label = "A",
 			DisplayName = "중앙 광장",
 			Position = { X = 0, Y = 0, Z = 0 },
 			Radius = 14,
-			Height = 6,
+			Height = 10,
 			RegenPerSecond = 30,
+			Color = "#22D3EE",
 		},
 		{
 			Id = "LeftLane",
+			Label = "B",
 			DisplayName = "좌측 통로",
-			Position = { X = -56, Y = 0, Z = 0 },
+			Position = { X = -36, Y = 0, Z = 0 },
 			Radius = 8,
-			Height = 6,
+			Height = 10,
 			RegenPerSecond = 20,
+			Color = "#A78BFA",
 		},
 		{
 			Id = "RightLane",
+			Label = "C",
 			DisplayName = "우측 통로",
-			Position = { X = 56, Y = 0, Z = 0 },
+			Position = { X = 36, Y = 0, Z = 0 },
 			Radius = 8,
-			Height = 6,
+			Height = 10,
 			RegenPerSecond = 20,
+			Color = "#F59E0B",
 		},
 	},
 
@@ -548,6 +574,9 @@ type UIConfig = {
 	EnergyLowColor: string,
 	EnergyLowThreshold: number,
 	ShieldColor: string,
+	ShieldButtonColor: string,
+	ShieldBarHeight: number,
+	ChargingColor: string,
 	PanelColor: string,
 	TextColor: string,
 	Font: string,
@@ -574,6 +603,9 @@ local UI: UIConfig = {
 	EnergyLowColor = "#F43F5E",
 	EnergyLowThreshold = 0.25, -- 남은 에너지가 최대치의 25% 아래면 경고색
 	ShieldColor = "#A78BFA",
+	ShieldButtonColor = "#A78BFA", -- 3단계: 모바일 실드 버튼 바탕색
+	ShieldBarHeight = 6, -- 3단계: 에너지 바 아래 실드 남은 시간 게이지 높이(px)
+	ChargingColor = "#34D399", -- 3단계: 충전 구역 안내 문구 색
 	PanelColor = "#0F172A",
 	TextColor = "#F8FAFC",
 	Font = "GothamBold",
@@ -640,7 +672,7 @@ local Input: InputConfig = {
 	Mobile = {
 		UseVirtualJoystick = true,
 		UseTouchButtons = true,
-		-- 아래 4개는 3~4단계(무기·실드)에서 쓸 예약 플래그입니다. 2단계에서는 조이스틱·점프·대시 버튼만 만듭니다.
+		-- 3단계: 조이스틱·점프·대시·실드 버튼을 만듭니다. 공격(발사)·무기 전환 버튼 자리는 비워 둡니다(4단계).
 		FireButton = true,
 		DashButton = true,
 		ShieldButton = true,
@@ -756,7 +788,10 @@ function Config.validate(): (boolean, { string })
 	check(isPositive(Energy.ZoneTickSeconds), "Energy.ZoneTickSeconds는 양수여야 합니다.")
 	check(Energy.DeathResetTo >= Energy.Min and Energy.DeathResetTo <= Energy.Max, "Energy.DeathResetTo는 Min~Max 범위여야 합니다.")
 	check(isPositive(Energy.ShieldDurationSeconds), "Energy.ShieldDurationSeconds는 양수여야 합니다.")
-	check(Energy.ShieldCooldownSeconds >= 0, "Energy.ShieldCooldownSeconds는 0 이상이어야 합니다.")
+	check(Energy.ShieldDurationSeconds >= 3 and Energy.ShieldDurationSeconds <= 4, "Energy.ShieldDurationSeconds는 3~4초 범위여야 합니다(무적 과다 방지).")
+	check(Energy.ShieldCooldownSeconds >= 1.5, "Energy.ShieldCooldownSeconds는 1.5초 이상이어야 합니다.")
+	check(isPositive(Energy.ShieldVisualDiameter), "Energy.ShieldVisualDiameter는 양수여야 합니다.")
+	check(Energy.ShieldVisualTransparency >= 0 and Energy.ShieldVisualTransparency <= 1, "Energy.ShieldVisualTransparency는 0~1 사이여야 합니다.")
 
 	-- 이동 (Movement)
 	check(isPositive(Movement.WalkSpeed), "Movement.WalkSpeed는 양수여야 합니다.")
@@ -859,9 +894,14 @@ function Config.validate(): (boolean, { string })
 		check(spec.SecondFloorHeight > 0 and spec.SecondFloorHeight < spec.Size.Y, "맵 " .. mapId .. ": SecondFloorHeight가 경기장 높이 안에 있어야 합니다.")
 		check(#spec.EnergyZones >= 1, "맵 " .. mapId .. ": 충전 구역이 최소 1개 필요합니다.")
 		local zoneIds: { [string]: boolean } = {}
+		local zoneLabels: { [string]: boolean } = {}
 		for _, zone in spec.EnergyZones do
 			check(not zoneIds[zone.Id], "맵 " .. mapId .. ": 충전 구역 Id가 중복됩니다: " .. zone.Id)
 			zoneIds[zone.Id] = true
+			check(type(zone.Label) == "string" and #zone.Label > 0, "맵 " .. mapId .. " 구역 " .. zone.Id .. ": Label이 비어 있습니다.")
+			check(not zoneLabels[zone.Label], "맵 " .. mapId .. ": 충전 구역 Label이 중복됩니다: " .. tostring(zone.Label))
+			zoneLabels[zone.Label] = true
+			checkHexColor(issues, "맵 " .. mapId .. " 구역 " .. zone.Id .. " Color", zone.Color)
 			check(isPositive(zone.Radius), "맵 " .. mapId .. " 구역 " .. zone.Id .. ": Radius는 양수여야 합니다.")
 			check(isPositive(zone.Height), "맵 " .. mapId .. " 구역 " .. zone.Id .. ": Height는 양수여야 합니다.")
 			check(isPositive(zone.RegenPerSecond), "맵 " .. mapId .. " 구역 " .. zone.Id .. ": RegenPerSecond는 양수여야 합니다.")
@@ -878,6 +918,31 @@ function Config.validate(): (boolean, { string })
 		end
 	end
 	check(Maps[Config.DefaultMap] ~= nil, "DefaultMap이 Maps에 없습니다: " .. tostring(Config.DefaultMap))
+
+	-- 3단계: GRID 충전 구역 3곳의 라벨(A 중앙 · B 좌 · C 우)과 회복량 매핑
+	local defaultMapSpec: MapSpec? = Maps[Config.DefaultMap]
+	if defaultMapSpec ~= nil then
+		local byLabel: { [string]: EnergyZoneSpec } = {}
+		for _, zone in defaultMapSpec.EnergyZones do
+			byLabel[zone.Label] = zone
+		end
+		local zoneA = byLabel["A"]
+		local zoneB = byLabel["B"]
+		local zoneC = byLabel["C"]
+		check(zoneA ~= nil and zoneB ~= nil and zoneC ~= nil, "기본 맵에는 충전 구역 A·B·C가 모두 있어야 합니다.")
+		if zoneA ~= nil then
+			check(zoneA.Position.X == 0 and zoneA.Position.Z == 0, "충전 구역 A는 중앙(X=0, Z=0)이어야 합니다.")
+			check(zoneA.RegenPerSecond == 30, "충전 구역 A의 회복량은 30/s여야 합니다.")
+		end
+		if zoneB ~= nil then
+			check(zoneB.Position.X < 0, "충전 구역 B는 왼쪽(X<0)에 있어야 합니다.")
+			check(zoneB.RegenPerSecond == 20, "충전 구역 B의 회복량은 20/s여야 합니다.")
+		end
+		if zoneC ~= nil then
+			check(zoneC.Position.X > 0, "충전 구역 C는 오른쪽(X>0)에 있어야 합니다.")
+			check(zoneC.RegenPerSecond == 20, "충전 구역 C의 회복량은 20/s여야 합니다.")
+		end
+	end
 
 	-- 2단계 테스트용 구역
 	check(isPositive(TestZone.FloorSize.X) and isPositive(TestZone.FloorSize.Y) and isPositive(TestZone.FloorSize.Z), "TestZone 바닥 크기는 양수여야 합니다.")
@@ -921,6 +986,9 @@ function Config.validate(): (boolean, { string })
 	checkHexColor(issues, "UI.EnergyColor", UI.EnergyColor)
 	checkHexColor(issues, "UI.EnergyLowColor", UI.EnergyLowColor)
 	checkHexColor(issues, "UI.ShieldColor", UI.ShieldColor)
+	checkHexColor(issues, "UI.ShieldButtonColor", UI.ShieldButtonColor)
+	checkHexColor(issues, "UI.ChargingColor", UI.ChargingColor)
+	check(isPositive(UI.ShieldBarHeight), "UI.ShieldBarHeight는 양수여야 합니다.")
 	checkHexColor(issues, "UI.PanelColor", UI.PanelColor)
 	checkHexColor(issues, "UI.TextColor", UI.TextColor)
 	checkHexColor(issues, "UI.TouchButtonColor", UI.TouchButtonColor)
@@ -934,6 +1002,16 @@ function Config.validate(): (boolean, { string })
 	check(isPositive(Config.Input.MaxActionsPerSecond), "Input.MaxActionsPerSecond는 양수여야 합니다.")
 	check(#Config.Input.Desktop.Sprint >= 1, "Input.Desktop.Sprint 키가 비어 있습니다.")
 	check(#Config.Input.Desktop.Dash >= 1, "Input.Desktop.Dash 키가 비어 있습니다.")
+	check(#Config.Input.Desktop.Shield >= 1, "Input.Desktop.Shield 키가 비어 있습니다.")
+	check(Config.Input.Mobile.ShieldButton == true, "Input.Mobile.ShieldButton은 true여야 합니다.")
+	for _, shieldKey in Config.Input.Desktop.Shield do
+		for _, dashKey in Config.Input.Desktop.Dash do
+			check(shieldKey ~= dashKey, "Input.Desktop.Shield와 Dash에 같은 키가 있습니다: " .. shieldKey)
+		end
+		for _, sprintKey in Config.Input.Desktop.Sprint do
+			check(shieldKey ~= sprintKey, "Input.Desktop.Shield와 Sprint에 같은 키가 있습니다: " .. shieldKey)
+		end
+	end
 	for _, key in Config.Input.Desktop.Fire do
 		check(#key > 0, "Input.Desktop.Fire에 빈 키 이름이 있습니다.")
 	end

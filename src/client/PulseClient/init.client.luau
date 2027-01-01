@@ -10,17 +10,20 @@
 	  3) 컨트롤러 초기화: HudController → EffectsController → InputController(ActionRequest 전송 함수 주입)
 	  4) 서버 → 클라이언트 상태 수신을 HUD·연출에 반영
 	  5) RequestState로 서버 요청 경로(핸드셰이크) 확인 + 현재 상태 받기
-	  6) 매 프레임: 이동 상태 문구(걷기/달리기/대시/공중)와 대시 쿨다운 표시를 갱신
+	  6) 매 프레임: 이동 상태 문구(걷기/달리기/대시/공중), 대시 쿨다운, 실드 남은 시간·재사용 대기,
+	     충전 구역 표시를 갱신
 
-	2단계에서 실제로 도는 것
-	  · Shift → Sprint 요청, Q/대시 버튼 → Dash 요청 (InputController → sendAction)
-	  · 서버 PlayerStateChanged(에너지·실드·달리기·대시·쿨다운)를 HUD에 표시
-	  · 대시가 시작되면 EffectsController.playDash, 실패 응답이 오면 playDashFailed
-	  · 에너지·대시 가능 여부는 서버 값만 사용합니다(클라이언트가 임의로 바꾸지 않음).
+	3단계에서 실제로 도는 것
+	  · PC: Shift → Sprint, Q → Dash, E → Shield 요청 / 모바일: 조이스틱·점프·대시·실드 버튼
+	  · 서버 PlayerStateChanged(에너지·실드·실드 남은 시간·재사용 대기·충전 구역·달리기·대시·쿨다운)를 HUD에 표시
+	  · 실드가 켜지는 순간 EffectsController.playShield(true), 꺼지는 순간 playShield(false),
+	    실드 요청이 거부되면 playShieldDenied(code)
+	  · 충전 구역 안이면 HUD에 "충전 중 (A +30/s)", 밖이면 숨김
+	  · 에너지·실드·충전 가능 여부는 서버 값만 사용합니다(클라이언트가 임의로 바꾸지 않음).
 
 	자식 ModuleScript:
 	    InputController · HudController · EffectsController
-]]
+]]--
 
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -87,6 +90,15 @@ local serverDashing = false
 local wasDashing = false
 local dashCooldownUntil = 0
 
+local shieldActive = false
+local wasShieldActive = false
+local shieldActiveUntil = 0
+local shieldCooldownUntil = 0
+
+local chargingZoneId: string? = nil
+local zoneRegenPerSecond = 0
+local isCharging = false
+
 playerStateChanged.OnClientEvent:Connect(function(state: any)
 	if type(state) ~= "table" then
 		return
@@ -96,7 +108,22 @@ playerStateChanged.OnClientEvent:Connect(function(state: any)
 		HudController.setEnergy(state.energy, state.maxEnergy)
 	end
 	if type(state.shieldActive) == "boolean" then
+		local now = os.clock()
+		if type(state.shieldRemaining) == "number" then
+			shieldActiveUntil = now + math.max(0, state.shieldRemaining)
+		end
+		if type(state.shieldCooldownRemaining) == "number" then
+			shieldCooldownUntil = now + math.max(0, state.shieldCooldownRemaining)
+		end
+		shieldActive = state.shieldActive
 		HudController.setShield(state.shieldActive)
+		if state.shieldActive and not wasShieldActive then
+			-- 서버가 실드를 켠 순간: 로컬 강조 (3D 구체는 서버가 모든 클라이언트에 복제)
+			EffectsController.playShield(true)
+		elseif not state.shieldActive and wasShieldActive then
+			EffectsController.playShield(false)
+		end
+		wasShieldActive = state.shieldActive
 	end
 	if type(state.sprinting) == "boolean" then
 		serverSprinting = state.sprinting
@@ -115,6 +142,11 @@ playerStateChanged.OnClientEvent:Connect(function(state: any)
 			dashCooldownUntil = targetUntil
 		end
 	end
+	-- 3단계: 충전 구역 상태
+	chargingZoneId = if type(state.chargingZoneId) == "string" then state.chargingZoneId else nil
+	zoneRegenPerSecond = if type(state.zoneRegenPerSecond) == "number" then state.zoneRegenPerSecond else 0
+	isCharging = state.isCharging == true
+	HudController.setChargingZone(chargingZoneId, zoneRegenPerSecond, isCharging)
 end)
 
 matchStateChanged.OnClientEvent:Connect(function(matchState: any)
@@ -156,6 +188,20 @@ actionResponse.OnClientEvent:Connect(function(response: any)
 		return
 	end
 
+	-- 3단계: 실드 요청 결과
+	if action == Constants.Actions.Shield then
+		if response.ok == true then
+			if type(response.shieldRemaining) == "number" then
+				shieldActiveUntil = os.clock() + math.max(0, response.shieldRemaining)
+			end
+			log("실드 승인 — 유지 " .. string.format("%.1f", tonumber(response.shieldRemaining) or 0) .. "초")
+		else
+			EffectsController.playShieldDenied(tostring(response.code))
+			log("실드 거부 — " .. tostring(response.code))
+		end
+		return
+	end
+
 	if action == Constants.Actions.RequestState then
 		if response.ok == true then
 			log(
@@ -169,8 +215,10 @@ actionResponse.OnClientEvent:Connect(function(response: any)
 		return
 	end
 
-	if response.code == Constants.Errors.NotImplemented then
-		log("서버 요청 경로 확인 완료 — " .. tostring(action) .. " (3~4단계 예정)")
+	if response.code == Constants.Errors.NotImplementedPhase3 then
+		log("서버 요청 경로 확인 완료 — " .. tostring(action) .. " (4단계 예정)")
+	elseif response.code == Constants.Errors.NotImplemented then
+		log("서버 요청 경로 확인 완료 — " .. tostring(action) .. " (4단계 예정)")
 	elseif response.ok ~= true then
 		log("요청 거부 — " .. tostring(response.code))
 	end
@@ -180,7 +228,7 @@ end)
 
 sendAction(Constants.Actions.RequestState, nil)
 
-HudController.setMatchInfo("PULSE v" .. Config.Version .. " · 2단계 이동·대시")
+HudController.setMatchInfo("PULSE v" .. Config.Version .. " · 3단계 에너지·실드·충전 구역")
 
 -- ────────────────────────────── 6) 매 프레임 HUD 상태 갱신 ──────────────────────────────
 
@@ -201,20 +249,30 @@ RunService.RenderStepped:Connect(function()
 	end
 	HudController.setMovementState(modeText)
 
-	local cooldownRemaining = math.max(0, dashCooldownUntil - os.clock())
-	local hasEnoughEnergy = energyCurrent >= Config.Energy.DashCost
-	HudController.setDashStatus(cooldownRemaining, hasEnoughEnergy)
-	InputController.setDashStatus(cooldownRemaining, hasEnoughEnergy)
+	local now = os.clock()
+
+	-- 대시: 서버가 준 쿨다운 남은 시간과 현재 에너지로 가능 여부 판단
+	local dashCooldownRemaining = math.max(0, dashCooldownUntil - now)
+	local dashEnergyEnough = energyCurrent >= Config.Energy.DashCost
+	HudController.setDashStatus(dashCooldownRemaining, dashEnergyEnough)
+	InputController.setDashStatus(dashCooldownRemaining, dashEnergyEnough)
+
+	-- 3단계 실드: 활성 중이면 남은 유지 시간, 아니면 재사용 대기 남은 시간 + 에너지(40) 충분 여부
+	local shieldRemaining = if shieldActive then math.max(0, shieldActiveUntil - now) else 0
+	local shieldCooldownRemaining = if shieldActive then 0 else math.max(0, shieldCooldownUntil - now)
+	local shieldEnergyEnough = energyCurrent >= Config.Energy.ShieldCost
+	HudController.setShieldStatus(shieldActive, shieldRemaining, shieldCooldownRemaining, shieldEnergyEnough)
+	InputController.setShieldStatus(shieldActive, shieldRemaining, shieldCooldownRemaining, shieldEnergyEnough)
 end)
 
 log(
-	"2단계 초기화 완료 — "
-		.. (if InputController.isMobile() then "모바일 조이스틱·점프·대시 버튼" else "PC WASD·Shift 달리기·Q 대시·Space 점프")
-		.. " · 대시 "
-		.. tostring(Config.Dash.Speed)
-		.. " studs/s × "
-		.. tostring(Config.Dash.Duration)
-		.. "초 (에너지 "
-		.. tostring(Config.Energy.DashCost)
-		.. ")"
+	"3단계 초기화 완료 — "
+		.. (if InputController.isMobile() then "모바일 조이스틱·점프·대시·실드 버튼" else "PC WASD·Shift 달리기·Q 대시·E 실드·Space 점프")
+		.. " · 실드 "
+		.. tostring(Config.Energy.ShieldCost)
+		.. " ("
+		.. tostring(Config.Energy.ShieldDurationSeconds)
+		.. "초 유지 + "
+		.. tostring(Config.Energy.ShieldCooldownSeconds)
+		.. "초 대기) · 충전 구역 A 30/s · B/C 20/s"
 )

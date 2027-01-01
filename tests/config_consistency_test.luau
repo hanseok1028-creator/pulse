@@ -16,6 +16,7 @@
 	  8) Constants(Remote · Action · 오류 코드 · 속성/태그 키)
 	  9) 2단계 이동(Movement)·펄스 대시(Dash) 수치와 Character 별칭 일치
 	 10) 2단계 테스트용 구역(TestZone) 데이터
+	 11) 3단계 에너지·실드(지속/대기/구체)·충전 구역 A/B/C·실드 UI·입력·Constants 키
 ]]
 
 local passed = 0
@@ -360,8 +361,8 @@ check(Constants.Limits.ActionBurstCapacity == Config.Input.MaxActionsPerSecond, 
 
 -- ────────────────────────────── 9) 2단계 이동 · 대시 ──────────────────────────────
 print("[9] 2단계 이동(Movement) · 펄스 대시(Dash)")
-checkEqual(Config.Phase, 2, "Config.Phase")
-checkEqual(Config.Version, "0.2.0-phase2", "Config.Version")
+checkEqual(Config.Phase, 3, "Config.Phase")
+checkEqual(Config.Version, "0.3.0-phase3", "Config.Version")
 checkEqual(Constants.Version, Config.Version, "Constants.Version = Config.Version")
 
 local movement = Config.Movement
@@ -439,6 +440,95 @@ end
 check(Constants.Tags.TestZone == "Pulse_TestZone" and Constants.Tags.TestWall == "Pulse_TestWall", "테스트 구역 태그 키")
 check(Constants.Attributes.TestZonePart == "Pulse_TestZonePart", "테스트 구역 파트 속성 키")
 check(Constants.Attributes.Sprinting == "Pulse_Sprinting" and Constants.Attributes.Dashing == "Pulse_Dashing", "이동 상태 속성 키")
+
+-- ──────────── 11) 3단계 에너지 · 실드 · 충전 구역 ────────────
+print("[11] 3단계 에너지 · 실드 · 충전 구역 A/B/C")
+local energy3 = Config.Energy
+checkEqual(energy3.Max, 100, "최대 에너지 100")
+checkEqual(energy3.Min, 0, "최소 에너지 0")
+checkEqual(energy3.AutoRegenPerSecond, 10, "기본 자동 회복 10/s")
+checkEqual(energy3.AutoRegenDelaySeconds, 2.5, "자동 회복 지연 2.5초")
+checkEqual(energy3.DashCost, 25, "대시 소모 25")
+checkEqual(energy3.ShieldCost, 40, "실드 소모 40")
+check(energy3.ShieldDurationSeconds >= 3 and energy3.ShieldDurationSeconds <= 4, "실드 지속시간 3~4초 범위 (" .. tostring(energy3.ShieldDurationSeconds) .. ")")
+checkEqual(energy3.ShieldDurationSeconds, 3.5, "실드 지속시간 3.5초")
+check(energy3.ShieldCooldownSeconds >= 1.5, "실드 재사용 대기 1.5초 이상 (" .. tostring(energy3.ShieldCooldownSeconds) .. ")")
+checkEqual(energy3.ShieldCooldownSeconds, 2.5, "실드 재사용 대기 2.5초")
+check(energy3.ShieldVisualDiameter > 0, "실드 3D 구체 지름 양수")
+check(energy3.ShieldVisualTransparency >= 0 and energy3.ShieldVisualTransparency <= 1, "실드 구체 투명도 0~1")
+check(energy3.ShieldCost + energy3.DashCost <= energy3.Max, "실드 40 + 대시 25 <= 최대 100")
+check(energy3.ShieldCost + 2 * energy3.DashCost <= energy3.Max, "실드 1회 + 대시 2회 = 90 <= 100")
+check(3 * energy3.ShieldCost > energy3.Max, "에너지 100으로 실드 3회(120)는 불가")
+check(energy3.DashCost <= energy3.Max and energy3.ShieldCost <= energy3.Max, "대시·실드 소모 <= 최대 에너지")
+
+local grid3 = Config.getMap("GRID")
+check(grid3 ~= nil, "GRID 설정 존재(3단계)")
+if grid3 ~= nil then
+	local byLabel: { [string]: any } = {}
+	local zoneColors: { [string]: boolean } = {}
+	for _, zone in grid3.EnergyZones do
+		check(type(zone.Label) == "string" and #zone.Label > 0, "충전 구역 Label 있음: " .. zone.Id)
+		check(not byLabel[zone.Label], "충전 구역 Label 고유: " .. tostring(zone.Label))
+		byLabel[zone.Label] = zone
+		check(isHex(zone.Color), "충전 구역 색 #RRGGBB: " .. zone.Id)
+		check(not zoneColors[zone.Color], "충전 구역 색이 서로 구분됨: " .. zone.Id)
+		zoneColors[zone.Color] = true
+	end
+	local zoneA = byLabel["A"]
+	local zoneB = byLabel["B"]
+	local zoneC = byLabel["C"]
+	check(zoneA ~= nil and zoneB ~= nil and zoneC ~= nil, "충전 구역 A·B·C 모두 존재")
+	if zoneA ~= nil and zoneB ~= nil and zoneC ~= nil then
+		check(zoneA.Id == "CenterPlaza", "구역 A = CenterPlaza(중앙)")
+		check(zoneA.Position.X == 0 and zoneA.Position.Z == 0, "구역 A 위치 중앙 (0, 0)")
+		checkEqual(zoneA.RegenPerSecond, 30, "구역 A 회복량 30/s")
+		checkEqual(zoneA.Radius, 14, "구역 A 반지름 14")
+		check(zoneB.Id == "LeftLane", "구역 B = LeftLane(좌측 통로)")
+		check(zoneB.Position.X < 0, "구역 B 위치 왼쪽 (X<0)")
+		checkEqual(zoneB.RegenPerSecond, 20, "구역 B 회복량 20/s")
+		checkEqual(zoneB.Radius, 8, "구역 B 반지름 8")
+		check(zoneC.Id == "RightLane", "구역 C = RightLane(우측 통로)")
+		check(zoneC.Position.X > 0, "구역 C 위치 오른쪽 (X>0)")
+		checkEqual(zoneC.RegenPerSecond, 20, "구역 C 회복량 20/s")
+		checkEqual(zoneC.Radius, 8, "구역 C 반지름 8")
+		-- 3단계 테스트 구역(96×96, X·Z ±48) 안에서 실제로 들어가 볼 수 있어야 한다
+		local floorHalf = Config.TestZone.FloorSize.X / 2
+		for _, zone in grid3.EnergyZones do
+			check(math.abs(zone.Position.X) + zone.Radius <= floorHalf, "충전 구역 " .. zone.Label .. "이 테스트 구역 바닥 안에 들어감")
+			check(math.abs(zone.Position.Z) + zone.Radius <= Config.TestZone.FloorSize.Z / 2, "충전 구역 " .. zone.Label .. " Z도 테스트 구역 안")
+			check(zone.Height >= 9, "충전 구역 " .. zone.Label .. " Height 9 이상 (점프 중에도 판정 유지)")
+		end
+		-- 구역별 합산 회복 속도: A 10+30=40/s, B·C 10+20=30/s (기본 자동 회복 포함)
+		checkEqual(energy3.AutoRegenPerSecond + zoneA.RegenPerSecond, 40, "구역 A 총 회복 40/s (기본 10 + 30)")
+		checkEqual(energy3.AutoRegenPerSecond + zoneB.RegenPerSecond, 30, "구역 B 총 회복 30/s (기본 10 + 20)")
+		checkEqual(energy3.AutoRegenPerSecond + zoneC.RegenPerSecond, 30, "구역 C 총 회복 30/s (기본 10 + 20)")
+		check(energy3.AutoRegenPerSecond + zoneA.RegenPerSecond > energy3.AutoRegenPerSecond + zoneB.RegenPerSecond, "구역 A가 B·C보다 빠름")
+	end
+end
+
+-- UI (3단계: 실드 버튼·충전 표시 색·실드 게이지)
+check(isHex(Config.UI.ShieldButtonColor), "실드 버튼 색 #RRGGBB")
+check(isHex(Config.UI.ChargingColor), "충전 표시 색 #RRGGBB")
+check(Config.UI.ShieldBarHeight > 0, "실드 지속시간 게이지 높이 양수")
+check(Config.UI.ShieldColor ~= Config.UI.ChargingColor, "실드 색과 충전 표시 색이 구분됨")
+
+-- 입력 (3단계: PC E 실드 · 모바일 실드 버튼)
+check(#Config.Input.Desktop.Shield == 1 and contains(Config.Input.Desktop.Shield, "E"), "PC 실드 키는 E 하나")
+check(Config.Input.Mobile.ShieldButton == true, "모바일 실드 버튼 사용")
+check(not contains(Config.Input.Desktop.Shield, "Q") and not contains(Config.Input.Desktop.Shield, "LeftShift"), "실드 키가 대시·달리기 키와 겹치지 않음")
+
+-- Constants (3단계 신규 오류 코드·속성·태그)
+check(errorCodes["ALREADY_SHIELDED"] == true, "중복 실드 코드 ALREADY_SHIELDED")
+check(errorCodes["SHIELD_BLOCKED"] == true, "실드 차단 코드 SHIELD_BLOCKED")
+check(errorCodes["NOT_IMPLEMENTED_PHASE_3"] == true, "3단계 미구현 코드 NOT_IMPLEMENTED_PHASE_3")
+check(Constants.Attributes.ZoneLabel == "Pulse_ZoneLabel" and Constants.Attributes.OccupiedCount == "Pulse_OccupiedCount", "충전 구역 점유 속성 키")
+check(Constants.Attributes.ZoneOccupied == "Pulse_ZoneOccupied" and Constants.Attributes.ChargingZone == "Pulse_ChargingZone", "충전 상태 속성 키")
+check(Constants.Attributes.ChargingRate == "Pulse_ChargingRate", "충전 회복량 속성 키")
+check(Constants.Attributes.ShieldRemaining == "Pulse_ShieldRemaining" and Constants.Attributes.ShieldCooldown == "Pulse_ShieldCooldown", "실드 상태 속성 키")
+check(Constants.Attributes.ShieldVisual == "Pulse_ShieldVisual" and Constants.Tags.ShieldVisual == "Pulse_ShieldVisual", "실드 3D 구체 속성·태그 키")
+check(Constants.Attributes.PulseColor == "Pulse_PulseColor", "플레이어 펄스 색 속성 키")
+check(Constants.Tags.EnergyZone == "Pulse_EnergyZone", "충전 구역 태그 키")
+checkEqual(Constants.Version, "0.3.0-phase3", "Constants.Version (3단계)")
 
 -- ────────────────────────────── 결과 ──────────────────────────────
 print("────────────────────────────────────────")

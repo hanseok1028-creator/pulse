@@ -45,6 +45,9 @@
 
 	1단계에서는 수치와 검증 함수(Config.validate)만 확정하고,
 	실제 소모·충전·전투 계산은 2단계 이후 각 서비스가 이 값을 읽어 처리합니다.
+
+	3단계(v0.3.0-phase3): 펄스 에너지·실드(지속시간/재사용 대기/3D 구체 크기)·
+	충전 구역 A/B/C(라벨·위치·회전 속도·색상)와 실드 버튼/충전 표시용 UI 색·크기를 정비했습니다.
 ]]
 
 local Config = {}
@@ -67,8 +70,8 @@ local Game: GameInfo = {
 	Platforms = { "Mobile", "PC" },
 }
 
-Config.Version = "0.2.0-phase2"
-Config.Phase = 2
+Config.Version = "0.3.0-phase3"
+Config.Phase = 3
 Config.Game = Game
 
 -- 모든 "행동 요청"(대시·달리기 등)의 1인당 초당 요청 상한.
@@ -87,6 +90,8 @@ type EnergyConfig = {
 	ShieldCost: number,
 	ShieldDurationSeconds: number,
 	ShieldCooldownSeconds: number,
+	ShieldVisualDiameter: number,
+	ShieldVisualTransparency: number,
 	AutoRegenPerSecond: number,
 	AutoRegenDelaySeconds: number,
 	ZoneRegenPerSecond: number,
@@ -101,15 +106,23 @@ local Energy: EnergyConfig = {
 	DashCost = 25, -- 대시 1회 소모
 	ShieldCost = 40, -- 실드 1회 소모
 
-	ShieldDurationSeconds = 4, -- 실드 유지 시간
-	ShieldCooldownSeconds = 1.5, -- 실드 재사용 대기
+	-- 3단계 실드 균형 — 지속 3.5초 + 종료 후 재사용 대기 2.5초 = 최대 6초에 1회.
+	-- 무적이 길면 전투가 무의미해지고(과다 방지), 짧으면 쓸 이유가 없어 3~4초 범위로 잡습니다.
+	-- 실드 1회 40 소모 → 에너지 100으로 연속 2회(80)까지, 3회째는 에너지가 모자랍니다.
+	ShieldDurationSeconds = 3.5, -- 실드 유지 시간(초) — 시작 시점 기준
+	ShieldCooldownSeconds = 2.5, -- 실드가 끝난 뒤 다시 쓸 수 있을 때까지의 재사용 대기(초)
+
+	-- 3단계: 서버가 캐릭터(HumanoidRootPart)에 붙이는 반투명 실드 구체(모든 클라이언트에 복제)
+	ShieldVisualDiameter = 7, -- 구체 지름(studs) — 캐릭터를 감싸는 크기
+	ShieldVisualTransparency = 0.55, -- 0 = 불투명, 1 = 투명
 
 	AutoRegenPerSecond = 10, -- 마지막 사용 후 지연이 끝나면 1초에 10 회복
-	AutoRegenDelaySeconds = 2.5, -- 마지막 소모 후 자동 충전 시작까지 대기
+	AutoRegenDelaySeconds = 2.5, -- 마지막 소모 후 자동 충전 시작까지 대기(대시·실드 소모 모두 포함)
 
-	-- 충전 구역(GRID의 EnergyZones) 안에 있을 때의 기본 추가 회복량 (구역별 RegenPerSecond가 우선)
+	-- 충전 구역(GRID의 EnergyZones) 안에 있을 때의 추가 회복량 기본값 (구역별 RegenPerSecond가 우선)
 	ZoneRegenPerSecond = 30,
-	ZoneTickSeconds = 0.25, -- 충전 구역 판정 주기(서버 틱)
+	-- 충전 구역 점유 표시(파트 밝기·라벨) 갱신 주기(초). 회복 판정 자체는 Heartbeat 매 프레임 즉시 합니다.
+	ZoneTickSeconds = 0.25,
 
 	DeathResetTo = 100, -- 부활 시 에너지
 }
@@ -373,11 +386,13 @@ type Vec3 = { X: number, Y: number, Z: number }
 
 type EnergyZoneSpec = {
 	Id: string,
+	Label: string, -- 3단계: "A" | "B" | "C" — HUD·점유 표시·서버 판정에 쓰는 짧은 이름
 	DisplayName: string,
 	Position: Vec3,
 	Radius: number,
 	Height: number,
 	RegenPerSecond: number,
+	Color: string, -- 3단계: 바닥 원판·라벨·빛 색상 "#RRGGBB"
 }
 
 type SpawnPointSpec = {
@@ -411,30 +426,41 @@ local GRID: MapSpec = {
 
 	Features = { "CenterPlaza", "LeftLane", "RightLane", "SecondFloor", "Cover", "EnergyZones" },
 
+	-- 3단계 충전 구역 3곳 — Label A(중앙) · B(좌) · C(우).
+	--   · 회복량은 구역 안에 있을 때 기본 자동 회복(10/s)에 "합산"됩니다 → A 40/s, B·C 30/s.
+	--   · 좌표는 3단계 테스트 구역(Workspace.PulseTestZone, 96×96 · X/Z −48~48) 안에 들어오도록
+	--     좌우를 ±36으로 두었습니다(기존 ±56은 테스트 구역 바닥 밖이라 실제로 들어가 볼 수 없었음).
+	--   · Height 10: 캐릭터가 구역 안에서 점프해도(최대 약 6.4 studs) 판정이 끊기지 않게.
 	EnergyZones = {
 		{
 			Id = "CenterPlaza",
+			Label = "A",
 			DisplayName = "중앙 광장",
 			Position = { X = 0, Y = 0, Z = 0 },
 			Radius = 14,
-			Height = 6,
+			Height = 10,
 			RegenPerSecond = 30,
+			Color = "#22D3EE",
 		},
 		{
 			Id = "LeftLane",
+			Label = "B",
 			DisplayName = "좌측 통로",
-			Position = { X = -56, Y = 0, Z = 0 },
+			Position = { X = -36, Y = 0, Z = 0 },
 			Radius = 8,
-			Height = 6,
+			Height = 10,
 			RegenPerSecond = 20,
+			Color = "#A78BFA",
 		},
 		{
 			Id = "RightLane",
+			Label = "C",
 			DisplayName = "우측 통로",
-			Position = { X = 56, Y = 0, Z = 0 },
+			Position = { X = 36, Y = 0, Z = 0 },
 			Radius = 8,
-			Height = 6,
+			Height = 10,
 			RegenPerSecond = 20,
+			Color = "#F59E0B",
 		},
 	},
 
@@ -580,6 +606,9 @@ type UIConfig = {
 	EnergyLowColor: string,
 	EnergyLowThreshold: number,
 	ShieldColor: string,
+	ShieldButtonColor: string,
+	ShieldBarHeight: number,
+	ChargingColor: string,
 	PanelColor: string,
 	TextColor: string,
 	Font: string,
@@ -606,6 +635,9 @@ local UI: UIConfig = {
 	EnergyLowColor = "#F43F5E",
 	EnergyLowThreshold = 0.25, -- 남은 에너지가 최대치의 25% 아래면 경고색
 	ShieldColor = "#A78BFA",
+	ShieldButtonColor = "#A78BFA", -- 3단계: 모바일 실드 버튼 바탕색
+	ShieldBarHeight = 6, -- 3단계: 에너지 바 아래 실드 남은 시간 게이지 높이(px)
+	ChargingColor = "#34D399", -- 3단계: 충전 구역 안내 문구 색
 	PanelColor = "#0F172A",
 	TextColor = "#F8FAFC",
 	Font = "GothamBold",
@@ -672,7 +704,7 @@ local Input: InputConfig = {
 	Mobile = {
 		UseVirtualJoystick = true,
 		UseTouchButtons = true,
-		-- 아래 4개는 3~4단계(무기·실드)에서 쓸 예약 플래그입니다. 2단계에서는 조이스틱·점프·대시 버튼만 만듭니다.
+		-- 3단계: 조이스틱·점프·대시·실드 버튼을 만듭니다. 공격(발사)·무기 전환 버튼 자리는 비워 둡니다(4단계).
 		FireButton = true,
 		DashButton = true,
 		ShieldButton = true,
@@ -788,7 +820,10 @@ function Config.validate(): (boolean, { string })
 	check(isPositive(Energy.ZoneTickSeconds), "Energy.ZoneTickSeconds는 양수여야 합니다.")
 	check(Energy.DeathResetTo >= Energy.Min and Energy.DeathResetTo <= Energy.Max, "Energy.DeathResetTo는 Min~Max 범위여야 합니다.")
 	check(isPositive(Energy.ShieldDurationSeconds), "Energy.ShieldDurationSeconds는 양수여야 합니다.")
-	check(Energy.ShieldCooldownSeconds >= 0, "Energy.ShieldCooldownSeconds는 0 이상이어야 합니다.")
+	check(Energy.ShieldDurationSeconds >= 3 and Energy.ShieldDurationSeconds <= 4, "Energy.ShieldDurationSeconds는 3~4초 범위여야 합니다(무적 과다 방지).")
+	check(Energy.ShieldCooldownSeconds >= 1.5, "Energy.ShieldCooldownSeconds는 1.5초 이상이어야 합니다.")
+	check(isPositive(Energy.ShieldVisualDiameter), "Energy.ShieldVisualDiameter는 양수여야 합니다.")
+	check(Energy.ShieldVisualTransparency >= 0 and Energy.ShieldVisualTransparency <= 1, "Energy.ShieldVisualTransparency는 0~1 사이여야 합니다.")
 
 	-- 이동 (Movement)
 	check(isPositive(Movement.WalkSpeed), "Movement.WalkSpeed는 양수여야 합니다.")
@@ -891,9 +926,14 @@ function Config.validate(): (boolean, { string })
 		check(spec.SecondFloorHeight > 0 and spec.SecondFloorHeight < spec.Size.Y, "맵 " .. mapId .. ": SecondFloorHeight가 경기장 높이 안에 있어야 합니다.")
 		check(#spec.EnergyZones >= 1, "맵 " .. mapId .. ": 충전 구역이 최소 1개 필요합니다.")
 		local zoneIds: { [string]: boolean } = {}
+		local zoneLabels: { [string]: boolean } = {}
 		for _, zone in spec.EnergyZones do
 			check(not zoneIds[zone.Id], "맵 " .. mapId .. ": 충전 구역 Id가 중복됩니다: " .. zone.Id)
 			zoneIds[zone.Id] = true
+			check(type(zone.Label) == "string" and #zone.Label > 0, "맵 " .. mapId .. " 구역 " .. zone.Id .. ": Label이 비어 있습니다.")
+			check(not zoneLabels[zone.Label], "맵 " .. mapId .. ": 충전 구역 Label이 중복됩니다: " .. tostring(zone.Label))
+			zoneLabels[zone.Label] = true
+			checkHexColor(issues, "맵 " .. mapId .. " 구역 " .. zone.Id .. " Color", zone.Color)
 			check(isPositive(zone.Radius), "맵 " .. mapId .. " 구역 " .. zone.Id .. ": Radius는 양수여야 합니다.")
 			check(isPositive(zone.Height), "맵 " .. mapId .. " 구역 " .. zone.Id .. ": Height는 양수여야 합니다.")
 			check(isPositive(zone.RegenPerSecond), "맵 " .. mapId .. " 구역 " .. zone.Id .. ": RegenPerSecond는 양수여야 합니다.")
@@ -910,6 +950,31 @@ function Config.validate(): (boolean, { string })
 		end
 	end
 	check(Maps[Config.DefaultMap] ~= nil, "DefaultMap이 Maps에 없습니다: " .. tostring(Config.DefaultMap))
+
+	-- 3단계: GRID 충전 구역 3곳의 라벨(A 중앙 · B 좌 · C 우)과 회복량 매핑
+	local defaultMapSpec: MapSpec? = Maps[Config.DefaultMap]
+	if defaultMapSpec ~= nil then
+		local byLabel: { [string]: EnergyZoneSpec } = {}
+		for _, zone in defaultMapSpec.EnergyZones do
+			byLabel[zone.Label] = zone
+		end
+		local zoneA = byLabel["A"]
+		local zoneB = byLabel["B"]
+		local zoneC = byLabel["C"]
+		check(zoneA ~= nil and zoneB ~= nil and zoneC ~= nil, "기본 맵에는 충전 구역 A·B·C가 모두 있어야 합니다.")
+		if zoneA ~= nil then
+			check(zoneA.Position.X == 0 and zoneA.Position.Z == 0, "충전 구역 A는 중앙(X=0, Z=0)이어야 합니다.")
+			check(zoneA.RegenPerSecond == 30, "충전 구역 A의 회복량은 30/s여야 합니다.")
+		end
+		if zoneB ~= nil then
+			check(zoneB.Position.X < 0, "충전 구역 B는 왼쪽(X<0)에 있어야 합니다.")
+			check(zoneB.RegenPerSecond == 20, "충전 구역 B의 회복량은 20/s여야 합니다.")
+		end
+		if zoneC ~= nil then
+			check(zoneC.Position.X > 0, "충전 구역 C는 오른쪽(X>0)에 있어야 합니다.")
+			check(zoneC.RegenPerSecond == 20, "충전 구역 C의 회복량은 20/s여야 합니다.")
+		end
+	end
 
 	-- 2단계 테스트용 구역
 	check(isPositive(TestZone.FloorSize.X) and isPositive(TestZone.FloorSize.Y) and isPositive(TestZone.FloorSize.Z), "TestZone 바닥 크기는 양수여야 합니다.")
@@ -953,6 +1018,9 @@ function Config.validate(): (boolean, { string })
 	checkHexColor(issues, "UI.EnergyColor", UI.EnergyColor)
 	checkHexColor(issues, "UI.EnergyLowColor", UI.EnergyLowColor)
 	checkHexColor(issues, "UI.ShieldColor", UI.ShieldColor)
+	checkHexColor(issues, "UI.ShieldButtonColor", UI.ShieldButtonColor)
+	checkHexColor(issues, "UI.ChargingColor", UI.ChargingColor)
+	check(isPositive(UI.ShieldBarHeight), "UI.ShieldBarHeight는 양수여야 합니다.")
 	checkHexColor(issues, "UI.PanelColor", UI.PanelColor)
 	checkHexColor(issues, "UI.TextColor", UI.TextColor)
 	checkHexColor(issues, "UI.TouchButtonColor", UI.TouchButtonColor)
@@ -966,6 +1034,16 @@ function Config.validate(): (boolean, { string })
 	check(isPositive(Config.Input.MaxActionsPerSecond), "Input.MaxActionsPerSecond는 양수여야 합니다.")
 	check(#Config.Input.Desktop.Sprint >= 1, "Input.Desktop.Sprint 키가 비어 있습니다.")
 	check(#Config.Input.Desktop.Dash >= 1, "Input.Desktop.Dash 키가 비어 있습니다.")
+	check(#Config.Input.Desktop.Shield >= 1, "Input.Desktop.Shield 키가 비어 있습니다.")
+	check(Config.Input.Mobile.ShieldButton == true, "Input.Mobile.ShieldButton은 true여야 합니다.")
+	for _, shieldKey in Config.Input.Desktop.Shield do
+		for _, dashKey in Config.Input.Desktop.Dash do
+			check(shieldKey ~= dashKey, "Input.Desktop.Shield와 Dash에 같은 키가 있습니다: " .. shieldKey)
+		end
+		for _, sprintKey in Config.Input.Desktop.Sprint do
+			check(shieldKey ~= sprintKey, "Input.Desktop.Shield와 Sprint에 같은 키가 있습니다: " .. shieldKey)
+		end
+	end
 	for _, key in Config.Input.Desktop.Fire do
 		check(#key > 0, "Input.Desktop.Fire에 빈 키 이름이 있습니다.")
 	end
@@ -1013,7 +1091,7 @@ return Config
 
 local Constants = {}
 
-Constants.Version = "0.2.0-phase2"
+Constants.Version = "0.3.0-phase3"
 
 -- ────────────────────────────────────────────────────────────────
 -- Remote 이름
@@ -1098,6 +1176,11 @@ Constants.Attributes = {
 	Energy = "Pulse_Energy",
 	MaxEnergy = "Pulse_MaxEnergy",
 	ShieldActive = "Pulse_ShieldActive",
+	ShieldRemaining = "Pulse_ShieldRemaining", -- 3단계: 실드 남은 유지 시간(초)
+	ShieldCooldown = "Pulse_ShieldCooldown", -- 3단계: 실드 재사용 대기 남은 시간(초)
+	ChargingZone = "Pulse_ChargingZone", -- 3단계: "A"|"B"|"C"|"" (구역 밖)
+	ChargingRate = "Pulse_ChargingRate", -- 3단계: 구역 추가 회복량(/s), 밖이면 0
+	PulseColor = "Pulse_PulseColor", -- 3단계: 플레이어 개인 펄스 색 "#RRGGBB" (실드 구체 색)
 	TeamId = "Pulse_TeamId",
 	WeaponId = "Pulse_WeaponId",
 	IsAlive = "Pulse_IsAlive",
@@ -1106,9 +1189,13 @@ Constants.Attributes = {
 
 	-- 맵 파트에 붙는 값
 	ZoneId = "Pulse_ZoneId",
+	ZoneLabel = "Pulse_ZoneLabel", -- 3단계: 충전 구역 "A"|"B"|"C"
 	ZoneRegen = "Pulse_ZoneRegen",
+	ZoneOccupied = "Pulse_ZoneOccupied", -- 3단계: 지금 이 구역을 쓰는 플레이어가 있는가(boolean)
+	OccupiedCount = "Pulse_OccupiedCount", -- 3단계: 이 구역을 쓰는 플레이어 수(number)
 	SpawnIndex = "Pulse_SpawnIndex",
 	TestZonePart = "Pulse_TestZonePart",
+	ShieldVisual = "Pulse_ShieldVisual", -- 3단계: 서버가 만든 3D 실드 구체 파트 표시
 }
 
 Constants.Tags = {
@@ -1119,6 +1206,7 @@ Constants.Tags = {
 	SecondFloor = "Pulse_SecondFloor",
 	TestZone = "Pulse_TestZone",
 	TestWall = "Pulse_TestWall",
+	ShieldVisual = "Pulse_ShieldVisual", -- 3단계: 3D 실드 구체 파트
 }
 
 -- ────────────────────────────────────────────────────────────────
@@ -1155,13 +1243,17 @@ Constants.Errors = {
 	AlreadyDashing = "ALREADY_DASHING", -- 2단계: 대시가 이미 진행 중
 	DashBlocked = "DASH_BLOCKED", -- 2단계: 바로 앞에 벽이 있어 안전 거리를 확보할 수 없음
 	AirDashDisabled = "AIR_DASH_DISABLED", -- 2단계: 공중 대시가 설정으로 꺼져 있음
+	AlreadyShielded = "ALREADY_SHIELDED", -- 3단계: 실드가 이미 켜져 있음
+	ShieldBlocked = "SHIELD_BLOCKED", -- 3단계: 실드가 공격을 막음(피해 0, blocked = true)
 	InvalidWeapon = "INVALID_WEAPON",
 	BadPlayerCount = "BAD_PLAYER_COUNT",
 	AlreadyRunning = "ALREADY_RUNNING",
 	NotRunning = "NOT_RUNNING",
 	ServerOnly = "SERVER_ONLY",
-	-- 아직 구현하지 않은 Action(Shield·Fire·SwitchWeapon 등)에는 이 코드로 응답합니다.
+	-- 1~2단계에서 구현하지 않은 Action 호환 코드(값 유지 — 기존 문서·테스트 참조)
 	NotImplemented = "NOT_IMPLEMENTED_PHASE_2",
+	-- 3단계에서도 구현하지 않은 Action(Fire·SwitchWeapon — 4단계 전투)에 이 코드로 응답합니다.
+	NotImplementedPhase3 = "NOT_IMPLEMENTED_PHASE_3",
 }
 
 Constants.Limits = {
@@ -1418,6 +1510,7 @@ export type FeedbackKind =
 	| "Respawned"
 	| "ShieldActivated"
 	| "ShieldEnded"
+	| "ShieldBlocked"
 	| "DashPerformed"
 
 -- ────────────────────────────────────────────────────────────────
@@ -1466,11 +1559,13 @@ export type ModeSpec = {
 
 export type EnergyZoneSpec = {
 	Id: string,
+	Label: string, -- 3단계: "A" | "B" | "C"
 	DisplayName: string,
 	Position: Vec3,
 	Radius: number,
 	Height: number,
 	RegenPerSecond: number,
+	Color: string, -- 3단계: "#RRGGBB"
 }
 
 export type SpawnPointSpec = {
@@ -1523,13 +1618,20 @@ export type MatchState = {
 	StartedAt: number?,
 }
 
--- 에너지 서비스가 돌려주는 내부 상태 (서버 전용)
+-- 에너지 서비스가 돌려주는 내부 상태 (서버 전용 · 3단계 확장)
 export type EnergyEntry = {
 	Current: number,
 	Max: number,
 	LastSpentAt: number,
 	ShieldActive: boolean,
 	ShieldExpiresAt: number,
+	ShieldCooldownUntil: number, -- 3단계: 실드가 끝난 뒤 이 시각까지 재사용 불가
+	Tokens: number, -- 3단계: 실드 요청 토큰 버킷 잔량
+	LastRefillAt: number, -- 3단계: 토큰 버킷 마지막 충전 시각
+	ChargingZoneLabel: string?, -- 3단계: 플레이어가 들어 있는 충전 구역 "A"|"B"|"C" (밖이면 nil)
+	ChargingZoneName: string?, -- 3단계: 구역 표시 이름("중앙 광장" 등)
+	ZoneRegenPerSecond: number, -- 3단계: 현재 구역의 추가 회복량(/s) · 밖이면 0
+	LastRegenRate: number, -- 3단계: 마지막 update에서 실제 적용된 초당 총 회복량(0 = 회복 없음)
 }
 
 -- ────────────────────────────────────────────────────────────────
@@ -1551,6 +1653,12 @@ export type ActionResponse = {
 	dashCooldownRemaining: number?,
 	energy: number?,
 	maxEnergy: number?,
+	-- 3단계: 실드·차단 응답
+	shieldActive: boolean?,
+	shieldRemaining: number?,
+	shieldCooldownRemaining: number?,
+	blocked: boolean?,
+	damage: number?,
 }
 
 -- 클라이언트가 보내는 "의도" — 서버가 반드시 검증한 뒤에만 처리합니다.
@@ -1574,12 +1682,21 @@ export type SprintIntent = {
 	clientTime: number,
 }
 
--- 서버 → 클라이언트 PlayerStateChanged 로 실려 가는 상태 (2단계 확장)
+-- 서버 → 클라이언트 PlayerStateChanged 로 실려 가는 상태 (3단계 확장)
 export type PlayerStateUpdate = {
 	userId: number,
 	energy: number,
 	maxEnergy: number,
 	shieldActive: boolean,
+	shieldRemaining: number?, -- 3단계: 실드 남은 유지 시간(초), 비활성이면 0
+	shieldCooldownRemaining: number?, -- 3단계: 실드 재사용 대기 남은 시간(초), 활성 중이면 0
+	dashAvailable: boolean?, -- 3단계: 지금 대시를 쓸 수 있는가(쿨다운 종료 + 에너지 ≥ 25)
+	shieldAvailable: boolean?, -- 3단계: 지금 실드를 켤 수 있는가(비활성 + 쿨다운 종료 + 에너지 ≥ 40)
+	chargingZoneId: string?, -- 3단계: "A"|"B"|"C"|nil
+	chargingZoneName: string?, -- 3단계: 구역 표시 이름 또는 nil
+	chargingRate: number?, -- 3단계: 구역 안에서 적용되는 초당 총 회복량(기본 10 + 구역 회복량), 밖이면 0
+	zoneRegenPerSecond: number?, -- 3단계: 구역 자체의 추가 회복량(30/20/20), 밖이면 0
+	isCharging: boolean?, -- 3단계: 구역 안이고 에너지가 최대치 미만이라 실제로 회복 중인가
 	sprinting: boolean?,
 	dashing: boolean?,
 	moveMode: string?,
@@ -1650,30 +1767,38 @@ return Types
 	부팅 순서
 	  1) Config.validate() — 수치 정합성 검사 (문제가 있으면 서버 시작을 멈추고 경고)
 	  2) Net.ensureAllRemotes() — ReplicatedStorage.PulseRemotes 안에 Remote 준비
-	  3) 서비스 초기화: Data → Map(2단계 테스트용 구역 생성) → Energy → Movement → Match → Combat
+	  3) 서비스 초기화: Data → Map(테스트 구역 + 충전 구역 A/B/C) → Energy → Movement → Match → Combat
+	                   → ShieldVisual(3D 실드 구체) → Action(요청 검증·분배)
 	  4) 상태 변경 → 클라이언트 알림(RemoteEvent) 연결 + Heartbeat 주기 루프
-	       · MovementService.step(dt)     — 진행 중인 대시 이동
-	       · EnergyService.update(dt, …)  — 대시 후 2.5초 지연 뒤 10/s 자동 충전(충전 구역은 매치 진행 중에만 가산)
-	       · MatchService.tick(dt)        — 매치 남은 시간
-	  5) 플레이어 입장/퇴장·캐릭터 스폰 처리 — 첫 스폰·부활 시 이동 상태/에너지 초기화
-	  6) ActionRequest 수신 → 검증 → Dash / Sprint / RequestState 처리 (Shield·Fire·SwitchWeapon은 3~4단계 예정)
+	       · MovementService.step(dt)        — 진행 중인 대시 이동
+	       · EnergyService.setChargingZone   — 매 프레임 좌표로 충전 구역 A/B/C 판정(매치 상태 무관)
+	       · EnergyService.update(dt, …)     — 실드 만료 · 대시/실드 후 2.5초 지연 뒤 10/s 자동 충전
+	                                           + 충전 구역이면 구역 회복량 합산(A 30 · B/C 20 /s)
+	       · MapService.applyZoneOccupancy   — 구역 점유 인원 표시(0.25초 간격)
+	       · MatchService.tick(dt)           — 매치 남은 시간
+	  5) 플레이어 입장/퇴장·캐릭터 스폰 처리 — 첫 스폰·부활 시 이동 상태/에너지/실드 초기화, 퇴장 시 전부 정리
+	  6) ActionRequest 수신 → ActionService.handle(검증) → ActionResponse
+	       (Dash · Sprint · Shield · RequestState 처리, Fire · SwitchWeapon은 4단계 예정)
 	  7) Net.setServerReady(true) — 클라이언트에게 준비 완료 신호
 
-	2단계에서 실제로 동작하는 것
-	  · 달리기(Sprint): 요청 boolean을 서버가 검증해 Humanoid.WalkSpeed를 16 ↔ 22로 전환(대시 중에는 덮어쓰지 않음)
-	  · 펄스 대시(Dash): MovementService가 에너지 25 · 쿨다운 1.1초 · 중복 대시 · 생존 · 방향 · 벽 레이캐스트를
-	    모두 검증한 뒤에만 EnergyService로 25를 차감하고 서버에서 이동을 적용합니다.
-	  · RequestState: 현재 에너지·이동 상태 스냅샷 응답(1단계 연결 확인 핸드셰이크 유지)
+	3단계에서 실제로 동작하는 것
+	  · 실드(40): 서버가 지속 3.5초 + 종료 후 재사용 대기 2.5초를 관리하고, 활성 중에는
+	    캐릭터에 3D 실드 구체(ShieldVisualService)를 붙이며 공격 차단 판정(CombatService.validateHit)이 피해 0 · blocked.
+	  · 충전 구역 A/B/C: Workspace.PulseEnergyZones 파트 3곳 + 매 프레임 좌표 판정 + 구역 안이면 추가 회복,
+	    구역 밖이면 즉시 중단. 점유 인원(OccupiedCount)에 따라 파트 밝기·투명도·라벨이 바뀝니다.
+	  · 이동·달리기·점프·대시는 실드 중에도 그대로 동작합니다(이동 속도를 바꾸지 않음).
 
 	자식 ModuleScript:
-	    DataService · MapService · EnergyService · MovementService · MatchService · CombatService
-]]
+	    DataService · MapService · EnergyService · MovementService · MatchService · CombatService ·
+	    ShieldVisualService · ActionService
+]]--
 
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Config = require(ReplicatedStorage.PulseShared.Config)
 local Constants = require(ReplicatedStorage.PulseShared.Constants)
+local Types = require(ReplicatedStorage.PulseShared.Types)
 local Net = require(ReplicatedStorage.PulseShared.Net)
 
 local DataService = require(script:WaitForChild("DataService"))
@@ -1682,6 +1807,8 @@ local EnergyService = require(script:WaitForChild("EnergyService"))
 local MovementService = require(script:WaitForChild("MovementService"))
 local MatchService = require(script:WaitForChild("MatchService"))
 local CombatService = require(script:WaitForChild("CombatService"))
+local ShieldVisualService = require(script:WaitForChild("ShieldVisualService"))
+local ActionService = require(script:WaitForChild("ActionService"))
 
 local function log(message: string): ()
 	print("[PulseServer] " .. message)
@@ -1706,7 +1833,7 @@ local matchStateChanged = Net.ensureRemoteEvent(Constants.Remotes.Events.MatchSt
 local playerStateChanged = Net.ensureRemoteEvent(Constants.Remotes.Events.PlayerStateChanged)
 
 -- ────────────────────────────── 3) 서비스 초기화 ──────────────────────────────
--- 순서 중요: Data(플레이어 데이터) → Map(맵 정보·테스트 구역) → Energy(에너지) → Movement(이동·대시) → Match → Combat
+-- 순서 중요: Data → Map → Energy → Movement → Match → Combat → ShieldVisual → Action
 
 DataService.init()
 MapService.init()
@@ -1714,22 +1841,41 @@ EnergyService.init()
 MovementService.init()
 MatchService.init()
 CombatService.init()
+ShieldVisualService.init()
+ActionService.init()
 
 -- ────────────────────────────── 4) 상태 변경 → 클라이언트 알림 ──────────────────────────────
 
--- 서버가 가진 에너지·이동 상태를 한 번에 묶어 PlayerStateChanged로 보냅니다.
--- (클라이언트는 이 값으로 HUD 에너지 바·대시 쿨다운·이동 상태를 표시만 합니다.)
+-- 서버가 가진 에너지·실드·충전 구역·이동 상태를 한 번에 묶어 PlayerStateChanged로 보냅니다.
+-- (클라이언트는 이 값으로 HUD 에너지 바·대시/실드 상태·충전 표시를 표시만 합니다.)
 local function sendPlayerState(player: Player): ()
 	local entry = EnergyService.get(player)
 	if entry == nil then
 		return
 	end
-	local snapshot = MovementService.getSnapshot(player, os.clock())
+	local time = os.clock()
+	local snapshot = MovementService.getSnapshot(player, time)
+
+	local shieldActiveNow = EnergyService.isShieldActive(player, time)
+	local shieldRemaining = EnergyService.getShieldRemaining(player, time)
+	local shieldCooldownRemaining = EnergyService.getShieldCooldownRemaining(player, time)
+	local dashAvailable = snapshot.DashCooldownRemaining <= 0 and entry.Current >= Config.Energy.DashCost
+	local shieldAvailable = EnergyService.canActivateShield(player, time)
+
+	-- 충전 구역 표시 값: 구역 안이면 기본 10/s + 구역 회복량이 적용됩니다.
+	local zoneLabel = entry.ChargingZoneLabel
+	local zoneRegen = entry.ZoneRegenPerSecond
+	local chargingRate = if zoneLabel ~= nil then Config.Energy.AutoRegenPerSecond + zoneRegen else 0
+	local isCharging = zoneLabel ~= nil and entry.Current < entry.Max
 
 	-- 서버 값 확인용 속성 (Studio Explorer에서도 보임)
 	player:SetAttribute(Constants.Attributes.Energy, entry.Current)
 	player:SetAttribute(Constants.Attributes.MaxEnergy, entry.Max)
-	player:SetAttribute(Constants.Attributes.ShieldActive, entry.ShieldActive)
+	player:SetAttribute(Constants.Attributes.ShieldActive, shieldActiveNow)
+	player:SetAttribute(Constants.Attributes.ShieldRemaining, shieldRemaining)
+	player:SetAttribute(Constants.Attributes.ShieldCooldown, shieldCooldownRemaining)
+	player:SetAttribute(Constants.Attributes.ChargingZone, if zoneLabel ~= nil then zoneLabel else "")
+	player:SetAttribute(Constants.Attributes.ChargingRate, zoneRegen)
 	player:SetAttribute(Constants.Attributes.Sprinting, snapshot.Sprinting)
 	player:SetAttribute(Constants.Attributes.Dashing, snapshot.Dashing)
 
@@ -1737,12 +1883,21 @@ local function sendPlayerState(player: Player): ()
 		userId = player.UserId,
 		energy = entry.Current,
 		maxEnergy = entry.Max,
-		shieldActive = entry.ShieldActive,
+		shieldActive = shieldActiveNow,
+		shieldRemaining = shieldRemaining,
+		shieldCooldownRemaining = shieldCooldownRemaining,
+		dashAvailable = dashAvailable,
+		shieldAvailable = shieldAvailable,
 		sprinting = snapshot.Sprinting,
 		dashing = snapshot.Dashing,
 		moveMode = snapshot.MoveMode,
 		airborne = snapshot.Airborne,
 		dashCooldownRemaining = snapshot.DashCooldownRemaining,
+		chargingZoneId = zoneLabel,
+		chargingZoneName = entry.ChargingZoneName,
+		chargingRate = chargingRate,
+		zoneRegenPerSecond = zoneRegen,
+		isCharging = isCharging,
 	})
 end
 
@@ -1754,18 +1909,47 @@ MovementService.setNotifier(function(player: Player, _snapshot: any)
 	sendPlayerState(player)
 end)
 
+-- 3단계: 실드가 켜지면 3D 실드 구체를 붙이고, 꺼지면(만료·사망·부활·퇴장) 확실히 제거합니다.
+EnergyService.setShieldVisualListener(function(player: Player, active: boolean)
+	if active then
+		ShieldVisualService.attach(player)
+	else
+		ShieldVisualService.detach(player)
+	end
+end)
+
 MatchService.onChanged(function(matchState: any)
 	matchStateChanged:FireAllClients(matchState)
 end)
 
+-- 3단계: RequestState 요청이 오면 ActionService가 이 함수로 현재 상태 스냅샷을 보냅니다.
+ActionService.setStateNotifier(sendPlayerState)
+
 -- ────────────────────────────── 4-1) Heartbeat 주기 루프 ──────────────────────────────
+
+-- 구역 라벨별 점유 인원을 다시 세어 MapService에 반영합니다(바뀐 구역만 파트 속성·빛·라벨 갱신).
+local function recomputeZoneOccupancy(): ()
+	local counts: { [string]: number } = {}
+	for _, other in Players:GetPlayers() do
+		local entry = EnergyService.get(other)
+		if entry ~= nil and entry.ChargingZoneLabel ~= nil then
+			local label = entry.ChargingZoneLabel :: string
+			counts[label] = (counts[label] or 0) + 1
+		end
+	end
+	MapService.applyZoneOccupancy(counts)
+end
+
+-- 플레이어가 마지막으로 서 있던 충전 구역 라벨("" = 구역 밖). 구역 진입/이탈 순간을 바로 알리려고 기억합니다.
+local lastZoneLabel: { [number]: string } = {}
+local occupancyAccumulator = 0
 
 RunService.Heartbeat:Connect(function(deltaSeconds: number)
 	if deltaSeconds <= 0 then
 		return
 	end
 
-	-- 진행 중인 대시 이동 (서버가 CFrame을 직접 옮김)
+	-- 진행 중인 대시 이동 (서버가 CFrame을 직접 옮김 · 실드 중에도 그대로 동작)
 	MovementService.step(deltaSeconds)
 
 	for _, player in Players:GetPlayers() do
@@ -1774,23 +1958,45 @@ RunService.Heartbeat:Connect(function(deltaSeconds: number)
 			continue
 		end
 
-		-- 충전 구역 추가 회복은 GRID 맵·매치가 실제로 도는 동안에만 적용합니다.
-		-- (2단계 테스트용 구역은 GRID 충전 구역 좌표와 무관하게 자동 충전 10/s만 적용)
-		local inZone = false
-		local zoneRegenPerSecond: number? = nil
-		if MatchService.getPhase() == Constants.MatchPhase.InProgress then
-			local character = player.Character
-			local root = if character ~= nil then character:FindFirstChild("HumanoidRootPart") else nil
-			if root ~= nil and root:IsA("BasePart") then
-				local zone = MapService.findEnergyZone((root :: BasePart).Position)
-				if zone ~= nil then
-					inZone = true
-					zoneRegenPerSecond = zone.RegenPerSecond
-				end
-			end
+		local character = player.Character
+		local humanoid = if character ~= nil then character:FindFirstChildOfClass("Humanoid") else nil
+		local root = if character ~= nil then character:FindFirstChild("HumanoidRootPart") else nil
+		local rootPart: BasePart? = if root ~= nil and root:IsA("BasePart") then root :: BasePart else nil
+		local alive = humanoid ~= nil and humanoid.Health > 0
+
+		-- 사망·캐릭터 제거: 켜져 있던 실드는 서버가 즉시 해제합니다(3D 구체 제거 + 상태 알림).
+		if entry.ShieldActive and (not alive or rootPart == nil) then
+			EnergyService.deactivateShield(player)
 		end
 
-		EnergyService.update(player, deltaSeconds, inZone, zoneRegenPerSecond)
+		-- 충전 구역 판정: 매치 상태와 무관하게 매 프레임 HumanoidRootPart 위치로 검사합니다.
+		local zone: Types.EnergyZoneSpec? = nil
+		if alive and rootPart ~= nil then
+			zone = MapService.findEnergyZone(rootPart.Position)
+		end
+		EnergyService.setChargingZone(player, zone)
+
+		local newLabel = if zone ~= nil then zone.Label else ""
+		local previousLabel = lastZoneLabel[player.UserId] or ""
+		local zoneChanged = newLabel ~= previousLabel
+		if zoneChanged then
+			lastZoneLabel[player.UserId] = newLabel
+		end
+
+		-- 구역 안이면 기본 10/s + 구역 회복량(A 30 · B/C 20), 밖이면 기본 10/s만. 최대 100 상한.
+		EnergyService.update(player, deltaSeconds, zone ~= nil, if zone ~= nil then zone.RegenPerSecond else nil)
+
+		-- 구역에 들어오거나 벗어난 순간에는 에너지 변화가 없어도 충전 표시를 바로 갱신합니다.
+		if zoneChanged then
+			sendPlayerState(player)
+		end
+	end
+
+	-- 구역 점유 표시(파트 속성 OccupiedCount · 투명도 · 빛 밝기 · 라벨)는 ZoneTickSeconds 간격으로 갱신
+	occupancyAccumulator += deltaSeconds
+	if occupancyAccumulator >= Config.Energy.ZoneTickSeconds then
+		occupancyAccumulator = 0
+		recomputeZoneOccupancy()
 	end
 
 	MatchService.tick(deltaSeconds)
@@ -1799,7 +2005,12 @@ end)
 -- ────────────────────────────── 5) 플레이어 입장 / 퇴장 ──────────────────────────────
 -- 데이터는 1단계처럼 메모리 프로필만 준비합니다(DataStore 실연동은 5단계 예정).
 
+-- 플레이어별 이벤트 연결(CharacterAdded · CharacterRemoving). 퇴장 시 직접 Disconnect로 정리합니다.
+local playerConnections: { [number]: { RBXScriptConnection } } = {}
+
 local function onCharacterSpawned(player: Player): ()
+	-- 이전 캐릭터에 남은 실드 구체가 있으면 먼저 정리한 뒤 상태를 초기화합니다.
+	ShieldVisualService.detach(player)
 	MovementService.onCharacterAdded(player)
 	EnergyService.resetForRespawn(player)
 	log("캐릭터 스폰 준비 — " .. player.Name .. " (걷기 " .. tostring(Config.Movement.WalkSpeed) .. ", 점프 " .. tostring(Config.Movement.JumpPower) .. ")")
@@ -1810,24 +2021,53 @@ local function onPlayerAdded(player: Player): ()
 		return
 	end
 	local profile = DataService.loadProfile(player)
+	-- 3단계: 플레이어 개인 펄스 색(실드 구체 색)을 속성으로도 남겨 ShieldVisualService가 읽게 합니다.
+	player:SetAttribute(Constants.Attributes.PulseColor, profile.PulseColor)
 	EnergyService.ensure(player)
 	MovementService.ensure(player)
+	lastZoneLabel[player.UserId] = ""
 
 	if player.Character ~= nil then
 		onCharacterSpawned(player)
 	end
-	player.CharacterAdded:Connect(function(_character: Model)
-		onCharacterSpawned(player)
-	end)
+	local connections: { RBXScriptConnection } = {}
+	table.insert(
+		connections,
+		player.CharacterAdded:Connect(function(_character: Model)
+			onCharacterSpawned(player)
+		end)
+	)
+	table.insert(
+		connections,
+		player.CharacterRemoving:Connect(function(_character: Model)
+			-- 캐릭터가 사라지기 직전: 3D 실드 구체를 확실히 제거하고 실드 상태도 정리합니다.
+			ShieldVisualService.detach(player)
+			EnergyService.deactivateShield(player)
+		end)
+	)
+	playerConnections[player.UserId] = connections
 
 	log("플레이어 준비 완료 — " .. player.Name .. " (펄스 색상 " .. tostring(profile.PulseColor) .. ")")
 end
 
 local function onPlayerRemoving(player: Player): ()
+	-- 연결 정리(캐릭터 이벤트)
+	local connections = playerConnections[player.UserId]
+	if connections ~= nil then
+		for _, connection in connections do
+			connection:Disconnect()
+		end
+		playerConnections[player.UserId] = nil
+	end
 	MatchService.unregisterPlayer(player)
+	-- 3D 실드 구체 → 이동 → 에너지·실드 상태 순으로 정리합니다.
+	ShieldVisualService.detach(player)
 	MovementService.remove(player)
 	EnergyService.remove(player)
+	lastZoneLabel[player.UserId] = nil
 	DataService.releaseProfile(player)
+	-- 퇴장한 플레이어가 쓰던 충전 구역 점유 표시를 즉시 정리합니다.
+	recomputeZoneOccupancy()
 end
 
 Players.PlayerAdded:Connect(onPlayerAdded)
@@ -1840,6 +2080,142 @@ end
 
 local function respond(player: Player, response: { [string]: any }): ()
 	actionResponse:FireClient(player, response)
+end
+
+-- 3단계: 요청 검증·분배는 ActionService가 맡습니다(형식 검사 → 허용 Action → payload 키 검사 →
+-- 속도 제한 → Dash/Sprint/Shield/RequestState 처리, Fire/SwitchWeapon은 4단계 예정).
+actionRequest.OnServerEvent:Connect(function(player: Player, request: any)
+	local ok, response = pcall(ActionService.handle, player, request)
+	if not ok then
+		warn("[PulseServer] ActionRequest 처리 오류: " .. tostring(response))
+		respond(player, { ok = false, code = Constants.Errors.InvalidPayload })
+		return
+	end
+	respond(player, response :: { [string]: any })
+end)
+
+-- ────────────────────────────── 7) 안전 종료 ──────────────────────────────
+
+game:BindToClose(function()
+	log("서버 종료 — 플레이어 상태 정리")
+	for _, player in Players:GetPlayers() do
+		local connections = playerConnections[player.UserId]
+		if connections ~= nil then
+			for _, connection in connections do
+				connection:Disconnect()
+			end
+			playerConnections[player.UserId] = nil
+		end
+		MatchService.unregisterPlayer(player)
+		ShieldVisualService.detach(player)
+		MovementService.remove(player)
+		EnergyService.remove(player)
+		DataService.releaseProfile(player)
+	end
+	MapService.resetZoneOccupancy()
+end)
+
+-- ────────────────────────────── 8) 준비 완료 ──────────────────────────────
+
+Net.setServerReady(true)
+log(
+	"3단계 초기화 완료 — PULSE v"
+		.. Config.Version
+		.. " / 걷기 "
+		.. tostring(Config.Movement.WalkSpeed)
+		.. " · 달리기 "
+		.. tostring(Config.Movement.SprintSpeed)
+		.. " · 점프 "
+		.. tostring(Config.Movement.JumpPower)
+		.. " / 대시 "
+		.. tostring(Config.Dash.Speed)
+		.. " studs/s × "
+		.. tostring(Config.Dash.Duration)
+		.. "초 (에너지 "
+		.. tostring(Config.Energy.DashCost)
+		.. ", 쿨다운 "
+		.. tostring(Config.Dash.Cooldown)
+		.. "초) / 실드 "
+		.. tostring(Config.Energy.ShieldCost)
+		.. " (지속 "
+		.. tostring(Config.Energy.ShieldDurationSeconds)
+		.. "초 + 재사용 대기 "
+		.. tostring(Config.Energy.ShieldCooldownSeconds)
+		.. "초) / 충전 구역 "
+		.. tostring(#Config.Maps.GRID.EnergyZones)
+		.. "곳(A 30/s · B/C 20/s) / 맵 "
+		.. tostring(MapService.getCurrentMapId())
+)
+]]></string>
+      </Properties>
+      <Item class="ModuleScript" referent="9">
+        <Properties>
+          <string name="Name">ActionService</string>
+          <string name="Source"><![CDATA[--!strict
+--[[
+	PULSE · ActionService (Server / ServerScriptService.PulseServer.ActionService)
+	────────────────────────────────────────────────────────────────────────
+	클라이언트의 ActionRequest(RemoteEvent) 한 건을 "형식 검사 → 허용 Action 확인 →
+	payload 키 검사 → 속도 제한 → 서비스 호출" 순서로 검증하고 응답 표(ActionResponse)를
+	돌려주는 3단계 서버 요청 분배기입니다. init.server는 받은 결과를 그대로 FireClient 합니다.
+
+	3단계에서 바뀐 점
+	  · 2단계까지 init.server 안에 있던 요청 검증·분배 코드를 이 모듈로 옮겨 Roblox 없이
+	    단위 테스트(tests/energy_shield_test.luau)로 "비정상 원격 요청 차단"을 검증할 수 있게 했습니다.
+	  · Shield 요청 처리: CombatService.requestShield → EnergyService.requestShield
+	    (토큰 버킷 20/s · 생존 · 중복 실드 ALREADY_SHIELDED · 재사용 대기 ON_COOLDOWN ·
+	     에너지 40 NOT_ENOUGH_ENERGY → 40 차감 + 실드 활성).
+	  · 요청마다 허용된 payload 키만 받습니다. 예를 들어 Shield에 { energy = 999 } 같은
+	    값을 끼워 넣으면 INVALID_PAYLOAD로 즉시 거부하고 에너지는 그대로 둡니다.
+	  · Fire · SwitchWeapon은 이번 단계 범위 밖(무기 전투는 4단계)이라 NOT_IMPLEMENTED_PHASE_3로 응답합니다.
+
+	원칙
+	  · 클라이언트가 보낸 에너지·피해량·명중 여부를 믿지 않습니다. 여기서는 "의도"만 받고
+	    모든 결과는 EnergyService · MovementService · CombatService가 서버에서 정합니다.
+	  · 실패는 조용히 삼키지 않고 항상 Constants.Errors 코드로 돌려줍니다.
+]]--
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Constants = require(ReplicatedStorage.PulseShared.Constants)
+
+local EnergyService = require(script.Parent.EnergyService)
+local MovementService = require(script.Parent.MovementService)
+local CombatService = require(script.Parent.CombatService)
+
+local ActionService = {}
+
+-- RequestState를 받았을 때 클라이언트로 현재 상태 스냅샷을 보내는 함수(init.server가 연결)
+export type StateNotifier = (player: Player) -> ()
+
+local stateNotifier: StateNotifier? = nil
+
+local KNOWN_ACTIONS: { [string]: boolean } = {
+	[Constants.Actions.Dash] = true,
+	[Constants.Actions.Sprint] = true,
+	[Constants.Actions.Shield] = true,
+	[Constants.Actions.Fire] = true,
+	[Constants.Actions.SwitchWeapon] = true,
+}
+
+-- 액션별로 허용하는 payload 키. 이 목록에 없는 키가 하나라도 있으면 INVALID_PAYLOAD로 거부합니다.
+local ALLOWED_PAYLOAD_KEYS: { [string]: { [string]: boolean } } = {
+	[Constants.Actions.Dash] = { direction = true },
+	[Constants.Actions.Sprint] = { sprinting = true },
+	[Constants.Actions.Shield] = {},
+}
+
+-- ────────────────────────────────────────────────────────────────
+-- 내부 도우미
+-- ────────────────────────────────────────────────────────────────
+
+-- payload 표에 허용되지 않은 키(에너지 조작 시도 등)가 있는지 검사합니다.
+local function hasOnlyAllowedKeys(payload: { [any]: any }, allowed: { [string]: boolean }): boolean
+	for key in pairs(payload) do
+		if type(key) ~= "string" or allowed[key] ~= true then
+			return false
+		end
+	end
+	return true
 end
 
 -- payload.direction({X,Y,Z})을 숫자 표로 꺼냅니다. 없으면 (nil, true) → 서버가 캐릭터 정면으로 대체.
@@ -1862,131 +2238,119 @@ local function readDirection(payload: any): (any?, boolean)
 	return { X = x, Y = y, Z = z }, true
 end
 
-local KNOWN_ACTIONS: { [string]: boolean } = {
-	[Constants.Actions.Dash] = true,
-	[Constants.Actions.Sprint] = true,
-	[Constants.Actions.Shield] = true,
-	[Constants.Actions.Fire] = true,
-	[Constants.Actions.SwitchWeapon] = true,
-}
+-- ────────────────────────────────────────────────────────────────
+-- 공개 API
+-- ────────────────────────────────────────────────────────────────
 
-actionRequest.OnServerEvent:Connect(function(player: Player, request: any)
+function ActionService.init(): ()
+	stateNotifier = nil
+	print("[PulseServer] ActionService 초기화 — ActionRequest 검증·분배 준비(Dash · Sprint · Shield · RequestState)")
+end
+
+function ActionService.setStateNotifier(notifier: StateNotifier?): ()
+	stateNotifier = notifier
+end
+
+-- 요청 1건을 처리하고 ActionResponse로 보낼 표를 돌려줍니다.
+-- 반환 예: { ok = true, code = "ACCEPTED", action = "Shield", shieldRemaining = 3.5, ... }
+function ActionService.handle(player: Player, request: any, atTime: number?): { [string]: any }
 	-- 1) 형식 검사
 	if type(request) ~= "table" or type(request.action) ~= "string" then
-		respond(player, { ok = false, code = Constants.Errors.InvalidPayload })
-		return
+		return { ok = false, code = Constants.Errors.InvalidPayload }
 	end
-	local action = request.action
+	local action = request.action :: string
 	local payload = request.payload
 	if payload ~= nil and type(payload) ~= "table" then
-		respond(player, { ok = false, code = Constants.Errors.InvalidPayload, action = action })
-		return
+		return { ok = false, code = Constants.Errors.InvalidPayload, action = action }
 	end
 
 	-- 2) RequestState: 1단계부터 이어진 연결 확인 핸드셰이크(속도 제한 예외). 현재 상태 스냅샷을 돌려줍니다.
 	if action == Constants.Actions.RequestState then
 		local entry = EnergyService.ensure(player)
-		sendPlayerState(player)
-		respond(player, {
+		local notifier = stateNotifier
+		if notifier ~= nil then
+			local ok, err = pcall(notifier, player)
+			if not ok then
+				warn("[PulseServer] ActionService 상태 알림 오류: " .. tostring(err))
+			end
+		end
+		return {
 			ok = true,
 			code = Constants.Errors.Ok,
 			action = action,
 			energy = entry.Current,
 			maxEnergy = entry.Max,
-		})
-		return
+		}
 	end
 
 	-- 3) 허용된 Action인지
 	if not KNOWN_ACTIONS[action] then
-		respond(player, { ok = false, code = Constants.Errors.UnknownAction, action = action })
-		return
+		return { ok = false, code = Constants.Errors.UnknownAction, action = action }
 	end
 
-	-- 4) 요청 속도 제한 — 대시는 MovementService.requestDash 내부의 대시 전용 버킷으로 제한합니다.
-	if action ~= Constants.Actions.Dash then
-		if not MovementService.checkRateLimit(player) then
-			respond(player, { ok = false, code = Constants.Errors.RateLimited, action = action })
-			return
+	-- 4) payload 키 검사 — 허용 목록에 없는 키(energy·damage·amount 등)가 있으면 거부
+	local allowedKeys = ALLOWED_PAYLOAD_KEYS[action]
+	if payload ~= nil and allowedKeys ~= nil then
+		if not hasOnlyAllowedKeys(payload :: { [any]: any }, allowedKeys) then
+			return { ok = false, code = Constants.Errors.InvalidPayload, action = action }
 		end
 	end
 
-	-- 5) 대시
+	-- 5) 요청 속도 제한 — Dash는 MovementService 내부 버킷, Shield는 EnergyService 내부 버킷에서 셉니다.
+	if action ~= Constants.Actions.Dash and action ~= Constants.Actions.Shield then
+		if not MovementService.checkRateLimit(player, atTime) then
+			return { ok = false, code = Constants.Errors.RateLimited, action = action }
+		end
+	end
+
+	-- 6) 대시
 	if action == Constants.Actions.Dash then
 		local direction, directionOk = readDirection(payload)
 		if not directionOk then
-			respond(player, { ok = false, code = Constants.Errors.InvalidDirection, action = action })
-			return
+			return { ok = false, code = Constants.Errors.InvalidDirection, action = action }
 		end
-		local ok, code, info = MovementService.requestDash(player, direction)
-		respond(player, {
+		local ok, code, info = MovementService.requestDash(player, direction, atTime)
+		return {
 			ok = ok,
 			code = code,
 			action = action,
 			distance = if info ~= nil then info.distance else nil,
-			dashCooldownRemaining = MovementService.getDashCooldownRemaining(player),
-		})
-		return
+			dashCooldownRemaining = MovementService.getDashCooldownRemaining(player, atTime),
+		}
 	end
 
-	-- 6) 달리기 (Shift 누름/뗌)
+	-- 7) 달리기 (Shift 누름/뗌)
 	if action == Constants.Actions.Sprint then
 		local sprinting = if payload ~= nil then payload.sprinting else nil
 		if type(sprinting) ~= "boolean" then
-			respond(player, { ok = false, code = Constants.Errors.InvalidPayload, action = action })
-			return
+			return { ok = false, code = Constants.Errors.InvalidPayload, action = action }
 		end
-		local ok, code = MovementService.setSprint(player, sprinting)
-		respond(player, { ok = ok, code = code, action = action })
-		return
+		local ok, code = MovementService.setSprint(player, sprinting, atTime)
+		return { ok = ok, code = code, action = action }
 	end
 
-	-- 7) Shield · Fire · SwitchWeapon: 3~4단계에서 구현 예정
-	respond(player, { ok = false, code = Constants.Errors.NotImplemented, action = action })
-end)
-
--- ────────────────────────────── 7) 안전 종료 ──────────────────────────────
-
-game:BindToClose(function()
-	log("서버 종료 — 플레이어 상태 정리")
-	for _, player in Players:GetPlayers() do
-		MatchService.unregisterPlayer(player)
-		MovementService.remove(player)
-		EnergyService.remove(player)
-		DataService.releaseProfile(player)
+	-- 8) 실드 (3단계) — payload는 비어 있어야 합니다(비어 있지 않으면 위 4)에서 이미 거부).
+	if action == Constants.Actions.Shield then
+		local ok, code = CombatService.requestShield(player, atTime)
+		return {
+			ok = ok,
+			code = code,
+			action = action,
+			shieldActive = EnergyService.isShieldActive(player, atTime),
+			shieldRemaining = EnergyService.getShieldRemaining(player, atTime),
+			shieldCooldownRemaining = EnergyService.getShieldCooldownRemaining(player, atTime),
+		}
 	end
-end)
 
--- ────────────────────────────── 8) 준비 완료 ──────────────────────────────
+	-- 9) Fire · SwitchWeapon: 무기 전투는 4단계 — 이번 단계에서는 구현하지 않습니다.
+	return { ok = false, code = Constants.Errors.NotImplementedPhase3, action = action }
+end
 
-Net.setServerReady(true)
-log(
-	"2단계 초기화 완료 — PULSE v"
-		.. Config.Version
-		.. " / 걷기 "
-		.. tostring(Config.Movement.WalkSpeed)
-		.. " · 달리기 "
-		.. tostring(Config.Movement.SprintSpeed)
-		.. " · 점프 "
-		.. tostring(Config.Movement.JumpPower)
-		.. " / 대시 "
-		.. tostring(Config.Dash.Speed)
-		.. " studs/s × "
-		.. tostring(Config.Dash.Duration)
-		.. "초 (에너지 "
-		.. tostring(Config.Energy.DashCost)
-		.. ", 쿨다운 "
-		.. tostring(Config.Dash.Cooldown)
-		.. "초) / 무기 "
-		.. tostring(#Config.WeaponOrder)
-		.. "종 / 모드 "
-		.. tostring(#Config.ModeOrder)
-		.. "종 / 맵 "
-		.. tostring(MapService.getCurrentMapId())
-)
+return ActionService
 ]]></string>
-      </Properties>
-      <Item class="ModuleScript" referent="9">
+        </Properties>
+      </Item>
+      <Item class="ModuleScript" referent="10">
         <Properties>
           <string name="Name">CombatService</string>
           <string name="Source"><![CDATA[--!strict
@@ -2001,10 +2365,18 @@ log(
 	  · 통과한 요청은 에너지를 소모하고 "접수(ACCEPTED)" 응답을 돌려줍니다.
 	  · 피격 검증 함수(validateHit)의 최소 규칙: 무기 존재 · 서로 다른 사람 · 생존 · 사거리 이내.
 
-	1단계에서 하지 않는 일 (2~3단계)
+	3단계에서 붙인 것 (실드)
+	  · requestShield(player, atTime?) → EnergyService.requestShield로 위임(서버 검증 전체 수행).
+	    대시처럼 매치 진행 중이 아니어도 테스트·연습장에서 바로 쓸 수 있습니다.
+	  · validateHit(attacker, target, weaponId, distanceStuds, atTime?)가 서버에서 대상의 실드 활성 여부를
+	    확인합니다. 실드가 활성 중이면 피해 0 · blocked = true · 코드 SHIELD_BLOCKED로 판정하고,
+	    실드가 없거나 종료된 뒤에는 원래 무기 피해량을 그대로 돌려줍니다.
+	  · tryBlockHit(target, atTime?) — 실드가 이 공격을 막는지 한 줄로 확인하는 도우미.
+
+	3단계에서도 하지 않는 일 (4단계 이후)
 	  · 투사체 생성·이동, 레이저/히트스캔 판정, 장애물(엄폐물) 가림 검사
-	  · 실제 대미지 적용(Humanoid.Health 감소), 사망·부활·점수 처리
-	  · 연사 간격(쿨다운)·요청 속도 제한·클라이언트 위치 신뢰 검증
+	  · 실제 대미지 적용(Humanoid.Health 감소), 사망·부활·점수 처리, 연사 간격·요청 속도 제한
+	  · 무기 발사(Fire)·무기 전환(SwitchWeapon) 요청 처리
 
 	보안 원칙 (서버 권위)
 	  · 클라이언트는 "무엇을 하겠다"는 의도만 보냅니다. 여기서 모든 조건을 다시 계산합니다.
@@ -2063,7 +2435,11 @@ function CombatService.init(): ()
 			.. tostring(#Config.WeaponOrder)
 			.. "종("
 			.. table.concat(Config.WeaponOrder, ", ")
-			.. "), 발사·명중·피해는 3단계에서 구현합니다(대시는 MovementService가 담당)."
+			.. "), 실드 차단 판정 준비 완료(실드 "
+			.. tostring(Config.Energy.ShieldCost)
+			.. " · "
+			.. tostring(Config.Energy.ShieldDurationSeconds)
+			.. "초 유지). 무기 발사·피해 본구현은 4단계입니다(대시는 MovementService, 실드는 EnergyService가 담당)."
 	)
 end
 
@@ -2129,49 +2505,47 @@ function CombatService.requestDash(player: Player, direction: any): (boolean, st
 	return ok, code
 end
 
--- 실드 요청 처리 뼈대: 매치 진행 중 + 생존 + 에너지 40 확인 후 활성화.
-function CombatService.requestShield(player: Player): (boolean, string)
-	local canAct, actCode = rejectIfCannotAct(player)
-	if not canAct then
-		return false, actCode
-	end
-	if not EnergyService.canSpend(player, Config.Energy.ShieldCost) then
-		return false, Constants.Errors.NotEnoughEnergy
-	end
-	if EnergyService.isShieldActive(player) then
-		return false, Constants.Errors.OnCooldown
-	end
-	if not EnergyService.activateShield(player) then
-		return false, Constants.Errors.OnCooldown
-	end
-	return true, Constants.Errors.Accepted
+-- 3단계: 실드 요청 처리 — EnergyService.requestShield가 토큰 버킷·생존·중복 실드·재사용 대기·
+-- 에너지 40을 모두 검증한 뒤에만 실드를 켜고 40을 차감합니다.
+-- 반환: (성공 여부, 응답 코드)
+function CombatService.requestShield(player: Player, atTime: number?): (boolean, string)
+	return EnergyService.requestShield(player, atTime)
 end
 
--- 피격 1건을 서버에서 검증하는 뼈대. 실제 Health 감소는 적용하지 않습니다.
--- 반환: (타당 여부, 적용할 피해량, 응답 코드)
-function CombatService.validateHit(attacker: Player, target: Player, weaponId: string, distanceStuds: number): (boolean, number, string)
+-- 3단계: 이 공격이 대상의 실드에 막히는가? (실드 활성 중이면 true · 피해 0)
+function CombatService.tryBlockHit(target: Player, atTime: number?): boolean
+	return EnergyService.tryBlockHit(target, atTime)
+end
+
+-- 피격 1건을 서버에서 검증하는 뼈대(3단계: 실드 차단 판정 추가). 실제 Health 감소는 적용하지 않습니다.
+-- 반환: (타당 여부, 적용할 피해량, 응답 코드, blocked — 실드로 막혔는지)
+function CombatService.validateHit(attacker: Player, target: Player, weaponId: string, distanceStuds: number, atTime: number?): (boolean, number, string, boolean)
 	local spec = Config.getWeapon(weaponId)
 	if spec == nil then
-		return false, 0, Constants.Errors.InvalidWeapon
+		return false, 0, Constants.Errors.InvalidWeapon, false
 	end
 	if attacker.UserId == target.UserId then
-		return false, 0, Constants.Errors.InvalidPayload
+		return false, 0, Constants.Errors.InvalidPayload, false
 	end
 	if not isAlive(attacker) or not isAlive(target) then
-		return false, 0, Constants.Errors.Dead
+		return false, 0, Constants.Errors.Dead, false
 	end
 	if distanceStuds < 0 or distanceStuds ~= distanceStuds or distanceStuds > spec.Range then
-		return false, 0, Constants.Errors.InvalidPayload
+		return false, 0, Constants.Errors.InvalidPayload, false
 	end
-	-- 2단계 이후: 점수·팀 구분(FriendlyFire)·장애물 가림·실드 여부를 여기서 함께 검사합니다.
-	return true, spec.Damage, Constants.Errors.Ok
+	-- 3단계: 실드 활성 중이면 공격 차단(피해 0 · blocked = true). 대상의 실드는 서버(EnergyService)만 압니다.
+	if EnergyService.tryBlockHit(target, atTime) then
+		return true, 0, Constants.Errors.ShieldBlocked, true
+	end
+	-- 4단계 이후: 점수·팀 구분(FriendlyFire)·장애물 가림·실제 Health 감소를 여기서 함께 검사합니다.
+	return true, spec.Damage, Constants.Errors.Ok, false
 end
 
 return CombatService
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="10">
+      <Item class="ModuleScript" referent="11">
         <Properties>
           <string name="Name">DataService</string>
           <string name="Source"><![CDATA[--!strict
@@ -2409,51 +2783,60 @@ return DataService
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="11">
+      <Item class="ModuleScript" referent="12">
         <Properties>
           <string name="Name">EnergyService</string>
           <string name="Source"><![CDATA[--!strict
 --[[
 	PULSE · EnergyService (Server / ServerScriptService.PulseServer.EnergyService)
 	────────────────────────────────────────────────────────────────────────
-	펄스 에너지(최대 100 · 대시 25 · 실드 40 · 자동 충전 · 충전 구역)의
-	"서버 권위" 관리 뼈대입니다.
+	펄스 에너지(최대 100 · 대시 25 · 실드 40 · 자동 충전 · 충전 구역)와
+	실드 상태(지속 시간 · 재사용 대기 · 요청 속도 제한 · 공격 차단 판정)의
+	"서버 권위" 관리 모듈입니다. 클라이언트는 에너지·실드를 직접 바꿀 수 없습니다.
 
-	1단계에서 하는 일
-	  · 플레이어별 에너지/실드 상태 표를 서버 메모리에 만들고 관리합니다.
-	  · 소모(spend / spendDash / activateShield)와 자동 충전 계산(update)을
-	    Config.Energy 수치 그대로 수행합니다.
-	  · 값이 바뀌면 setNotifier로 등록한 함수(서버 부트스트랩이 RemoteEvent 전송을 연결)를 부릅니다.
+	1~2단계에서 하던 일
+	  · 플레이어별 에너지/실드 상태 표를 서버 메모리에 두고 소모·자동 충전을 계산합니다.
+	  · MovementService가 대시 시 spendDash로 25를 차감하고, Heartbeat가 update()를 불러
+	    마지막 소모 후 2.5초 지연 뒤 10/s 자동 충전을 돌립니다.
 
-	2단계에서 붙인 것
-	  · init.server.luau의 Heartbeat 루프가 매 프레임 update()를 호출해
-	    대시(25) 소모 후 2.5초 지연 뒤 10/s로 실제 자동 충전을 돌립니다.
-	  · MovementService가 대시 시 spendDash로 에너지 25를 차감합니다(서버 검증 통과 후에만).
-	  · 자동 충전(update)은 소수점이 바뀔 때마다 매 프레임 알림을 보내지 않고,
-	    표시 반올림 값이나 실드 상태가 바뀔 때만 알림을 보냅니다(RemoteEvent 폭주 방지).
-	  · 테스트/재현을 위해 소모·충전 함수가 선택적 atTime(기준 시각)을 받을 수 있습니다.
-
-	2단계에서도 하지 않는 일 (3~4단계)
-	  · 실드 데미지 규칙·충전 구역 실제 맵 파트 연동(GRID 본구현)
-	  · 클라이언트 요청 검증·속도 제한 (init.server · MovementService에서 연결)
+	3단계에서 새로 붙인 것
+	  · 실드 요청 검증(requestShield): 토큰 버킷 속도 제한 → 캐릭터·생존 → 중복 실드
+	    (ALREADY_SHIELDED) → 재사용 대기(ON_COOLDOWN) → 에너지 40(NOT_ENOUGH_ENERGY)
+	    → 에너지 40 차감 + 실드 활성(ShieldDurationSeconds 3.5초) + 상태 알림.
+	  · 실드 재사용 대기: 실드가 "끝난 시각 + ShieldCooldownSeconds(2.5초)"까지 다시 켤 수 없습니다
+	    (ShieldCooldownUntil = ShieldExpiresAt + 2.5). 지속 시간 중에는 ALREADY_SHIELDED.
+	  · 실드 만료: Heartbeat가 부르는 update()가 ShieldExpiresAt을 지나면 자동 종료하고
+	    알림 + 실드 시각 효과 해제 리스너(false)를 부릅니다.
+	  · 공격 차단 판정: tryBlockHit(player) / isShieldActive(player) — CombatService.validateHit이
+	    서버에서 이 값을 확인해 활성 중이면 피해 0 · blocked = true로 판정합니다.
+	  · 실드 시각 효과 훅: setShieldVisualListener(fn) — init.server가 ShieldVisualService의
+	    부착/제거 함수를 연결합니다(활성화·만료·중간 해제·부활·퇴장 시 항상 호출).
+	  · 충전 구역 상태: setChargingZone(player, zone?)이 플레이어가 들어 있는 구역(A/B/C)을
+	    기록하면 update()가 inZone·구역 회복량을 합산(기본 10/s + A 30/s = 40/s, B·C 30/s)하고
+	    최대 100에서 자릅니다. 상태 알림(PlayerStateChanged)에 chargingZoneId·chargingRate·
+	    isCharging 등이 실리도록 entry에 보관합니다.
+	  · 실드·대시와 달리 이동/달리기/점프에는 관여하지 않습니다(실드 중에도 이동 속도를 바꾸지 않음).
 
 	원칙
-	  · 클라이언트는 에너지를 직접 바꿀 수 없습니다. 모든 변경은 서버의 이 모듈을 통해서만 일어납니다.
-	  · 에너지는 항상 Config.Energy.Min ~ Max 범위로 잘라(clamp) 저장합니다.
-	  · 시간은 os.clock() 기준(초)이며, 테스트/재현을 위해 인자로 받는 곳도 있습니다.
+	  · 모든 변경은 서버의 이 모듈을 통해서만 일어나며 에너지는 항상 Config.Energy.Min~Max로 자릅니다.
+	  · 시간은 os.clock() 기준(초)이며, 테스트·재현을 위해 atTime 인자를 받습니다.
 ]]
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Config = require(ReplicatedStorage.PulseShared.Config)
+local Constants = require(ReplicatedStorage.PulseShared.Constants)
 local Types = require(ReplicatedStorage.PulseShared.Types)
 
 local EnergyService = {}
 
 -- 서버 부트스트랩이 RemoteEvent로 상태를 보내도록 연결하는 알림 함수
 export type Notifier = (player: Player, entry: Types.EnergyEntry) -> ()
+-- 3단계: 실드 3D 시각 효과 부착(true)/제거(false) 리스너 (init.server가 ShieldVisualService를 연결)
+export type ShieldVisualListener = (player: Player, active: boolean) -> ()
 
 local entries: { [number]: Types.EnergyEntry } = {}
 local notifier: Notifier? = nil
+local shieldVisualListener: ShieldVisualListener? = nil
 
 -- ────────────────────────────────────────────────────────────────
 -- 내부 도우미
@@ -2476,6 +2859,20 @@ local function clampEnergy(value: number): number
 	return value
 end
 
+local function getCharacterParts(player: Player): (Model?, Humanoid?, BasePart?)
+	local character: Model? = player.Character
+	if character == nil then
+		return nil, nil, nil
+	end
+	local humanoid = character:FindFirstChildOfClass("Humanoid")
+	local root = character:FindFirstChild("HumanoidRootPart")
+	local rootPart: BasePart? = nil
+	if root ~= nil and root:IsA("BasePart") then
+		rootPart = root :: BasePart
+	end
+	return character, humanoid, rootPart
+end
+
 local function notify(player: Player, entry: Types.EnergyEntry): ()
 	local currentNotifier = notifier
 	if currentNotifier ~= nil then
@@ -2486,13 +2883,80 @@ local function notify(player: Player, entry: Types.EnergyEntry): ()
 	end
 end
 
+-- 실드 시각 효과 리스너(ShieldVisualService)를 안전하게 부릅니다. 실패해도 게임 값은 그대로입니다.
+local function notifyShieldVisual(player: Player, active: boolean): ()
+	local listener = shieldVisualListener
+	if listener == nil then
+		return
+	end
+	local ok, err = pcall(listener, player, active)
+	if not ok then
+		warn("[PulseServer] EnergyService 실드 시각 효과 오류: " .. tostring(err))
+	end
+end
+
+-- ShieldActive 표시만 지웁니다(만료 시각이 이미 지난 잔여 상태 정리용 · 재사용 대기 시각은 유지).
+local function clearExpiredShieldFlag(player: Player, entry: Types.EnergyEntry): ()
+	if not entry.ShieldActive then
+		return
+	end
+	entry.ShieldActive = false
+	entry.ShieldExpiresAt = 0
+	notifyShieldVisual(player, false)
+end
+
+-- 실드 시작: 필드를 먼저 적어 두고 spend(40) → 알림에 shieldActive = true가 함께 실립니다.
+-- 차감이 실패하면(경합) 필드를 되돌리고 false. 성공 시 시각 효과 리스너(true)를 부릅니다.
+local function beginShield(player: Player, entry: Types.EnergyEntry, time: number): boolean
+	local energy = Config.Energy
+	local previousActive = entry.ShieldActive
+	local previousExpires = entry.ShieldExpiresAt
+	local previousCooldown = entry.ShieldCooldownUntil
+
+	entry.ShieldActive = true
+	entry.ShieldExpiresAt = time + energy.ShieldDurationSeconds
+	entry.ShieldCooldownUntil = entry.ShieldExpiresAt + energy.ShieldCooldownSeconds
+
+	if not EnergyService.spend(player, energy.ShieldCost, time) then
+		entry.ShieldActive = previousActive
+		entry.ShieldExpiresAt = previousExpires
+		entry.ShieldCooldownUntil = previousCooldown
+		return false
+	end
+
+	-- spend가 이미 상태를 알렸으므로 여기서는 시각 효과만 부착합니다.
+	notifyShieldVisual(player, true)
+	return true
+end
+
+-- 토큰 버킷: 1초에 ActionRefillPerSecond개가 차오르고 최대 ActionBurstCapacity개까지 쌓입니다.
+-- (MovementService의 대시 버킷과 같은 Constants.Limits 값을 쓰되, 실드 요청은 이 모듈의 버킷으로 셉니다)
+local function consumeToken(entry: Types.EnergyEntry, time: number): boolean
+	local capacity = Constants.Limits.ActionBurstCapacity
+	local refillPerSecond = Constants.Limits.ActionRefillPerSecond
+	local elapsed = time - entry.LastRefillAt
+	if elapsed > 0 then
+		entry.Tokens = math.min(capacity, entry.Tokens + elapsed * refillPerSecond)
+		entry.LastRefillAt = time
+	elseif elapsed < 0 then
+		-- 시계가 거꾸로 가는 비정상 입력은 무시하고 기준 시각만 맞춥니다.
+		entry.LastRefillAt = time
+	end
+	if entry.Tokens < 1 then
+		return false
+	end
+	entry.Tokens -= 1
+	return true
+end
+
 -- ────────────────────────────────────────────────────────────────
--- 공개 API
+-- 공개 API: 초기화 · 알림
 -- ────────────────────────────────────────────────────────────────
 
 function EnergyService.init(): ()
 	entries = {}
 	notifier = nil
+	shieldVisualListener = nil
 	local energy = Config.Energy
 	print(
 		"[PulseServer] EnergyService 초기화 — 최대 "
@@ -2501,9 +2965,15 @@ function EnergyService.init(): ()
 			.. tostring(energy.DashCost)
 			.. ", 실드 "
 			.. tostring(energy.ShieldCost)
-			.. ", 자동 충전 "
+			.. " ("
+			.. tostring(energy.ShieldDurationSeconds)
+			.. "초 유지 + "
+			.. tostring(energy.ShieldCooldownSeconds)
+			.. "초 대기), 자동 충전 "
 			.. tostring(energy.AutoRegenPerSecond)
-			.. "/s"
+			.. "/s, 충전 구역 A "
+			.. tostring(energy.ZoneRegenPerSecond)
+			.. "/s 가산"
 	)
 end
 
@@ -2512,18 +2982,31 @@ function EnergyService.setNotifier(newNotifier: Notifier?): ()
 	notifier = newNotifier
 end
 
+-- 3단계: 실드 3D 시각 효과 리스너(부착/제거)를 등록합니다. nil이면 해제합니다.
+function EnergyService.setShieldVisualListener(listener: ShieldVisualListener?): ()
+	shieldVisualListener = listener
+end
+
 -- 플레이어의 에너지 표를 가져오고, 없으면 최대치로 새로 만듭니다.
 function EnergyService.ensure(player: Player): Types.EnergyEntry
 	local existing: Types.EnergyEntry? = entries[player.UserId]
 	if existing ~= nil then
 		return existing
 	end
+	local energy = Config.Energy
 	local entry: Types.EnergyEntry = {
-		Current = Config.Energy.Max,
-		Max = Config.Energy.Max,
+		Current = energy.Max,
+		Max = energy.Max,
 		LastSpentAt = 0,
 		ShieldActive = false,
 		ShieldExpiresAt = 0,
+		ShieldCooldownUntil = 0,
+		Tokens = Constants.Limits.ActionBurstCapacity,
+		LastRefillAt = now(),
+		ChargingZoneLabel = nil,
+		ChargingZoneName = nil,
+		ZoneRegenPerSecond = 0,
+		LastRegenRate = 0,
 	}
 	entries[player.UserId] = entry
 	return entry
@@ -2539,7 +3022,7 @@ function EnergyService.getCurrent(player: Player): number
 	return entry.Current
 end
 
--- 값을 직접 지정합니다(부활·관리자 보정 등). 범위를 벗어나면 잘라서 저장합니다.
+-- 값을 직접 지정합니다(부활·관리자 보정 등 · 서버 내부 전용). 범위를 벗어나면 잘라서 저장합니다.
 function EnergyService.setCurrent(player: Player, value: number): number
 	local entry = EnergyService.ensure(player)
 	entry.Current = clampEnergy(value)
@@ -2581,26 +3064,31 @@ function EnergyService.spendDash(player: Player, atTime: number?): boolean
 	return EnergyService.spend(player, Config.Energy.DashCost, atTime)
 end
 
--- 실드: 에너지 40을 소모하고 ShieldDurationSeconds 동안 유지됩니다.
-function EnergyService.canActivateShield(player: Player): boolean
-	if EnergyService.isShieldActive(player) then
-		return false
+-- ────────────────────────────────────────────────────────────────
+-- 실드 (3단계)
+-- ────────────────────────────────────────────────────────────────
+
+-- 실드 남은 유지 시간(초). 비활성이면 0.
+function EnergyService.getShieldRemaining(player: Player, atTime: number?): number
+	local entry: Types.EnergyEntry? = entries[player.UserId]
+	if entry == nil or not entry.ShieldActive then
+		return 0
 	end
-	return EnergyService.canSpend(player, Config.Energy.ShieldCost)
+	local time = if atTime ~= nil then atTime else now()
+	return math.max(0, entry.ShieldExpiresAt - time)
 end
 
-function EnergyService.activateShield(player: Player, atTime: number?): boolean
-	local entry = EnergyService.ensure(player)
-	if EnergyService.isShieldActive(player) then
-		return false
+-- 실드 재사용 대기 남은 시간(초). 실드가 켜져 있는 동안에는 0(대신 활성 시간을 표시).
+function EnergyService.getShieldCooldownRemaining(player: Player, atTime: number?): number
+	local entry: Types.EnergyEntry? = entries[player.UserId]
+	if entry == nil then
+		return 0
 	end
-	if not EnergyService.spend(player, Config.Energy.ShieldCost, atTime) then
-		return false
+	local time = if atTime ~= nil then atTime else now()
+	if entry.ShieldActive and time < entry.ShieldExpiresAt then
+		return 0
 	end
-	entry.ShieldActive = true
-	entry.ShieldExpiresAt = now() + Config.Energy.ShieldDurationSeconds
-	notify(player, entry)
-	return true
+	return math.max(0, entry.ShieldCooldownUntil - time)
 end
 
 function EnergyService.isShieldActive(player: Player, atTime: number?): boolean
@@ -2612,22 +3100,135 @@ function EnergyService.isShieldActive(player: Player, atTime: number?): boolean
 	return time < entry.ShieldExpiresAt
 end
 
--- 실드를 강제로 끕니다(피격·사망·라운드 종료 등에서 사용 예정).
-function EnergyService.deactivateShield(player: Player): ()
+-- 3단계: 공격 차단 판정. 실드가 활성 중이면 true(= 이 공격은 막힘, 피해 0).
+function EnergyService.tryBlockHit(player: Player, atTime: number?): boolean
+	return EnergyService.isShieldActive(player, atTime)
+end
+
+-- 실드를 지금 켤 수 있는지(변경 없음): 활성 아님 + 재사용 대기 아님 + 에너지 ≥ 40.
+function EnergyService.canActivateShield(player: Player, atTime: number?): boolean
+	local time = if atTime ~= nil then atTime else now()
+	if EnergyService.isShieldActive(player, time) then
+		return false
+	end
+	local entry = EnergyService.ensure(player)
+	if time < entry.ShieldCooldownUntil then
+		return false
+	end
+	return EnergyService.canSpend(player, Config.Energy.ShieldCost)
+end
+
+-- 실드 요청(서버 검증 전체). 반환: (성공 여부, 응답 코드)
+--   1) 토큰 버킷(초당 20회)   2) 캐릭터·생존   3) 중복 실드(ALREADY_SHIELDED)
+--   4) 재사용 대기(ON_COOLDOWN)   5) 에너지 ≥ 40(NOT_ENOUGH_ENERGY)   6) 40 차감 + 활성
+function EnergyService.requestShield(player: Player, atTime: number?): (boolean, string)
+	local time = if atTime ~= nil then atTime else now()
+	local entry = EnergyService.ensure(player)
+
+	-- 1) 요청 속도 제한
+	if not consumeToken(entry, time) then
+		return false, Constants.Errors.RateLimited
+	end
+
+	-- 2) 캐릭터 · 생존
+	local character, humanoid, _ = getCharacterParts(player)
+	if character == nil or humanoid == nil then
+		return false, Constants.Errors.NoCharacter
+	end
+	if humanoid.Health <= 0 then
+		return false, Constants.Errors.Dead
+	end
+
+	-- 3) 중복 실드 (만료 시각이 지난 잔여 표시는 먼저 정리)
+	if EnergyService.isShieldActive(player, time) then
+		return false, Constants.Errors.AlreadyShielded
+	end
+	clearExpiredShieldFlag(player, entry)
+
+	-- 4) 재사용 대기 (실드 종료 + ShieldCooldownSeconds)
+	if time < entry.ShieldCooldownUntil then
+		return false, Constants.Errors.OnCooldown
+	end
+
+	-- 5) 에너지 40 확인 + 차감 + 활성
+	if not EnergyService.canSpend(player, Config.Energy.ShieldCost) then
+		return false, Constants.Errors.NotEnoughEnergy
+	end
+	if not beginShield(player, entry, time) then
+		return false, Constants.Errors.NotEnoughEnergy
+	end
+	return true, Constants.Errors.Accepted
+end
+
+-- 낮은 수준의 실드 활성화(중복·에너지만 확인 · 재사용 대기·속도 제한 없음).
+-- 클라이언트 요청은 반드시 requestShield를 쓰세요. (기존 1단계 API 호환 유지)
+function EnergyService.activateShield(player: Player, atTime: number?): boolean
+	local time = if atTime ~= nil then atTime else now()
+	local entry = EnergyService.ensure(player)
+	if EnergyService.isShieldActive(player, time) then
+		return false
+	end
+	clearExpiredShieldFlag(player, entry)
+	if not EnergyService.canSpend(player, Config.Energy.ShieldCost) then
+		return false
+	end
+	return beginShield(player, entry, time)
+end
+
+-- 실드를 강제로 끕니다(사망·캐릭터 제거·라운드 종료 등).
+-- 중간에 꺼진 경우 재사용 대기는 그 시점부터 다시 ShieldCooldownSeconds만큼 시작됩니다.
+function EnergyService.deactivateShield(player: Player, atTime: number?): ()
 	local entry: Types.EnergyEntry? = entries[player.UserId]
 	if entry == nil or not entry.ShieldActive then
 		return
 	end
+	local time = if atTime ~= nil then atTime else now()
+	if time < entry.ShieldExpiresAt then
+		entry.ShieldCooldownUntil = time + Config.Energy.ShieldCooldownSeconds
+	end
 	entry.ShieldActive = false
 	entry.ShieldExpiresAt = 0
+	notifyShieldVisual(player, false)
 	notify(player, entry)
 end
 
--- 서버 주기 루프(Heartbeat)가 부르는 자동 충전 갱신.
---   · 실드 유지 시간이 끝났으면 실드를 끕니다.
---   · 마지막 소모 후 AutoRegenDelaySeconds(2.5초)가 지났으면 AutoRegenPerSecond(10/s)만큼 회복합니다.
+-- ────────────────────────────────────────────────────────────────
+-- 충전 구역 상태 (3단계)
+-- ────────────────────────────────────────────────────────────────
+
+-- 플레이어가 지금 들어 있는 충전 구역을 기록합니다(nil이면 구역 밖).
+-- init.server Heartbeat가 매 프레임 MapService.findEnergyZone(rootPart.Position) 결과를 넘깁니다.
+function EnergyService.setChargingZone(player: Player, zone: Types.EnergyZoneSpec?): ()
+	local entry = EnergyService.ensure(player)
+	if zone == nil then
+		entry.ChargingZoneLabel = nil
+		entry.ChargingZoneName = nil
+		entry.ZoneRegenPerSecond = 0
+		return
+	end
+	entry.ChargingZoneLabel = zone.Label
+	entry.ChargingZoneName = zone.DisplayName
+	entry.ZoneRegenPerSecond = zone.RegenPerSecond
+end
+
+function EnergyService.getChargingZoneLabel(player: Player): string?
+	local entry: Types.EnergyEntry? = entries[player.UserId]
+	if entry == nil then
+		return nil
+	end
+	return entry.ChargingZoneLabel
+end
+
+-- ────────────────────────────────────────────────────────────────
+-- 서버 주기 루프(Heartbeat) 자동 충전 갱신
+-- ────────────────────────────────────────────────────────────────
+
+--   · 실드 유지 시간이 끝났으면 실드를 끄고 시각 효과 해제 리스너(false) + 상태 알림.
+--   · 마지막 소모(대시·실드) 후 AutoRegenDelaySeconds(2.5초)가 지났으면 AutoRegenPerSecond(10/s) 회복.
 --     지연 경계를 넘는 프레임에서는 지연이 끝난 뒤의 시간만큼만 회복합니다(부분 회복).
---   · inZone이면 구역의 추가 회복량(zoneRegenPerSecond, 없으면 Config.Energy.ZoneRegenPerSecond)을 더합니다.
+--   · inZone이면 구역의 추가 회복량(zoneRegenPerSecond, 없으면 Config.Energy.ZoneRegenPerSecond)을 합산.
+--     구역 밖으로 나가면 inZone = false로 불리는 순간부터 기본 10/s만 적용됩니다(추가 회복 즉시 중단).
+--   · 최대 100에서 자릅니다(clampEnergy).
 --   · 알림은 실드 상태나 표시 반올림(정수) 에너지가 바뀔 때만 보냅니다.
 -- 반환: 갱신된 상태(플레이어 표가 없으면 nil).
 function EnergyService.update(player: Player, deltaSeconds: number, inZone: boolean, zoneRegenPerSecond: number?, atTime: number?): Types.EnergyEntry?
@@ -2641,14 +3242,18 @@ function EnergyService.update(player: Player, deltaSeconds: number, inZone: bool
 
 	local time = if atTime ~= nil then atTime else now()
 	local notifyNeeded = false
+	local shieldEnded = false
 
 	if entry.ShieldActive and time >= entry.ShieldExpiresAt then
 		entry.ShieldActive = false
 		entry.ShieldExpiresAt = 0
+		-- ShieldCooldownUntil은 beginShield에서 "만료 시각 + 2.5초"로 이미 계산해 두었습니다.
+		shieldEnded = true
 		notifyNeeded = true
 	end
 
 	entry.Max = Config.Energy.Max
+	local appliedRate = 0
 	local regenStartAt = entry.LastSpentAt + Config.Energy.AutoRegenDelaySeconds
 	if entry.Current < entry.Max and time > regenStartAt then
 		-- 이번 프레임 중 지연이 끝난 뒤의 시간만큼만 회복합니다.
@@ -2660,30 +3265,52 @@ function EnergyService.update(player: Player, deltaSeconds: number, inZone: bool
 		if rate > 0 and effectiveDelta > 0 then
 			local before = math.floor(entry.Current + 0.5)
 			entry.Current = clampEnergy(entry.Current + rate * effectiveDelta)
+			appliedRate = rate
 			if math.floor(entry.Current + 0.5) ~= before then
 				notifyNeeded = true
 			end
 		end
 	end
+	entry.LastRegenRate = appliedRate
 
+	if shieldEnded then
+		notifyShieldVisual(player, false)
+	end
 	if notifyNeeded then
 		notify(player, entry)
 	end
 	return entry
 end
 
--- 부활 시 에너지·실드를 초기화합니다.
+-- 부활 시 에너지·실드·충전 구역 상태를 초기화합니다.
 function EnergyService.resetForRespawn(player: Player): ()
 	local entry = EnergyService.ensure(player)
+	local wasShieldActive = entry.ShieldActive
 	entry.Current = clampEnergy(Config.Energy.DeathResetTo)
 	entry.ShieldActive = false
 	entry.ShieldExpiresAt = 0
+	entry.ShieldCooldownUntil = 0
 	entry.LastSpentAt = 0
+	entry.Tokens = Constants.Limits.ActionBurstCapacity
+	entry.LastRefillAt = now()
+	entry.ChargingZoneLabel = nil
+	entry.ChargingZoneName = nil
+	entry.ZoneRegenPerSecond = 0
+	entry.LastRegenRate = 0
+	if wasShieldActive then
+		notifyShieldVisual(player, false)
+	end
 	notify(player, entry)
 end
 
--- 퇴장 시 메모리에서 제거합니다.
+-- 퇴장 시 메모리에서 제거합니다. 실드가 켜져 있었다면 시각 효과 해제 리스너(false)를 먼저 부릅니다.
 function EnergyService.remove(player: Player): ()
+	local entry: Types.EnergyEntry? = entries[player.UserId]
+	if entry ~= nil and entry.ShieldActive then
+		entry.ShieldActive = false
+		entry.ShieldExpiresAt = 0
+		notifyShieldVisual(player, false)
+	end
 	entries[player.UserId] = nil
 end
 
@@ -2691,7 +3318,7 @@ return EnergyService
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="12">
+      <Item class="ModuleScript" referent="13">
         <Properties>
           <string name="Name">MapService</string>
           <string name="Source"><![CDATA[--!strict
@@ -2712,8 +3339,18 @@ return EnergyService
 	    바닥(96×96) · 벽 2 · 엄폐물 2 · 경계벽 4 + SpawnLocation 1개. 수치는 Config.TestZone.
 	    파트에는 CollectionService 태그(TestZone / TestWall / Cover)와 속성(TestZonePart)을 붙입니다.
 
-	2단계에서도 하지 않는 일 (다음 단계)
-	  · GRID 3D 맵 본구현(중앙 광장 · 좌우 통로 · 2층 · 계단 · 실제 충전 구역 파트)
+	3단계에서 붙인 것 (충전 구역 A/B/C 시각 파트 · 점유 표시)
+	  · buildEnergyZones() — Workspace.PulseEnergyZones 폴더에 Config.Maps.GRID.EnergyZones 3곳을
+	    실제 파트로 만듭니다: A 중앙(반지름 14 · +30/s) · B 좌(−36 · +20/s) · C 우(+36 · +20/s).
+	    바닥에 깔린 네온 원판(Shape Cylinder, CanCollide=false · Anchored) + PointLight + BillboardGui 라벨.
+	    지나가기만 해도 감지되도록(서버는 좌표만 계산) 아무런 물리·충돌을 막지 않습니다.
+	  · 점유 표시: setZoneOccupantCount(label, count) / applyZoneOccupancy(counts)가 구역 파트의
+	    OccupiedCount · ZoneOccupied 속성, 투명도(0.5 ↔ 0.15), 빛 밝기(0.4 ↔ 2.2), 라벨 문구를 바꿉니다.
+	    서버가 바꾸므로 모든 클라이언트가 누가 쓰고 있는지 그대로 복제해서 봅니다.
+	  · findEnergyZone(position)은 매치 상태와 무관하게 좌표만으로 판정합니다(테스트 구역에서도 동작).
+
+	3단계에서도 하지 않는 일 (다음 단계)
+	  · GRID 3D 맵 본구현(중앙 광장 · 좌우 통로 · 2층 · 계단 · 엄폐물 배치)
 	  · 실제 스폰 지점 8곳 배정·이동 (MatchService·스폰 시스템)
 
 	좌표 규칙: 원점 (0, 0, 0)이 경기장 바닥 중앙. X = 좌우(가로), Z = 앞뒤(세로), Y = 높이.
@@ -2739,6 +3376,26 @@ local MATERIALS: { [string]: Enum.Material } = {
 }
 
 local TEST_ZONE_FOLDER_NAME = "PulseTestZone"
+local ENERGY_ZONE_FOLDER_NAME = "PulseEnergyZones"
+
+-- 3단계: 충전 구역 점유 표시 수치(비어 있을 때 ↔ 사용 중일 때)
+local ZONE_IDLE_TRANSPARENCY = 0.5
+local ZONE_ACTIVE_TRANSPARENCY = 0.15
+local ZONE_IDLE_BRIGHTNESS = 0.4
+local ZONE_ACTIVE_BRIGHTNESS = 2.2
+
+type ZoneEntry = {
+	Label: string,
+	ZoneId: string,
+	DisplayName: string,
+	RegenPerSecond: number,
+	Part: BasePart,
+	Glow: PointLight?,
+	LabelText: TextLabel?,
+	OccupiedCount: number,
+}
+
+local zoneEntries: { [string]: ZoneEntry } = {}
 
 -- ────────────────────────────────────────────────────────────────
 -- 공개 API
@@ -2762,9 +3419,10 @@ function MapService.init(): ()
 			.. tostring(#spec.SpawnPoints)
 			.. "곳, 충전 구역 "
 			.. tostring(#spec.EnergyZones)
-			.. "곳). GRID 3D 본구현은 다음 단계, 지금은 2단계 테스트용 구역만 만듭니다."
+			.. "곳). GRID 3D 본구현은 다음 단계, 지금은 테스트용 구역과 충전 구역 A/B/C 시각 파트를 만듭니다."
 	)
 	MapService.buildTestZone()
+	MapService.buildEnergyZones()
 end
 
 -- ────────────────────────────────────────────────────────────────
@@ -2853,6 +3511,204 @@ function MapService.buildTestZone(): number
 			.. ")"
 	)
 	return partCount
+end
+
+-- ────────────────────────────────────────────────────────────────
+-- 3단계: 충전 구역 A/B/C 시각 파트 (Workspace.PulseEnergyZones)
+-- ────────────────────────────────────────────────────────────────
+
+local function makeZoneLabelText(label: string, regen: number, occupied: number): string
+	local base = label .. " · 충전 +" .. tostring(regen) .. "/s"
+	if occupied > 0 then
+		return base .. " · 사용 중 " .. tostring(occupied) .. "명"
+	end
+	return base
+end
+
+-- Workspace.PulseEnergyZones 폴더를 (있으면 지우고) 새로 만들어 구역 3곳을 배치합니다.
+-- 반환: 생성한 구역 수 (실패 시 0)
+function MapService.buildEnergyZones(): number
+	local spec = Config.getMap(currentMapId)
+	if spec == nil then
+		return 0
+	end
+	local existing = Workspace:FindFirstChild(ENERGY_ZONE_FOLDER_NAME)
+	if existing ~= nil then
+		existing:Destroy()
+	end
+	zoneEntries = {}
+
+	local folder = Instance.new("Folder")
+	folder.Name = ENERGY_ZONE_FOLDER_NAME
+	folder.Parent = Workspace
+
+	local created = 0
+	for _, zone in spec.EnergyZones do
+		local color = Color3.fromHex(zone.Color)
+
+		-- 바닥에 깔린 네온 원판: Cylinder를 90도 돌려 두께 0.2 studs 원판으로. CanCollide=false → 지나가기만 하면 감지
+		local part = Instance.new("Part")
+		part.Name = "EnergyZone_" .. zone.Label
+		part.Anchored = true
+		part.CanCollide = false
+		part.CanTouch = false
+		part.CanQuery = false
+		part.CastShadow = false
+		part.Shape = Enum.PartType.Cylinder
+		part.Size = Vector3.new(0.2, zone.Radius * 2, zone.Radius * 2)
+		part.CFrame = CFrame.Angles(0, 0, math.rad(90)) + Vector3.new(zone.Position.X, spec.FloorY + 0.12, zone.Position.Z)
+		part.Color = color
+		part.Material = Enum.Material.Neon
+		part.Transparency = ZONE_IDLE_TRANSPARENCY
+		part.TopSurface = Enum.SurfaceType.Smooth
+		part.BottomSurface = Enum.SurfaceType.Smooth
+		part.Parent = folder
+		part:SetAttribute(Constants.Attributes.ZoneId, zone.Id)
+		part:SetAttribute(Constants.Attributes.ZoneLabel, zone.Label)
+		part:SetAttribute(Constants.Attributes.ZoneRegen, zone.RegenPerSecond)
+		part:SetAttribute(Constants.Attributes.OccupiedCount, 0)
+		part:SetAttribute(Constants.Attributes.ZoneOccupied, false)
+		CollectionService:AddTag(part, Constants.Tags.EnergyZone)
+
+		-- 빛: 아무도 없을 때는 은은하게, 사용 중이면 밝아집니다.
+		local glow = Instance.new("PointLight")
+		glow.Name = "ZoneGlow"
+		glow.Color = color
+		glow.Range = zone.Radius + 6
+		glow.Brightness = ZONE_IDLE_BRIGHTNESS
+		glow.Enabled = true
+		glow.Parent = part
+
+		-- 바닥 원판 위 라벨 (A · 충전 +30/s [· 사용 중 N명])
+		local billboard = Instance.new("BillboardGui")
+		billboard.Name = "ZoneLabel"
+		billboard.Size = UDim2.fromOffset(220, 36)
+		billboard.StudsOffset = Vector3.new(0, 4, 0)
+		billboard.MaxDistance = 200
+		billboard.Adornee = part
+		billboard.Parent = part
+
+		local labelText = Instance.new("TextLabel")
+		labelText.Name = "Text"
+		labelText.Size = UDim2.fromScale(1, 1)
+		labelText.BackgroundTransparency = 1
+		labelText.Font = Enum.Font.GothamBold
+		labelText.TextSize = 18
+		labelText.TextColor3 = color
+		labelText.TextStrokeTransparency = 0.35
+		labelText.Text = makeZoneLabelText(zone.Label, zone.RegenPerSecond, 0)
+		labelText.Parent = billboard
+
+		zoneEntries[zone.Label] = {
+			Label = zone.Label,
+			ZoneId = zone.Id,
+			DisplayName = zone.DisplayName,
+			RegenPerSecond = zone.RegenPerSecond,
+			Part = part,
+			Glow = glow,
+			LabelText = labelText,
+			OccupiedCount = 0,
+		}
+		created += 1
+	end
+
+	local zoneSummary: { string } = {}
+	for _, zone in spec.EnergyZones do
+		table.insert(zoneSummary, zone.Label .. " " .. zone.DisplayName .. "(" .. tostring(zone.RegenPerSecond) .. "/s)")
+	end
+	print(
+		"[PulseServer] MapService: 충전 구역 "
+			.. tostring(created)
+			.. "곳 생성 — "
+			.. table.concat(zoneSummary, " · ")
+			.. " (Workspace."
+			.. ENERGY_ZONE_FOLDER_NAME
+			.. ")"
+	)
+	return created
+end
+
+-- 구역 라벨("A"|"B"|"C")의 점유 인원을 바꾸고 파트 속성·투명도·빛·라벨을 갱신합니다.
+-- 실제로 값이 바뀌었으면 true. (서버가 바꾼 파트 속성은 모든 클라이언트에 복제됩니다)
+function MapService.setZoneOccupantCount(label: string, count: number): boolean
+	local entry: ZoneEntry? = zoneEntries[label]
+	if entry == nil then
+		return false
+	end
+	local safeCount = math.max(0, math.floor(count))
+	if entry.OccupiedCount == safeCount then
+		return false
+	end
+	entry.OccupiedCount = safeCount
+	local occupied = safeCount > 0
+	local part = entry.Part
+	part:SetAttribute(Constants.Attributes.OccupiedCount, safeCount)
+	part:SetAttribute(Constants.Attributes.ZoneOccupied, occupied)
+	part.Transparency = if occupied then ZONE_ACTIVE_TRANSPARENCY else ZONE_IDLE_TRANSPARENCY
+	local glow = entry.Glow
+	if glow ~= nil then
+		glow.Brightness = if occupied then ZONE_ACTIVE_BRIGHTNESS else ZONE_IDLE_BRIGHTNESS
+	end
+	local labelText = entry.LabelText
+	if labelText ~= nil then
+		labelText.Text = makeZoneLabelText(entry.Label, entry.RegenPerSecond, safeCount)
+	end
+	return true
+end
+
+-- { ["A"] = 1, ["B"] = 0, ["C"] = 2 } 처럼 구역 라벨별 인원을 한 번에 반영합니다.
+-- 반환: 실제로 바뀐 구역 수
+function MapService.applyZoneOccupancy(counts: { [string]: number }?): number
+	local spec = Config.getMap(currentMapId)
+	if spec == nil then
+		return 0
+	end
+	local changed = 0
+	for _, zone in spec.EnergyZones do
+		local count = 0
+		if counts ~= nil then
+			count = counts[zone.Label] or 0
+		end
+		if MapService.setZoneOccupantCount(zone.Label, count) then
+			changed += 1
+		end
+	end
+	return changed
+end
+
+-- 모든 구역을 비어 있는 상태로 되돌립니다(퇴장 정리·맵 재생성 등).
+function MapService.resetZoneOccupancy(): number
+	return MapService.applyZoneOccupancy(nil)
+end
+
+function MapService.getZoneOccupantCount(label: string): number
+	local entry: ZoneEntry? = zoneEntries[label]
+	if entry == nil then
+		return 0
+	end
+	return entry.OccupiedCount
+end
+
+function MapService.getEnergyZonePart(label: string): BasePart?
+	local entry: ZoneEntry? = zoneEntries[label]
+	if entry == nil then
+		return nil
+	end
+	return entry.Part
+end
+
+-- 라벨로 충전 구역 설정표를 찾습니다(없으면 nil).
+function MapService.getEnergyZoneByLabel(label: string): Types.EnergyZoneSpec?
+	local spec = Config.getMap(currentMapId)
+	if spec == nil then
+		return nil
+	end
+	for _, zone in spec.EnergyZones do
+		if zone.Label == label then
+			return zone
+		end
+	end
+	return nil
 end
 
 function MapService.getCurrentMapId(): string
@@ -2952,7 +3808,7 @@ return MapService
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="13">
+      <Item class="ModuleScript" referent="14">
         <Properties>
           <string name="Name">MatchService</string>
           <string name="Source"><![CDATA[--!strict
@@ -3247,7 +4103,7 @@ return MatchService
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="14">
+      <Item class="ModuleScript" referent="15">
         <Properties>
           <string name="Name">MovementService</string>
           <string name="Source"><![CDATA[--!strict
@@ -3840,15 +4696,197 @@ return MovementService
 ]]></string>
         </Properties>
       </Item>
+      <Item class="ModuleScript" referent="16">
+        <Properties>
+          <string name="Name">ShieldVisualService</string>
+          <string name="Source"><![CDATA[--!strict
+--[[
+	PULSE · ShieldVisualService (Server / ServerScriptService.PulseServer.ShieldVisualService)
+	────────────────────────────────────────────────────────────────────────
+	3단계: 실드가 켜져 있는 동안 캐릭터(HumanoidRootPart)에 붙는 "3D 실드 구체"를
+	서버에서 직접 만들어 모든 클라이언트에 복제되게 하는 모듈입니다.
+	(클라이언트가 각자 그리면 다른 플레이어의 실드가 보이지 않으므로 서버가 소유합니다)
+
+	무엇을 만드나
+	  · 반투명 구형 파트 `PulseShieldSphere` (Shape Ball, Material ForceField, CanCollide=false,
+	    CanTouch=false, CanQuery=false, Massless=true, CastShadow=false)
+	  · 색상: 플레이어의 `Pulse_PulseColor` 속성("플레이어 개인의 PulseColor") —
+	    없거나 형식이 틀리면 Config.Appearance.DefaultPulseColor
+	  · 크기·투명도: Config.Energy.ShieldVisualDiameter(7 studs) · ShieldVisualTransparency(0.55)
+	  · HumanoidRootPart에 WeldConstraint(`PulseShieldWeld`)로 고정 → 캐릭터를 따라다니고,
+	    캐릭터가 움직여도 서버가 매 프레임 위치를 갱신할 필요가 없습니다.
+	  · 파트 속성 `Pulse_ShieldVisual = true`, 태그 `Pulse_ShieldVisual`
+
+	언제 부르나 (init.server가 EnergyService.setShieldVisualListener로 연결)
+	  · attach(player): EnergyService가 실드를 활성화한 직후 (requestShield / activateShield)
+	  · detach(player): 실드 만료 · 중간 해제(사망 등) · 부활(resetForRespawn) · 퇴장(remove) ·
+	    캐릭터 제거(CharacterRemoving) — EnergyService가 active=false 리스너를 부를 때
+
+	원칙
+	  · 모든 파트 생성·제거는 pcall로 감싸 실패해도 게임 값(에너지·실드 판정)에는 영향이 없습니다.
+	  · 같은 캐릭터에 구체가 이미 있으면 중복 생성하지 않습니다.
+]]--
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Config = require(ReplicatedStorage.PulseShared.Config)
+local Constants = require(ReplicatedStorage.PulseShared.Constants)
+
+local ShieldVisualService = {}
+
+local SHIELD_PART_NAME = "PulseShieldSphere"
+local SHIELD_WELD_NAME = "PulseShieldWeld"
+
+-- 구체 중심을 HumanoidRootPart에서 위로 살짝 올려 바닥에 덜 파묻히게 합니다(studs).
+local SHIELD_VERTICAL_OFFSET = 0.75
+
+local function isHexColor(value: any): boolean
+	return type(value) == "string" and string.match(value, "^#%x%x%x%x%x%x$") ~= nil
+end
+
+local function findShieldPart(character: Model?): Instance?
+	if character == nil then
+		return nil
+	end
+	local direct = character:FindFirstChild(SHIELD_PART_NAME)
+	if direct ~= nil then
+		return direct
+	end
+	local root = character:FindFirstChild("HumanoidRootPart")
+	if root ~= nil then
+		return root:FindFirstChild(SHIELD_PART_NAME)
+	end
+	return nil
+end
+
+-- ────────────────────────────────────────────────────────────────
+-- 공개 API
+-- ────────────────────────────────────────────────────────────────
+
+function ShieldVisualService.init(): ()
+	local energy = Config.Energy
+	print(
+		"[PulseServer] ShieldVisualService 초기화 — 3D 실드 구체(지름 "
+			.. tostring(energy.ShieldVisualDiameter)
+			.. " studs, 투명도 "
+			.. tostring(energy.ShieldVisualTransparency)
+			.. ", ForceField + WeldConstraint, 플레이어 PulseColor 반영)"
+	)
+end
+
+-- 플레이어 개인의 PulseColor 속성(없거나 잘못된 값이면 기본 펄스 색)을 돌려줍니다.
+function ShieldVisualService.getPulseColorHex(player: Player): string
+	local attribute = player:GetAttribute(Constants.Attributes.PulseColor)
+	if isHexColor(attribute) then
+		return attribute :: string
+	end
+	return Config.Appearance.DefaultPulseColor
+end
+
+-- 실드 구체를 캐릭터에 부착합니다. 이미 있으면 중복 생성하지 않고 true.
+-- 반환: 구체가 캐릭터에 붙어 있으면 true (캐릭터·HumanoidRootPart 없음, 생성 실패 시 false)
+function ShieldVisualService.attach(player: Player): boolean
+	local character: Model? = player.Character
+	if character == nil then
+		return false
+	end
+	local rootInstance = character:FindFirstChild("HumanoidRootPart")
+	if rootInstance == nil or not rootInstance:IsA("BasePart") then
+		return false
+	end
+	local rootPart = rootInstance :: BasePart
+
+	if findShieldPart(character) ~= nil then
+		return true
+	end
+
+	local energy = Config.Energy
+	local diameter = energy.ShieldVisualDiameter
+	local color = Color3.fromHex(ShieldVisualService.getPulseColorHex(player))
+
+	local ok, err = pcall(function()
+		local sphere = Instance.new("Part")
+		sphere.Name = SHIELD_PART_NAME
+		sphere.Shape = Enum.PartType.Ball
+		sphere.Size = Vector3.new(diameter, diameter, diameter)
+		sphere.Position = rootPart.Position + Vector3.new(0, SHIELD_VERTICAL_OFFSET, 0)
+		sphere.Anchored = false
+		sphere.CanCollide = false
+		sphere.CanTouch = false
+		sphere.CanQuery = false
+		sphere.Massless = true
+		sphere.CastShadow = false
+		sphere.Material = Enum.Material.ForceField
+		sphere.Color = color
+		sphere.Transparency = energy.ShieldVisualTransparency
+		sphere.TopSurface = Enum.SurfaceType.Smooth
+		sphere.BottomSurface = Enum.SurfaceType.Smooth
+		sphere:SetAttribute(Constants.Attributes.ShieldVisual, true)
+		sphere.Parent = character
+
+		-- HumanoidRootPart에 고정 → 캐릭터가 움직이면 구체도 함께 따라다닙니다.
+		local weld = Instance.new("WeldConstraint")
+		weld.Name = SHIELD_WELD_NAME
+		weld.Part0 = rootPart
+		weld.Part1 = sphere
+		weld.Parent = sphere
+	end)
+	if not ok then
+		warn("[PulseServer] ShieldVisualService: 실드 구체 생성 실패 — " .. tostring(err))
+		ShieldVisualService.detach(player)
+		return false
+	end
+	return findShieldPart(character) ~= nil
+end
+
+-- 캐릭터에 붙은 실드 구체를 확실히 Destroy합니다. 제거했으면 true.
+function ShieldVisualService.detach(player: Player): boolean
+	local character: Model? = player.Character
+	if character == nil then
+		return false
+	end
+	local removed = false
+	local direct = character:FindFirstChild(SHIELD_PART_NAME)
+	if direct ~= nil then
+		direct:Destroy()
+		removed = true
+	end
+	local root = character:FindFirstChild("HumanoidRootPart")
+	if root ~= nil then
+		local leftover = root:FindFirstChild(SHIELD_PART_NAME)
+		if leftover ~= nil then
+			leftover:Destroy()
+			removed = true
+		end
+	end
+	return removed
+end
+
+function ShieldVisualService.isAttached(player: Player): boolean
+	local character: Model? = player.Character
+	if character == nil then
+		return false
+	end
+	return findShieldPart(character) ~= nil
+end
+
+-- 테스트·디버그용: 실드 구체 파트 이름
+function ShieldVisualService.getPartName(): string
+	return SHIELD_PART_NAME
+end
+
+return ShieldVisualService
+]]></string>
+        </Properties>
+      </Item>
     </Item>
   </Item>
-  <Item class="StarterGui" referent="15">
+  <Item class="StarterGui" referent="17">
     <Properties>
       <string name="Name">StarterGui</string>
       <token name="ScreenOrientation">2</token>
     </Properties>
   </Item>
-  <Item class="StarterPlayer" referent="16">
+  <Item class="StarterPlayer" referent="18">
     <Properties>
       <string name="Name">StarterPlayer</string>
       <float name="CharacterJumpPower">50</float>
@@ -3856,11 +4894,11 @@ return MovementService
       <float name="CharacterWalkSpeed">16</float>
       <bool name="EnableMouseLockOption">true</bool>
     </Properties>
-    <Item class="StarterPlayerScripts" referent="17">
+    <Item class="StarterPlayerScripts" referent="19">
       <Properties>
         <string name="Name">StarterPlayerScripts</string>
       </Properties>
-      <Item class="LocalScript" referent="18">
+      <Item class="LocalScript" referent="20">
         <Properties>
           <string name="Name">PulseClient</string>
           <string name="Source"><![CDATA[--!strict
@@ -3875,17 +4913,20 @@ return MovementService
 	  3) 컨트롤러 초기화: HudController → EffectsController → InputController(ActionRequest 전송 함수 주입)
 	  4) 서버 → 클라이언트 상태 수신을 HUD·연출에 반영
 	  5) RequestState로 서버 요청 경로(핸드셰이크) 확인 + 현재 상태 받기
-	  6) 매 프레임: 이동 상태 문구(걷기/달리기/대시/공중)와 대시 쿨다운 표시를 갱신
+	  6) 매 프레임: 이동 상태 문구(걷기/달리기/대시/공중), 대시 쿨다운, 실드 남은 시간·재사용 대기,
+	     충전 구역 표시를 갱신
 
-	2단계에서 실제로 도는 것
-	  · Shift → Sprint 요청, Q/대시 버튼 → Dash 요청 (InputController → sendAction)
-	  · 서버 PlayerStateChanged(에너지·실드·달리기·대시·쿨다운)를 HUD에 표시
-	  · 대시가 시작되면 EffectsController.playDash, 실패 응답이 오면 playDashFailed
-	  · 에너지·대시 가능 여부는 서버 값만 사용합니다(클라이언트가 임의로 바꾸지 않음).
+	3단계에서 실제로 도는 것
+	  · PC: Shift → Sprint, Q → Dash, E → Shield 요청 / 모바일: 조이스틱·점프·대시·실드 버튼
+	  · 서버 PlayerStateChanged(에너지·실드·실드 남은 시간·재사용 대기·충전 구역·달리기·대시·쿨다운)를 HUD에 표시
+	  · 실드가 켜지는 순간 EffectsController.playShield(true), 꺼지는 순간 playShield(false),
+	    실드 요청이 거부되면 playShieldDenied(code)
+	  · 충전 구역 안이면 HUD에 "충전 중 (A +30/s)", 밖이면 숨김
+	  · 에너지·실드·충전 가능 여부는 서버 값만 사용합니다(클라이언트가 임의로 바꾸지 않음).
 
 	자식 ModuleScript:
 	    InputController · HudController · EffectsController
-]]
+]]--
 
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -3952,6 +4993,15 @@ local serverDashing = false
 local wasDashing = false
 local dashCooldownUntil = 0
 
+local shieldActive = false
+local wasShieldActive = false
+local shieldActiveUntil = 0
+local shieldCooldownUntil = 0
+
+local chargingZoneId: string? = nil
+local zoneRegenPerSecond = 0
+local isCharging = false
+
 playerStateChanged.OnClientEvent:Connect(function(state: any)
 	if type(state) ~= "table" then
 		return
@@ -3961,7 +5011,22 @@ playerStateChanged.OnClientEvent:Connect(function(state: any)
 		HudController.setEnergy(state.energy, state.maxEnergy)
 	end
 	if type(state.shieldActive) == "boolean" then
+		local now = os.clock()
+		if type(state.shieldRemaining) == "number" then
+			shieldActiveUntil = now + math.max(0, state.shieldRemaining)
+		end
+		if type(state.shieldCooldownRemaining) == "number" then
+			shieldCooldownUntil = now + math.max(0, state.shieldCooldownRemaining)
+		end
+		shieldActive = state.shieldActive
 		HudController.setShield(state.shieldActive)
+		if state.shieldActive and not wasShieldActive then
+			-- 서버가 실드를 켠 순간: 로컬 강조 (3D 구체는 서버가 모든 클라이언트에 복제)
+			EffectsController.playShield(true)
+		elseif not state.shieldActive and wasShieldActive then
+			EffectsController.playShield(false)
+		end
+		wasShieldActive = state.shieldActive
 	end
 	if type(state.sprinting) == "boolean" then
 		serverSprinting = state.sprinting
@@ -3980,6 +5045,11 @@ playerStateChanged.OnClientEvent:Connect(function(state: any)
 			dashCooldownUntil = targetUntil
 		end
 	end
+	-- 3단계: 충전 구역 상태
+	chargingZoneId = if type(state.chargingZoneId) == "string" then state.chargingZoneId else nil
+	zoneRegenPerSecond = if type(state.zoneRegenPerSecond) == "number" then state.zoneRegenPerSecond else 0
+	isCharging = state.isCharging == true
+	HudController.setChargingZone(chargingZoneId, zoneRegenPerSecond, isCharging)
 end)
 
 matchStateChanged.OnClientEvent:Connect(function(matchState: any)
@@ -4021,6 +5091,20 @@ actionResponse.OnClientEvent:Connect(function(response: any)
 		return
 	end
 
+	-- 3단계: 실드 요청 결과
+	if action == Constants.Actions.Shield then
+		if response.ok == true then
+			if type(response.shieldRemaining) == "number" then
+				shieldActiveUntil = os.clock() + math.max(0, response.shieldRemaining)
+			end
+			log("실드 승인 — 유지 " .. string.format("%.1f", tonumber(response.shieldRemaining) or 0) .. "초")
+		else
+			EffectsController.playShieldDenied(tostring(response.code))
+			log("실드 거부 — " .. tostring(response.code))
+		end
+		return
+	end
+
 	if action == Constants.Actions.RequestState then
 		if response.ok == true then
 			log(
@@ -4034,8 +5118,10 @@ actionResponse.OnClientEvent:Connect(function(response: any)
 		return
 	end
 
-	if response.code == Constants.Errors.NotImplemented then
-		log("서버 요청 경로 확인 완료 — " .. tostring(action) .. " (3~4단계 예정)")
+	if response.code == Constants.Errors.NotImplementedPhase3 then
+		log("서버 요청 경로 확인 완료 — " .. tostring(action) .. " (4단계 예정)")
+	elseif response.code == Constants.Errors.NotImplemented then
+		log("서버 요청 경로 확인 완료 — " .. tostring(action) .. " (4단계 예정)")
 	elseif response.ok ~= true then
 		log("요청 거부 — " .. tostring(response.code))
 	end
@@ -4045,7 +5131,7 @@ end)
 
 sendAction(Constants.Actions.RequestState, nil)
 
-HudController.setMatchInfo("PULSE v" .. Config.Version .. " · 2단계 이동·대시")
+HudController.setMatchInfo("PULSE v" .. Config.Version .. " · 3단계 에너지·실드·충전 구역")
 
 -- ────────────────────────────── 6) 매 프레임 HUD 상태 갱신 ──────────────────────────────
 
@@ -4066,26 +5152,36 @@ RunService.RenderStepped:Connect(function()
 	end
 	HudController.setMovementState(modeText)
 
-	local cooldownRemaining = math.max(0, dashCooldownUntil - os.clock())
-	local hasEnoughEnergy = energyCurrent >= Config.Energy.DashCost
-	HudController.setDashStatus(cooldownRemaining, hasEnoughEnergy)
-	InputController.setDashStatus(cooldownRemaining, hasEnoughEnergy)
+	local now = os.clock()
+
+	-- 대시: 서버가 준 쿨다운 남은 시간과 현재 에너지로 가능 여부 판단
+	local dashCooldownRemaining = math.max(0, dashCooldownUntil - now)
+	local dashEnergyEnough = energyCurrent >= Config.Energy.DashCost
+	HudController.setDashStatus(dashCooldownRemaining, dashEnergyEnough)
+	InputController.setDashStatus(dashCooldownRemaining, dashEnergyEnough)
+
+	-- 3단계 실드: 활성 중이면 남은 유지 시간, 아니면 재사용 대기 남은 시간 + 에너지(40) 충분 여부
+	local shieldRemaining = if shieldActive then math.max(0, shieldActiveUntil - now) else 0
+	local shieldCooldownRemaining = if shieldActive then 0 else math.max(0, shieldCooldownUntil - now)
+	local shieldEnergyEnough = energyCurrent >= Config.Energy.ShieldCost
+	HudController.setShieldStatus(shieldActive, shieldRemaining, shieldCooldownRemaining, shieldEnergyEnough)
+	InputController.setShieldStatus(shieldActive, shieldRemaining, shieldCooldownRemaining, shieldEnergyEnough)
 end)
 
 log(
-	"2단계 초기화 완료 — "
-		.. (if InputController.isMobile() then "모바일 조이스틱·점프·대시 버튼" else "PC WASD·Shift 달리기·Q 대시·Space 점프")
-		.. " · 대시 "
-		.. tostring(Config.Dash.Speed)
-		.. " studs/s × "
-		.. tostring(Config.Dash.Duration)
-		.. "초 (에너지 "
-		.. tostring(Config.Energy.DashCost)
-		.. ")"
+	"3단계 초기화 완료 — "
+		.. (if InputController.isMobile() then "모바일 조이스틱·점프·대시·실드 버튼" else "PC WASD·Shift 달리기·Q 대시·E 실드·Space 점프")
+		.. " · 실드 "
+		.. tostring(Config.Energy.ShieldCost)
+		.. " ("
+		.. tostring(Config.Energy.ShieldDurationSeconds)
+		.. "초 유지 + "
+		.. tostring(Config.Energy.ShieldCooldownSeconds)
+		.. "초 대기) · 충전 구역 A 30/s · B/C 20/s"
 )
 ]]></string>
         </Properties>
-        <Item class="ModuleScript" referent="19">
+        <Item class="ModuleScript" referent="21">
           <Properties>
             <string name="Name">EffectsController</string>
             <string name="Source"><![CDATA[--!strict
@@ -4101,8 +5197,16 @@ log(
 	    캐릭터에 붉은 색 Highlight를 아주 짧게(0.18초) 번쩍여 가벼운 피드백을 줍니다.
 	  · clear() — 위 연출로 만든 인스턴스를 모두 정리합니다.
 
-	아직 하지 않는 것 (3~4단계)
-	  · 실드 켜짐/꺼짐, 무기 발사 총구 섬광, 피격·제거 연출, 카메라 흔들림, 사운드
+	아직 하지 않는 것 (4단계)
+	  · 무기 발사 총구 섬광, 피격·제거 연출, 카메라 흔들림, 사운드
+
+	3단계에서 붙인 것 (실드 로컬 강조 훅 · 선택적)
+	  · 3D 실드 구체는 서버 ShieldVisualService가 캐릭터에 부착해 모든 클라이언트에 복제됩니다.
+	    여기서는 추가로 내 캐릭터에만 짧은 강조를 넣습니다.
+	  · playShield(active, position?) — 켜짐(true): 실드 색 Highlight + 펄스 색 테두리 페이드 /
+	    꺼짐(false): 얇은 마무리 강조
+	  · playShieldDenied(reason?) — 실드 요청 거부(에너지 부족 · 쿨다운 · 이미 활성 등): 붉은 Highlight
+	  · playShieldBlocked(position?) — 실드에 막힌 공격 피드백: 위치에 실드 색 소구가 잠깐 번쩍
 
 	원칙
 	  · 연출은 "보이는 것"만 담당합니다. 피해량·에너지·점수 같은 게임 값은 절대 바꾸지 않습니다.
@@ -4111,6 +5215,7 @@ log(
 
 local Players = game:GetService("Players")
 local TweenService = game:GetService("TweenService")
+local Workspace = game:GetService("Workspace")
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Config = require(ReplicatedStorage.PulseShared.Config)
@@ -4186,7 +5291,7 @@ function EffectsController.init(): ()
 	print(
 		"[PulseClient] EffectsController 초기화 — 펄스 색상 "
 			.. EffectsController.getPulseColorHex()
-			.. " (대시 Highlight·Trail 연출 준비 완료)"
+			.. " (대시 Highlight·Trail, 실드 강조 훅 준비 완료)"
 	)
 end
 
@@ -4312,12 +5417,89 @@ function EffectsController.playDashFailed(_reason: string?): ()
 end
 
 -- ────────────────────────────────────────────────────────────────
--- 공개 API: 3~4단계에서 구현할 연출 (시그니처만 유지)
+-- 공개 API: 4단계에서 구현할 연출 (시그니처만 유지)
 -- ────────────────────────────────────────────────────────────────
 
--- 실드 켜짐/꺼짐 연출
-function EffectsController.playShield(_active: boolean, _position: Vector3?): ()
-	-- 3단계: 구형 Highlight/Beam과 펄스 색광을 켜고 끕니다.
+-- 실드 켜짐/꺼짐 로컬 강조 (3단계). 3D 구체 자체는 서버 ShieldVisualService가 모든 클라이언트에 복제합니다.
+--   active = true  → 실드 색 Highlight + 펄스 색 테두리 페이드아웃(0.35초)
+--   active = false → 실드 색 Highlight 짧은 마무리(0.2초)
+function EffectsController.playShield(active: boolean, _position: Vector3?): ()
+	if not initialized then
+		return
+	end
+	local target = getLocalCharacter()
+	if target == nil then
+		return
+	end
+	local shieldColor = Color3.fromHex(Config.UI.ShieldColor)
+	local highlight = makeHighlight(target, "PulseShieldHighlight", shieldColor, 0.7)
+	if highlight == nil then
+		return
+	end
+	if active then
+		highlight.OutlineColor = pulseColor
+		fadeOutAndDestroy(highlight, 0.35, { FillTransparency = 1, OutlineTransparency = 1 })
+	else
+		fadeOutAndDestroy(highlight, 0.2, { FillTransparency = 1, OutlineTransparency = 1 })
+	end
+end
+
+-- 실드 요청 거부(에너지 부족 · 쿨다운 · 이미 활성 등) 가벼운 피드백: 붉은 Highlight 짧게.
+function EffectsController.playShieldDenied(_reason: string?): ()
+	if not initialized then
+		return
+	end
+	local target = getLocalCharacter()
+	if target == nil then
+		return
+	end
+	local denyColor = Color3.fromHex(Config.UI.EnergyLowColor)
+	local highlight = makeHighlight(target, "PulseShieldDenied", denyColor, 0.45)
+	if highlight ~= nil then
+		highlight.OutlineTransparency = 0.1
+		fadeOutAndDestroy(highlight, 0.18, { FillTransparency = 1, OutlineTransparency = 1 })
+	end
+end
+
+-- 실드에 막힌 공격 피드백(3단계): 위치가 있으면 그 지점에 실드 색 소구가 잠깐 번졌다 사라집니다.
+-- 위치가 없으면 내 캐릭터에 실드 색 Highlight.
+function EffectsController.playShieldBlocked(position: Vector3?): ()
+	if not initialized then
+		return
+	end
+	local shieldColor = Color3.fromHex(Config.UI.ShieldColor)
+	if position == nil then
+		local target = getLocalCharacter()
+		if target == nil then
+			return
+		end
+		local highlight = makeHighlight(target, "PulseShieldBlocked", shieldColor, 0.5)
+		if highlight ~= nil then
+			fadeOutAndDestroy(highlight, 0.22, { FillTransparency = 1, OutlineTransparency = 1 })
+		end
+		return
+	end
+	local ok, err = pcall(function()
+		local burst = Instance.new("Part")
+		burst.Name = "PulseShieldBlockedBurst"
+		burst.Shape = Enum.PartType.Ball
+		burst.Size = Vector3.new(2.6, 2.6, 2.6)
+		burst.Position = position
+		burst.Anchored = true
+		burst.CanCollide = false
+		burst.CanTouch = false
+		burst.CanQuery = false
+		burst.CastShadow = false
+		burst.Material = Enum.Material.Neon
+		burst.Color = shieldColor
+		burst.Transparency = 0.25
+		burst.Parent = Workspace
+		track(burst)
+		fadeOutAndDestroy(burst, 0.25, { Transparency = 1 })
+	end)
+	if not ok then
+		warn("[PulseClient] EffectsController: 실드 차단 연출 실패 — " .. tostring(err))
+	end
 end
 
 -- 무기 발사 연출
@@ -4354,7 +5536,7 @@ return EffectsController
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="20">
+        <Item class="ModuleScript" referent="22">
           <Properties>
             <string name="Name">HudController</string>
             <string name="Source"><![CDATA[--!strict
@@ -4362,25 +5544,33 @@ return EffectsController
 	PULSE · HudController (Client / StarterPlayerScripts.PulseClient.HudController)
 	────────────────────────────────────────────────────────────────────────
 	"단순하고 깔끔한" HUD입니다. 모바일 우선(가로 화면 · 노치 여백 · 큰 글자)으로
-	펄스 에너지 바, 현재 무기, 이동 상태(걷기/달리기/대시/공중), 대시 상태
-	(준비됨/쿨다운/에너지 부족), 매치·버전 안내 문구를 화면 위에 표시합니다.
+	펄스 에너지 바, 현재 무기, 이동 상태(걷기/달리기/대시/공중), 대시 상태,
+	실드 상태(가능/활성 N.N초/쿨다운/부족), 실드 지속시간 게이지,
+	충전 구역 안내("충전 중 (A +30/s)"), 매치·버전 안내 문구를 화면 위에 표시합니다.
 
 	2단계에서 붙인 것
 	  · 실시간 에너지 바 — 서버가 보낸 에너지 값(energyTarget)을 향해 표시 값을 매 프레임
 	    부드럽게 보간(lerp)해서 바 폭·숫자가 천천히 따라갑니다. 0~100 숫자와 바 폭 모두 표시 전용.
-	  · 대시 상태 문구 — 쿨다운 남은 초 / 에너지 부족(<25, 필요량 표시) / 준비됨.
+	  · 대시 상태 문구 — 쿨다운 남은 초 / 에너지 부족(<25, 필요량 표시) / 가능.
 	  · 현재 이동 상태 문구 — 걷기 / 달리기 / 대시 / 공중 (init.client가 서버 상태 + 로컬 Humanoid로 판정).
 	  · 화면 크기(ViewportSize)가 바뀌면 UIScale을 다시 계산해 반응형으로 조정합니다.
-	  · PC에서는 키 안내(WASD·Shift·Q·Space)를 왼쪽 아래에 표시하고, 모바일에서는 숨깁니다.
-	    (모바일 조이스틱·점프·대시 버튼은 InputController가 만듭니다.)
+	  · PC에서는 키 안내(WASD·Shift·Q·E·Space)를 왼쪽 아래에 표시하고, 모바일에서는 숨깁니다.
 
-	아직 하지 않는 것 (3~4단계)
-	  · 터치 버튼(발사·실드·무기 전환), 점수판·매치 결과 화면, 피격 표시·킬 피드
+	3단계에서 붙인 것
+	  · 실드 상태 문구 — "실드: 가능" / "실드: 활성 N.N초" / "실드: 쿨다운 N.N초" / "실드: 부족 (필요 40)".
+	  · 실드 지속시간 게이지 — 에너지 바 바로 아래 얇은 바(Config.UI.ShieldBarHeight).
+	    활성 중에만 보이고 남은 시간 / ShieldDurationSeconds 비율로 줄어듭니다.
+	  · 충전 구역 표시 — 구역 안에 있을 때 "충전 중 (A +30/s)" (에너지가 가득 차면 "충전 구역 A · 에너지 가득"),
+	    구역 밖에서는 숨김.
+	  · 에너지 라벨의 "· 실드 ON" 표시 유지.
+
+	아직 하지 않는 것 (4단계)
+	  · 공격(발사)·무기 전환 버튼, 점수판·매치 결과 화면, 피격 표시·킬 피드
 
 	원칙
 	  · HUD는 서버가 알려준 값만 표시합니다. 여기서 에너지나 점수를 계산해 바꾸지 않습니다.
 	  · 색·크기·여백 수치는 Config.UI에서 가져옵니다.
-]]
+]]--
 
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -4396,9 +5586,13 @@ local screenGui: ScreenGui? = nil
 local uiScale: UIScale? = nil
 local energyBarFill: Frame? = nil
 local energyLabel: TextLabel? = nil
+local shieldBarHolder: Frame? = nil
+local shieldBarFill: Frame? = nil
 local weaponLabel: TextLabel? = nil
 local movementLabel: TextLabel? = nil
 local dashStatusLabel: TextLabel? = nil
+local shieldStatusLabel: TextLabel? = nil
+local chargeLabel: TextLabel? = nil
 local statusLabel: TextLabel? = nil
 local frameConnection: RBXScriptConnection? = nil
 local viewportConnection: RBXScriptConnection? = nil
@@ -4409,8 +5603,14 @@ local energyMax = Config.Energy.Max
 local shieldActive = false
 local weaponId: string = Config.DefaultWeapon
 local movementText = "이동: 걷기"
-local dashText = "대시: 준비됨"
+local dashText = "대시: 가능"
 local dashColorHex = Config.UI.EnergyColor
+local shieldText = "실드: 가능"
+local shieldColorHex = Config.UI.ShieldColor
+local shieldRemainingSeconds = 0
+local chargingZoneLabel: string? = nil
+local chargingZoneRegen = 0
+local chargingIsActive = false
 
 -- ────────────────────────────────────────────────────────────────
 -- 내부 도우미
@@ -4482,6 +5682,54 @@ local function refreshEnergy(): ()
 			.. " / "
 			.. tostring(math.floor(energyMax + 0.5))
 			.. suffix
+	end
+end
+
+-- 실드 지속시간 게이지: 활성 중에만 보이고 남은 시간 비율로 줄어듭니다.
+local function refreshShieldBar(): ()
+	local holder = shieldBarHolder
+	local fill = shieldBarFill
+	if holder == nil or fill == nil then
+		return
+	end
+	if shieldActive then
+		holder.Visible = true
+		local duration = Config.Energy.ShieldDurationSeconds
+		local ratio = if duration > 0 then math.clamp(shieldRemainingSeconds / duration, 0, 1) else 0
+		fill.Size = UDim2.fromScale(ratio, 1)
+	else
+		holder.Visible = false
+		fill.Size = UDim2.fromScale(0, 1)
+	end
+end
+
+local function refreshShieldStatus(): ()
+	local label = shieldStatusLabel
+	if label ~= nil then
+		label.Text = shieldText
+		label.TextColor3 = Color3.fromHex(shieldColorHex)
+	end
+	refreshShieldBar()
+end
+
+local function refreshCharge(): ()
+	local label = chargeLabel
+	if label == nil then
+		return
+	end
+	local zoneLabel = chargingZoneLabel
+	if zoneLabel == nil then
+		label.Visible = false
+		label.Text = ""
+		return
+	end
+	label.Visible = true
+	if chargingIsActive then
+		label.Text = "충전 중 (" .. zoneLabel .. " +" .. tostring(chargingZoneRegen) .. "/s)"
+		label.TextColor3 = Color3.fromHex(Config.UI.ChargingColor)
+	else
+		label.Text = "충전 구역 " .. zoneLabel .. " · 에너지 가득"
+		label.TextColor3 = Color3.fromHex(Config.UI.TextColor)
 	end
 end
 
@@ -4606,12 +5854,35 @@ function HudController.init(): ()
 	energyText.TextXAlignment = Enum.TextXAlignment.Center
 	energyLabel = energyText
 
-	-- 그 아래: 무기 이름 → 이동 상태 → 대시 상태
+	-- 에너지 바 바로 아래: 실드 지속시간 게이지 (활성 중에만 보임)
+	local shieldBar = Instance.new("Frame")
+	shieldBar.Name = "ShieldTimerBackground"
+	shieldBar.AnchorPoint = Vector2.new(0.5, 0)
+	shieldBar.Position = UDim2.new(0.5, 0, 1, 2)
+	shieldBar.Size = UDim2.fromOffset(Config.UI.EnergyBarWidth, Config.UI.ShieldBarHeight)
+	shieldBar.BackgroundColor3 = Color3.fromHex(Config.UI.PanelColor)
+	shieldBar.BackgroundTransparency = 0.3
+	shieldBar.BorderSizePixel = 0
+	shieldBar.Visible = false
+	shieldBar.Parent = barHolder
+	addCorner(shieldBar, Config.UI.ShieldBarHeight)
+	shieldBarHolder = shieldBar
+
+	local shieldFill = Instance.new("Frame")
+	shieldFill.Name = "ShieldTimerFill"
+	shieldFill.Size = UDim2.fromScale(0, 1)
+	shieldFill.BackgroundColor3 = Color3.fromHex(Config.UI.ShieldColor)
+	shieldFill.BorderSizePixel = 0
+	shieldFill.Parent = shieldBar
+	addCorner(shieldFill, Config.UI.ShieldBarHeight)
+	shieldBarFill = shieldFill
+
+	-- 그 아래: 무기 이름 → 이동 상태 → 대시 상태 → 실드 상태 → 충전 구역 표시
 	local weapon = makeTextLabel(
 		"WeaponLabel",
 		barHolder,
 		UDim2.fromOffset(Config.UI.EnergyBarWidth, 22),
-		UDim2.new(0.5, 0, 1, 4),
+		UDim2.new(0.5, 0, 1, 10),
 		Vector2.new(0.5, 0),
 		15
 	)
@@ -4621,7 +5892,7 @@ function HudController.init(): ()
 		"MovementLabel",
 		barHolder,
 		UDim2.fromOffset(Config.UI.EnergyBarWidth, 20),
-		UDim2.new(0.5, 0, 1, 26),
+		UDim2.new(0.5, 0, 1, 32),
 		Vector2.new(0.5, 0),
 		14
 	)
@@ -4632,11 +5903,33 @@ function HudController.init(): ()
 		"DashStatusLabel",
 		barHolder,
 		UDim2.fromOffset(Config.UI.EnergyBarWidth, 20),
-		UDim2.new(0.5, 0, 1, 46),
+		UDim2.new(0.5, 0, 1, 52),
 		Vector2.new(0.5, 0),
 		14
 	)
 	dashStatusLabel = dashStatus
+
+	local shieldStatus = makeTextLabel(
+		"ShieldStatusLabel",
+		barHolder,
+		UDim2.fromOffset(Config.UI.EnergyBarWidth, 20),
+		UDim2.new(0.5, 0, 1, 72),
+		Vector2.new(0.5, 0),
+		14
+	)
+	shieldStatusLabel = shieldStatus
+
+	local charge = makeTextLabel(
+		"ChargeLabel",
+		barHolder,
+		UDim2.fromOffset(Config.UI.EnergyBarWidth, 22),
+		UDim2.new(0.5, 0, 1, 94),
+		Vector2.new(0.5, 0),
+		15
+	)
+	charge.TextColor3 = Color3.fromHex(Config.UI.ChargingColor)
+	charge.Visible = false
+	chargeLabel = charge
 
 	-- 하단 중앙: 상태/매치 안내 문구
 	local status = makeTextLabel(
@@ -4654,12 +5947,12 @@ function HudController.init(): ()
 	local keyHint = makeTextLabel(
 		"KeyHintLabel",
 		gui,
-		UDim2.fromOffset(360, 20),
+		UDim2.fromOffset(420, 20),
 		UDim2.new(0, Config.UI.SafeAreaPadding, 1, -Config.UI.SafeAreaPadding),
 		Vector2.new(0, 1),
 		13
 	)
-	keyHint.Text = "WASD 이동 · Shift 달리기 · Q 대시 · Space 점프"
+	keyHint.Text = "WASD 이동 · Shift 달리기 · Q 대시 · E 실드 · Space 점프"
 	keyHint.TextXAlignment = Enum.TextXAlignment.Left
 	keyHint.Visible = not UserInputService.TouchEnabled
 
@@ -4671,14 +5964,22 @@ function HudController.init(): ()
 	shieldActive = false
 	weaponId = Config.DefaultWeapon
 	movementText = "이동: 걷기"
-	dashText = "대시: 준비됨"
+	dashText = "대시: 가능 (Q / 대시 버튼)"
 	dashColorHex = Config.UI.EnergyColor
+	shieldText = "실드: 가능 (E / 실드 버튼)"
+	shieldColorHex = Config.UI.ShieldColor
+	shieldRemainingSeconds = 0
+	chargingZoneLabel = nil
+	chargingZoneRegen = 0
+	chargingIsActive = false
 
 	refreshScale()
 	refreshEnergy()
 	refreshWeapon()
 	refreshMovement()
-	status.Text = "PULSE v" .. Config.Version .. " · 2단계 이동·대시"
+	refreshShieldStatus()
+	refreshCharge()
+	status.Text = "PULSE v" .. Config.Version .. " · 3단계 에너지·실드·충전 구역"
 
 	-- 화면 크기 변화 시 배율 재계산
 	local camera = Workspace.CurrentCamera
@@ -4694,7 +5995,9 @@ function HudController.init(): ()
 			.. tostring(Config.UI.EnergyBarWidth)
 			.. "×"
 			.. tostring(Config.UI.EnergyBarHeight)
-			.. ", 배율 "
+			.. ", 실드 게이지 "
+			.. tostring(Config.UI.ShieldBarHeight)
+			.. "px, 배율 "
 			.. tostring(math.floor(computeResponsiveScale() * 1000) / 1000)
 			.. ")"
 	)
@@ -4707,9 +6010,65 @@ function HudController.setEnergy(current: number, max: number): ()
 	energyTarget = math.clamp(current, 0, energyMax)
 end
 
+-- 실드 활성 여부만 반영합니다(에너지 라벨의 "· 실드 ON" 표시용 · 상세 상태는 setShieldStatus).
 function HudController.setShield(active: boolean): ()
+	if shieldActive == active then
+		return
+	end
 	shieldActive = active
 	refreshEnergy()
+	refreshShieldBar()
+end
+
+-- 3단계: 실드 상태 문구 + 지속시간 게이지.
+--   활성 중 → "실드: 활성 N.N초" + 게이지 / 쿨다운 → "실드: 쿨다운 N.N초" /
+--   에너지 부족(<40) → "실드: 부족 (필요 40)" / 그 외 → "실드: 가능 (E / 실드 버튼)"
+function HudController.setShieldStatus(active: boolean, remaining: number, cooldownRemaining: number, energyEnough: boolean): ()
+	local previousActive = shieldActive
+	shieldActive = active
+	shieldRemainingSeconds = math.max(0, remaining)
+
+	local text: string
+	local colorHex: string
+	if active then
+		text = "실드: 활성 " .. string.format("%.1f", shieldRemainingSeconds) .. "초"
+		colorHex = Config.UI.ShieldColor
+	elseif cooldownRemaining > 0.05 then
+		text = "실드: 쿨다운 " .. string.format("%.1f", cooldownRemaining) .. "초"
+		colorHex = Config.UI.TextColor
+	elseif not energyEnough then
+		text = "실드: 부족 (필요 " .. tostring(Config.Energy.ShieldCost) .. ")"
+		colorHex = Config.UI.EnergyLowColor
+	else
+		text = "실드: 가능 (E / 실드 버튼)"
+		colorHex = Config.UI.ShieldColor
+	end
+	if shieldText ~= text or shieldColorHex ~= colorHex then
+		shieldText = text
+		shieldColorHex = colorHex
+		local label = shieldStatusLabel
+		if label ~= nil then
+			label.Text = shieldText
+			label.TextColor3 = Color3.fromHex(shieldColorHex)
+		end
+	end
+	if previousActive ~= active then
+		refreshEnergy()
+	end
+	refreshShieldBar()
+end
+
+-- 3단계: 충전 구역 표시. zoneLabel이 nil이면 숨김.
+--   isCharging = 구역 안이고 에너지가 최대치 미만 → "충전 중 (A +30/s)"
+--   에너지가 가득 찼으면 → "충전 구역 A · 에너지 가득"
+function HudController.setChargingZone(zoneLabel: string?, zoneRegenPerSecond: number, isCharging: boolean): ()
+	if chargingZoneLabel == zoneLabel and chargingZoneRegen == zoneRegenPerSecond and chargingIsActive == isCharging then
+		return
+	end
+	chargingZoneLabel = zoneLabel
+	chargingZoneRegen = zoneRegenPerSecond
+	chargingIsActive = isCharging
+	refreshCharge()
 end
 
 function HudController.setWeapon(newWeaponId: string): ()
@@ -4733,18 +6092,18 @@ function HudController.setMovementState(text: string): ()
 	refreshMovement()
 end
 
--- 대시 상태 문구: 쿨다운 남은 초 / 에너지 부족(<25) / 준비됨
+-- 대시 상태 문구: 쿨다운 남은 초 / 에너지 부족(<25) / 가능
 function HudController.setDashStatus(cooldownRemaining: number, energyEnough: boolean): ()
 	local text: string
 	local colorHex: string
 	if not energyEnough then
-		text = "대시: 에너지 부족 (필요 " .. tostring(Config.Energy.DashCost) .. ")"
+		text = "대시: 부족 (필요 " .. tostring(Config.Energy.DashCost) .. ")"
 		colorHex = Config.UI.EnergyLowColor
 	elseif cooldownRemaining > 0.05 then
 		text = "대시: 쿨다운 " .. string.format("%.1f", cooldownRemaining) .. "초"
 		colorHex = Config.UI.TextColor
 	else
-		text = "대시: 준비됨 (Q / 대시 버튼)"
+		text = "대시: 가능 (Q / 대시 버튼)"
 		colorHex = Config.UI.EnergyColor
 	end
 	if dashText == text and dashColorHex == colorHex then
@@ -4788,9 +6147,13 @@ function HudController.destroy(): ()
 	uiScale = nil
 	energyBarFill = nil
 	energyLabel = nil
+	shieldBarHolder = nil
+	shieldBarFill = nil
 	weaponLabel = nil
 	movementLabel = nil
 	dashStatusLabel = nil
+	shieldStatusLabel = nil
+	chargeLabel = nil
 	statusLabel = nil
 end
 
@@ -4798,7 +6161,7 @@ return HudController
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="21">
+        <Item class="ModuleScript" referent="23">
           <Properties>
             <string name="Name">InputController</string>
             <string name="Source"><![CDATA[--!strict
@@ -4818,7 +6181,12 @@ return HudController
 	      - 왼쪽 가상 조이스틱(터치 드래그 → 아날로그 이동 벡터 → 카메라 기준 상대 방향으로 Humanoid:Move)
 	      - 오른쪽 점프 버튼(누르면 Humanoid.Jump = true)
 	      - 오른쪽 대시 버튼(서버에 Dash 요청, 쿨다운 중 남은 초 / 에너지 부족 시 "부족" + 어두운 오버레이)
-	      - 공격(발사) 버튼은 3단계에서 추가합니다.
+
+	3단계에서 추가한 것 (실드)
+	  · PC: E 키 → 서버에 Shield 요청(Config.Input.Desktop.Shield = { "E" })
+	  · 모바일: 점프 버튼 바로 위에 실드 버튼(72px, Config.UI.ShieldButtonColor) 추가.
+	      쿨다운 중에는 남은 초 + 어두운 오버레이, 활성 중에는 강조 테두리(UIStroke) + 남은 유지 시간,
+	      에너지 부족(<40)이면 "부족" + 비활성 색. 공격(발사) 버튼 자리(대시 버튼 왼쪽)는 비워 둡니다(4단계).
 	  · 기본 Roblox 모바일 TouchGui(썸네일 스틱·점프 버튼)와 겹치지 않도록
 	    PlayerScripts의 PlayerModule:GetControls():Disable()로 기본 모바일 컨트롤을 끕니다.
 	    (카메라 터치 회전은 Roblox 기본 CameraModule이 그대로 담당합니다. 실패하면 경고만 남기고 계속 진행)
@@ -4860,6 +6228,7 @@ local joystickInput: Vector2 = Vector2.zero
 local activeTouch: InputObject? = nil
 local wasMoving = false
 local lastDashRequestAt = 0
+local lastShieldRequestAt = 0
 
 local dashStatusCooldown = 0
 
@@ -4873,6 +6242,10 @@ local jumpButton: TextButton? = nil
 local dashButton: TextButton? = nil
 local dashOverlay: Frame? = nil
 local dashLabel: TextLabel? = nil
+local shieldButton: TextButton? = nil
+local shieldOverlay: Frame? = nil
+local shieldLabel: TextLabel? = nil
+local shieldStroke: UIStroke? = nil
 
 local connections: { RBXScriptConnection } = {}
 
@@ -4895,6 +6268,7 @@ local KEY_CODES: { [string]: Enum.KeyCode } = {
 	LeftShift = Enum.KeyCode.LeftShift,
 	RightShift = Enum.KeyCode.RightShift,
 	Q = Enum.KeyCode.Q,
+	E = Enum.KeyCode.E,
 }
 
 -- ────────────────────────────────────────────────────────────────
@@ -5009,6 +6383,8 @@ local function connectPCInput(): ()
 			setSprint(true)
 		elseif matchesBinding(input, Config.Input.Desktop.Dash) then
 			InputController.requestDash()
+		elseif matchesBinding(input, Config.Input.Desktop.Shield) then
+			InputController.requestShield()
 		end
 	end))
 
@@ -5145,6 +6521,55 @@ local function buildTouchControls(): ()
 	label.ZIndex = 2
 	label.Parent = dash
 	dashLabel = label
+
+	-- ── 점프 바로 위: 실드 버튼 (+ 어두운 오버레이, 쿨다운/부족 숫자, 활성 중 강조 테두리) ──
+	-- 공격(발사) 버튼 자리는 대시 버튼 왼쪽(x = 1, -(safe + 2 × (buttonSize + gap)))을 비워 둡니다 — 4단계에서 추가.
+	local shield = Instance.new("TextButton")
+	shield.Name = "ShieldButton"
+	shield.AnchorPoint = Vector2.new(1, 1)
+	shield.Position = UDim2.new(1, -safe, 1, -(safe + buttonSize + gap))
+	shield.Size = UDim2.fromOffset(buttonSize, buttonSize)
+	shield.BackgroundColor3 = Color3.fromHex(ui.ShieldButtonColor)
+	shield.BackgroundTransparency = 0.05
+	shield.BorderSizePixel = 0
+	shield.AutoButtonColor = true
+	shield.Text = ""
+	shield.Parent = gui
+	makeCorner(shield, buttonSize / 2)
+	shieldButton = shield
+
+	local shieldOverlayFrame = Instance.new("Frame")
+	shieldOverlayFrame.Name = "ShieldCooldownOverlay"
+	shieldOverlayFrame.Size = UDim2.fromScale(1, 1)
+	shieldOverlayFrame.BackgroundColor3 = Color3.fromHex(ui.CooldownOverlayColor)
+	shieldOverlayFrame.BackgroundTransparency = 1
+	shieldOverlayFrame.BorderSizePixel = 0
+	shieldOverlayFrame.ZIndex = 1
+	shieldOverlayFrame.Parent = shield
+	makeCorner(shieldOverlayFrame, buttonSize / 2)
+	shieldOverlay = shieldOverlayFrame
+
+	local shieldText = Instance.new("TextLabel")
+	shieldText.Name = "ShieldLabel"
+	shieldText.Size = UDim2.fromScale(1, 1)
+	shieldText.BackgroundTransparency = 1
+	shieldText.Font = Enum.Font.GothamBold
+	shieldText.TextSize = 18
+	shieldText.TextColor3 = Color3.fromHex(ui.TextColor)
+	shieldText.Text = "실드"
+	shieldText.ZIndex = 2
+	shieldText.Parent = shield
+	shieldLabel = shieldText
+
+	-- 활성 중 강조 테두리(평소에는 두께 0 → 보이지 않음)
+	local stroke = Instance.new("UIStroke")
+	stroke.Name = "ShieldActiveStroke"
+	stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	stroke.Color = Color3.fromHex(ui.TextColor)
+	stroke.Thickness = 0
+	stroke.Transparency = 1
+	stroke.Parent = shield
+	shieldStroke = stroke
 end
 
 local function updateJoystick(touchPosition: Vector3): ()
@@ -5227,6 +6652,16 @@ local function connectMobileInput(): ()
 				return
 			end
 			InputController.requestDash()
+		end))
+	end
+
+	local shield = shieldButton
+	if shield ~= nil then
+		track(shield.InputBegan:Connect(function(input: InputObject)
+			if not enabled or not isPressInput(input) then
+				return
+			end
+			InputController.requestShield()
 		end))
 	end
 end
@@ -5338,6 +6773,10 @@ function InputController.init(options: InitOptions?): ()
 	dashButton = nil
 	dashOverlay = nil
 	dashLabel = nil
+	shieldButton = nil
+	shieldOverlay = nil
+	shieldLabel = nil
+	shieldStroke = nil
 
 	platform = InputController.detectPlatform()
 	enabled = true
@@ -5348,6 +6787,7 @@ function InputController.init(options: InitOptions?): ()
 	activeTouch = nil
 	wasMoving = false
 	lastDashRequestAt = 0
+	lastShieldRequestAt = 0
 	dashStatusCooldown = 0
 	sendAction = if options ~= nil then options.sendAction else nil
 
@@ -5368,7 +6808,7 @@ function InputController.init(options: InitOptions?): ()
 	print(
 		"[PulseClient] InputController 초기화 — 플랫폼 "
 			.. platform
-			.. (if platform == "Mobile" then " (가상 조이스틱·점프·대시 버튼 생성)" else " (WASD·Space 기본, Shift 달리기, Q 대시)")
+			.. (if platform == "Mobile" then " (가상 조이스틱·점프·대시·실드 버튼 생성)" else " (WASD·Space 기본, Shift 달리기, Q 대시, E 실드)")
 			.. ", 1인당 초당 요청 상한 "
 			.. tostring(Config.Input.MaxActionsPerSecond)
 			.. "회"
@@ -5490,6 +6930,77 @@ function InputController.setDashStatus(cooldownRemaining: number, energyEnough: 
 	end
 end
 
+-- 3단계: 실드 요청을 서버로 보냅니다. (PC E / 모바일 실드 버튼 공용 · payload 없음)
+-- 반환: 실제로 요청을 보냈으면 true (짧은 연속 탭은 0.15초 디바운스로 무시)
+function InputController.requestShield(): boolean
+	if not enabled then
+		return false
+	end
+	local send = sendAction
+	if send == nil then
+		return false
+	end
+	local now = os.clock()
+	if now - lastShieldRequestAt < 0.15 then
+		return false
+	end
+	lastShieldRequestAt = now
+	send(Constants.Actions.Shield, nil)
+	return true
+end
+
+-- 3단계: 실드 버튼 표시 갱신.
+--   활성 중 → 강조 테두리 + 남은 유지 시간 / 쿨다운 → 남은 초 + 어두운 오버레이 /
+--   에너지 부족(<40) → "부족" + 비활성 색 / 그 외 → "실드"
+function InputController.setShieldStatus(active: boolean, remaining: number, cooldownRemaining: number, energyEnough: boolean): ()
+	local button = shieldButton
+	local overlay = shieldOverlay
+	local label = shieldLabel
+	local stroke = shieldStroke
+	if button == nil or overlay == nil or label == nil then
+		return
+	end
+
+	local ui = Config.UI
+	if active then
+		label.Text = string.format("%.1f", math.max(0, remaining))
+		label.TextColor3 = Color3.fromHex(ui.TextColor)
+		button.BackgroundColor3 = Color3.fromHex(ui.ShieldButtonColor)
+		overlay.BackgroundTransparency = 1
+		if stroke ~= nil then
+			stroke.Thickness = 3
+			stroke.Transparency = 0.05
+		end
+	elseif cooldownRemaining > 0.05 then
+		label.Text = string.format("%.1f", cooldownRemaining)
+		label.TextColor3 = Color3.fromHex(ui.TextColor)
+		button.BackgroundColor3 = Color3.fromHex(ui.TouchButtonDisabledColor)
+		overlay.BackgroundTransparency = 0.35
+		if stroke ~= nil then
+			stroke.Thickness = 0
+			stroke.Transparency = 1
+		end
+	elseif not energyEnough then
+		label.Text = "부족"
+		label.TextColor3 = Color3.fromHex(ui.EnergyLowColor)
+		button.BackgroundColor3 = Color3.fromHex(ui.TouchButtonDisabledColor)
+		overlay.BackgroundTransparency = 0.45
+		if stroke ~= nil then
+			stroke.Thickness = 0
+			stroke.Transparency = 1
+		end
+	else
+		label.Text = "실드"
+		label.TextColor3 = Color3.fromHex(ui.TextColor)
+		button.BackgroundColor3 = Color3.fromHex(ui.ShieldButtonColor)
+		overlay.BackgroundTransparency = 1
+		if stroke ~= nil then
+			stroke.Thickness = 0
+			stroke.Transparency = 1
+		end
+	end
+end
+
 function InputController.destroy(): ()
 	disconnectAll()
 	local gui = touchGui
@@ -5504,6 +7015,10 @@ function InputController.destroy(): ()
 	dashButton = nil
 	dashOverlay = nil
 	dashLabel = nil
+	shieldButton = nil
+	shieldOverlay = nil
+	shieldLabel = nil
+	shieldStroke = nil
 	enabled = false
 	moveVector = Vector3.zero
 	aimDirection = Vector3.zero
@@ -5519,7 +7034,7 @@ return InputController
       </Item>
     </Item>
   </Item>
-  <Item class="Workspace" referent="22">
+  <Item class="Workspace" referent="24">
     <Properties>
       <string name="Name">Workspace</string>
       <float name="Gravity">196.2</float>

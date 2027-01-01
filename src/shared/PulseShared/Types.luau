@@ -45,6 +45,7 @@ export type FeedbackKind =
 	| "Respawned"
 	| "ShieldActivated"
 	| "ShieldEnded"
+	| "ShieldBlocked"
 	| "DashPerformed"
 
 -- ────────────────────────────────────────────────────────────────
@@ -93,11 +94,13 @@ export type ModeSpec = {
 
 export type EnergyZoneSpec = {
 	Id: string,
+	Label: string, -- 3단계: "A" | "B" | "C"
 	DisplayName: string,
 	Position: Vec3,
 	Radius: number,
 	Height: number,
 	RegenPerSecond: number,
+	Color: string, -- 3단계: "#RRGGBB"
 }
 
 export type SpawnPointSpec = {
@@ -150,13 +153,20 @@ export type MatchState = {
 	StartedAt: number?,
 }
 
--- 에너지 서비스가 돌려주는 내부 상태 (서버 전용)
+-- 에너지 서비스가 돌려주는 내부 상태 (서버 전용 · 3단계 확장)
 export type EnergyEntry = {
 	Current: number,
 	Max: number,
 	LastSpentAt: number,
 	ShieldActive: boolean,
 	ShieldExpiresAt: number,
+	ShieldCooldownUntil: number, -- 3단계: 실드가 끝난 뒤 이 시각까지 재사용 불가
+	Tokens: number, -- 3단계: 실드 요청 토큰 버킷 잔량
+	LastRefillAt: number, -- 3단계: 토큰 버킷 마지막 충전 시각
+	ChargingZoneLabel: string?, -- 3단계: 플레이어가 들어 있는 충전 구역 "A"|"B"|"C" (밖이면 nil)
+	ChargingZoneName: string?, -- 3단계: 구역 표시 이름("중앙 광장" 등)
+	ZoneRegenPerSecond: number, -- 3단계: 현재 구역의 추가 회복량(/s) · 밖이면 0
+	LastRegenRate: number, -- 3단계: 마지막 update에서 실제 적용된 초당 총 회복량(0 = 회복 없음)
 }
 
 -- ────────────────────────────────────────────────────────────────
@@ -178,6 +188,12 @@ export type ActionResponse = {
 	dashCooldownRemaining: number?,
 	energy: number?,
 	maxEnergy: number?,
+	-- 3단계: 실드·차단 응답
+	shieldActive: boolean?,
+	shieldRemaining: number?,
+	shieldCooldownRemaining: number?,
+	blocked: boolean?,
+	damage: number?,
 }
 
 -- 클라이언트가 보내는 "의도" — 서버가 반드시 검증한 뒤에만 처리합니다.
@@ -201,12 +217,21 @@ export type SprintIntent = {
 	clientTime: number,
 }
 
--- 서버 → 클라이언트 PlayerStateChanged 로 실려 가는 상태 (2단계 확장)
+-- 서버 → 클라이언트 PlayerStateChanged 로 실려 가는 상태 (3단계 확장)
 export type PlayerStateUpdate = {
 	userId: number,
 	energy: number,
 	maxEnergy: number,
 	shieldActive: boolean,
+	shieldRemaining: number?, -- 3단계: 실드 남은 유지 시간(초), 비활성이면 0
+	shieldCooldownRemaining: number?, -- 3단계: 실드 재사용 대기 남은 시간(초), 활성 중이면 0
+	dashAvailable: boolean?, -- 3단계: 지금 대시를 쓸 수 있는가(쿨다운 종료 + 에너지 ≥ 25)
+	shieldAvailable: boolean?, -- 3단계: 지금 실드를 켤 수 있는가(비활성 + 쿨다운 종료 + 에너지 ≥ 40)
+	chargingZoneId: string?, -- 3단계: "A"|"B"|"C"|nil
+	chargingZoneName: string?, -- 3단계: 구역 표시 이름 또는 nil
+	chargingRate: number?, -- 3단계: 구역 안에서 적용되는 초당 총 회복량(기본 10 + 구역 회복량), 밖이면 0
+	zoneRegenPerSecond: number?, -- 3단계: 구역 자체의 추가 회복량(30/20/20), 밖이면 0
+	isCharging: boolean?, -- 3단계: 구역 안이고 에너지가 최대치 미만이라 실제로 회복 중인가
 	sprinting: boolean?,
 	dashing: boolean?,
 	moveMode: string?,
