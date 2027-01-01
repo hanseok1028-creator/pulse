@@ -1,0 +1,63 @@
+{
+  "name": "PULSE",
+  "tree": {
+    "$className": "DataModel",
+
+    "Workspace": {
+      "$className": "Workspace",
+      "$properties": {
+        "Gravity": 196.2
+      }
+    },
+
+    "Lighting": {
+      "$className": "Lighting",
+      "$properties": {
+        "Brightness": 2,
+        "ClockTime": 14,
+        "GeographicLatitude": 41.7,
+        "GlobalShadows": true,
+        "Technology": "ShadowMap",
+        "Ambient": [0.35, 0.39, 0.47],
+        "OutdoorAmbient": [0.5, 0.55, 0.62]
+      }
+    },
+
+    "ReplicatedStorage": {
+      "$className": "ReplicatedStorage",
+      "PulseShared": {
+        "$path": "src/shared/PulseShared"
+      }
+    },
+
+    "ServerScriptService": {
+      "$className": "ServerScriptService",
+      "PulseServer": {
+        "$path": "src/server/PulseServer"
+      }
+    },
+
+    "StarterGui": {
+      "$className": "StarterGui",
+      "$properties": {
+        "ScreenOrientation": "LandscapeSensor"
+      }
+    },
+
+    "StarterPlayer": {
+      "$className": "StarterPlayer",
+      "$properties": {
+        "CharacterWalkSpeed": 16,
+        "CharacterJumpPower": 50,
+        "CharacterUseJumpPower": true,
+        "EnableMouseLockOption": true
+      },
+      "StarterPlayerScripts": {
+        "$className": "StarterPlayerScripts",
+        "PulseClient": {
+          "$path": "src/client/PulseClient"
+        }
+      }
+    }
+  }
+}

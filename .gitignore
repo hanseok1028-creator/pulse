@@ -1,0 +1,20 @@
+# ── Roblox Studio / Rojo 임시 파일 ──
+*.rbxl.lock
+*.rbxlx.lock
+*.rbxm.lock
+sourcemap.json
+
+# ── 테스트 임시 파일 ──
+tests/_combined_*.luau
+__pycache__/
+*.pyc
+
+# ── 배포용 압축 파일 (GitHub에는 소스만 올립니다) ──
+PULSE-phase1.zip
+
+# ── OS / 편집기 ──
+.DS_Store
+Thumbs.db
+*.log
+.vscode/
+.idea/

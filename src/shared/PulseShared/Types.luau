@@ -1,0 +1,222 @@
+--!strict
+--[[
+	PULSE · Types (Shared / ReplicatedStorage.PulseShared.Types)
+	────────────────────────────────────────────────────────────────────────
+	서버·클라이언트·공용 모듈이 함께 쓰는 Luau strict 타입 정의 모음입니다.
+
+	· 이 모듈은 "타입만" 내보냅니다. 실행 중에 읽을 값은 없습니다(빈 표를 반환).
+	· 사용법:
+	      local Types = require(script.Parent.Types)
+	      local state: Types.MatchState = ...
+	· Config.luau의 표(WeaponSpec, ModeSpec, MapSpec 등)와 필드 이름·구조가 같습니다.
+	  (Config는 데이터, Types는 타입 — 한쪽 필드를 바꾸면 다른 쪽도 함께 고치세요.)
+]]
+
+local Types = {}
+
+-- ────────────────────────────────────────────────────────────────
+-- 식별자 · 열거형
+-- ────────────────────────────────────────────────────────────────
+
+export type WeaponId = "BLASTER" | "RAPID" | "CHARGER"
+export type GameModeId = "FFA" | "Duel" | "Duo" | "Practice"
+export type MapId = "GRID"
+export type TeamId = "Free" | "TeamA" | "TeamB"
+
+export type MatchPhase = "Idle" | "Waiting" | "Starting" | "InProgress" | "Ended"
+
+-- 클라이언트 → 서버로 보낼 수 있는 요청 종류 (Constants.Actions와 이름이 같습니다)
+export type ActionName =
+	"Dash"
+	| "Shield"
+	| "Fire"
+	| "SwitchWeapon"
+	| "RequestState"
+
+-- 서버 → 클라이언트 알림 종류
+export type FeedbackKind =
+	"ShotFired"
+	| "Hit"
+	| "Damaged"
+	| "Eliminated"
+	| "Respawned"
+	| "ShieldActivated"
+	| "ShieldEnded"
+	| "DashPerformed"
+
+-- ────────────────────────────────────────────────────────────────
+-- 기본 수치 구조
+-- ────────────────────────────────────────────────────────────────
+
+export type Vec3 = {
+	X: number,
+	Y: number,
+	Z: number,
+}
+
+-- ────────────────────────────────────────────────────────────────
+-- 설정표 구조 (Config.luau와 동일한 모양)
+-- ────────────────────────────────────────────────────────────────
+
+export type WeaponSpec = {
+	Id: string,
+	DisplayName: string,
+	Role: string,
+	Description: string,
+	Damage: number,
+	FireRate: number,
+	ProjectileSpeed: number,
+	Range: number,
+	EnergyCost: number,
+	SpreadDegrees: number,
+	ProjectileRadius: number,
+	ChargeTimeSeconds: number,
+}
+
+export type ModeSpec = {
+	Id: string,
+	DisplayName: string,
+	Description: string,
+	MinPlayers: number,
+	MaxPlayers: number,
+	TeamCount: number,
+	TeamSize: number,
+	ScoreLimit: number,
+	TimeLimitSeconds: number,
+	RespawnSeconds: number,
+	FriendlyFire: boolean,
+	IsPractice: boolean,
+}
+
+export type EnergyZoneSpec = {
+	Id: string,
+	DisplayName: string,
+	Position: Vec3,
+	Radius: number,
+	Height: number,
+	RegenPerSecond: number,
+}
+
+export type SpawnPointSpec = {
+	Id: number,
+	Position: Vec3,
+}
+
+export type MapSpec = {
+	Id: string,
+	DisplayName: string,
+	Description: string,
+	RecommendedPlayers: { number },
+	Size: Vec3,
+	FloorY: number,
+	SecondFloorHeight: number,
+	Features: { string },
+	EnergyZones: { EnergyZoneSpec },
+	SpawnPoints: { SpawnPointSpec },
+}
+
+-- ────────────────────────────────────────────────────────────────
+-- 게임 상태
+-- ────────────────────────────────────────────────────────────────
+
+-- 플레이어 1명의 전투 상태 스냅샷 (서버가 만들고, 필요할 때 클라이언트에 전달)
+export type PlayerState = {
+	UserId: number,
+	DisplayName: string,
+	TeamId: TeamId,
+	IsAlive: boolean,
+	Energy: number,
+	MaxEnergy: number,
+	ShieldActive: boolean,
+	ShieldExpiresAt: number?,
+	WeaponId: WeaponId,
+	Kills: number,
+	Deaths: number,
+	Score: number,
+}
+
+-- 매치 전체 상태 스냅샷 (서버 MatchService가 소유)
+export type MatchState = {
+	Phase: MatchPhase,
+	ModeId: GameModeId,
+	MapId: MapId,
+	RemainingSeconds: number,
+	TimeLimitSeconds: number,
+	ScoreLimit: number,
+	PlayerCount: number,
+	StartedAt: number?,
+}
+
+-- 에너지 서비스가 돌려주는 내부 상태 (서버 전용)
+export type EnergyEntry = {
+	Current: number,
+	Max: number,
+	LastSpentAt: number,
+	ShieldActive: boolean,
+	ShieldExpiresAt: number,
+}
+
+-- ────────────────────────────────────────────────────────────────
+-- Remote 요청 / 응답
+-- ────────────────────────────────────────────────────────────────
+
+export type ActionRequest = {
+	action: ActionName,
+	payload: { [string]: any }?,
+	clientTime: number,
+}
+
+export type ActionResponse = {
+	ok: boolean,
+	code: string,
+	action: string?,
+	message: string?,
+}
+
+-- 클라이언트가 보내는 "의도" — 서버가 반드시 검증한 뒤에만 처리합니다.
+export type FireIntent = {
+	weaponId: WeaponId,
+	-- 조준 방향(단위 벡터)과 시점. 서버는 이 값을 그대로 믿지 않고 사거리·각도·에너지를 검증합니다.
+	origin: Vector3,
+	direction: Vector3,
+	clientTime: number,
+}
+
+export type DashIntent = {
+	direction: Vector3,
+	clientTime: number,
+}
+
+export type CombatFeedback = {
+	kind: FeedbackKind,
+	attackerUserId: number?,
+	targetUserId: number?,
+	weaponId: WeaponId?,
+	damage: number?,
+	position: Vector3?,
+}
+
+-- ────────────────────────────────────────────────────────────────
+-- 저장 데이터 (DataStore · SchemaVersion 1)
+-- ────────────────────────────────────────────────────────────────
+
+export type ProfileStats = {
+	MatchesPlayed: number,
+	Wins: number,
+	Kills: number,
+	Deaths: number,
+}
+
+export type ProfileSettings = {
+	SfxEnabled: boolean,
+	MusicEnabled: boolean,
+}
+
+export type ProfileData = {
+	SchemaVersion: number,
+	PulseColor: string,
+	Stats: ProfileStats,
+	Settings: ProfileSettings,
+}
+
+return Types

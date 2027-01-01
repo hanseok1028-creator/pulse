@@ -1,0 +1,3297 @@
+<roblox version="4">
+  <Item class="Lighting" referent="0">
+    <Properties>
+      <string name="Name">Lighting</string>
+      <Color3 name="Ambient">
+        <R>0.35</R>
+        <G>0.39</G>
+        <B>0.47</B>
+      </Color3>
+      <float name="Brightness">2</float>
+      <float name="ClockTime">14</float>
+      <float name="GeographicLatitude">41.7</float>
+      <bool name="GlobalShadows">true</bool>
+      <Color3 name="OutdoorAmbient">
+        <R>0.5</R>
+        <G>0.55</G>
+        <B>0.62</B>
+      </Color3>
+      <token name="Technology">3</token>
+    </Properties>
+  </Item>
+  <Item class="ReplicatedStorage" referent="1">
+    <Properties>
+      <string name="Name">ReplicatedStorage</string>
+    </Properties>
+    <Item class="Folder" referent="2">
+      <Properties>
+        <string name="Name">PulseShared</string>
+      </Properties>
+      <Item class="ModuleScript" referent="3">
+        <Properties>
+          <string name="Name">Config</string>
+          <string name="Source"><![CDATA[--!strict
+--[[
+	PULSE · Config (Shared / ReplicatedStorage.PulseShared.Config)
+	────────────────────────────────────────────────────────────────────────
+	게임의 모든 "숫자와 설정"을 한곳에 모은 데이터 모듈입니다.
+
+	원칙
+	  · 이 파일에는 순수 데이터만 둡니다. (Roblox 인스턴스, Color3, Vector3 사용 금지)
+	    → 색상은 "#RRGGBB" 문자열, 위치는 { X, Y, Z } 숫자 표로 적습니다.
+	    → 덕분에 Roblox Studio 없이도 Luau CLI로 수치 정합성 테스트를 돌릴 수 있습니다.
+	  · 서버·클라이언트 모두 이 파일 하나만 참조합니다. 수치를 바꿀 때는 여기만 고치세요.
+	  · 타입 정의는 Types.luau, Remote 이름·속성 키 같은 식별자는 Constants.luau에 있습니다.
+
+	1단계에서는 수치와 검증 함수(Config.validate)만 확정하고,
+	실제 소모·충전·전투 계산은 2단계 이후 각 서비스가 이 값을 읽어 처리합니다.
+]]
+
+local Config = {}
+
+-- ────────────────────────────────────────────────────────────────
+-- 0. 기본 정보
+-- ────────────────────────────────────────────────────────────────
+
+type GameInfo = {
+	Name: string,
+	DisplayName: string,
+	Description: string,
+	Platforms: { string },
+}
+
+local Game: GameInfo = {
+	Name = "PULSE",
+	DisplayName = "PULSE",
+	Description = "펄스 에너지로 대시·실드를 쓰고 세 가지 무기로 싸우는 3D 멀티플레이 경쟁 게임",
+	Platforms = { "Mobile", "PC" },
+}
+
+Config.Version = "0.1.0-phase1"
+Config.Phase = 1
+Config.Game = Game
+
+-- ────────────────────────────────────────────────────────────────
+-- 1. 펄스 에너지
+--    최대 100 / 대시 25 소모 / 실드 40 소모 / 자동 충전 / 충전 구역
+-- ────────────────────────────────────────────────────────────────
+
+type EnergyConfig = {
+	Max: number,
+	Min: number,
+	DashCost: number,
+	ShieldCost: number,
+	ShieldDurationSeconds: number,
+	ShieldCooldownSeconds: number,
+	AutoRegenPerSecond: number,
+	AutoRegenDelaySeconds: number,
+	ZoneRegenPerSecond: number,
+	ZoneTickSeconds: number,
+	DeathResetTo: number,
+}
+
+local Energy: EnergyConfig = {
+	Max = 100,
+	Min = 0,
+
+	DashCost = 25, -- 대시 1회 소모
+	ShieldCost = 40, -- 실드 1회 소모
+
+	ShieldDurationSeconds = 4, -- 실드 유지 시간
+	ShieldCooldownSeconds = 1.5, -- 실드 재사용 대기
+
+	AutoRegenPerSecond = 10, -- 마지막 사용 후 지연이 끝나면 1초에 10 회복
+	AutoRegenDelaySeconds = 2.5, -- 마지막 소모 후 자동 충전 시작까지 대기
+
+	-- 충전 구역(GRID의 EnergyZones) 안에 있을 때의 기본 추가 회복량 (구역별 RegenPerSecond가 우선)
+	ZoneRegenPerSecond = 30,
+	ZoneTickSeconds = 0.25, -- 충전 구역 판정 주기(서버 틱)
+
+	DeathResetTo = 100, -- 부활 시 에너지
+}
+
+Config.Energy = Energy
+
+-- ────────────────────────────────────────────────────────────────
+-- 2. 캐릭터 · 이동 (모든 캐릭터의 기본 능력치는 동일)
+-- ────────────────────────────────────────────────────────────────
+
+type CharacterConfig = {
+	BaseHealth: number,
+	WalkSpeed: number,
+	JumpPower: number,
+	JumpHeight: number,
+	DashDistanceStuds: number,
+	DashDurationSeconds: number,
+	DashCooldownSeconds: number,
+	SpawnRespawnSeconds: number,
+}
+
+local Character: CharacterConfig = {
+	BaseHealth = 100,
+	WalkSpeed = 16,
+	JumpPower = 50,
+	JumpHeight = 7.2,
+
+	DashDistanceStuds = 24, -- 대시 1회 이동 거리
+	DashDurationSeconds = 0.18, -- 대시 이동에 걸리는 시간
+	DashCooldownSeconds = 0.9, -- 대시 재사용 대기
+
+	SpawnRespawnSeconds = 3, -- 기본 부활 대기(모드별 RespawnSeconds가 우선)
+}
+
+Config.Character = Character
+
+-- 외형은 자유롭게 바꿀 수 있고 능력치에는 영향을 주지 않습니다.
+type AppearanceConfig = {
+	Customizable: boolean,
+	AffectsStats: boolean,
+	Categories: { string },
+	DefaultPulseColor: string,
+}
+
+local Appearance: AppearanceConfig = {
+	Customizable = true,
+	AffectsStats = false,
+	Categories = { "Body", "Clothing", "Accessory", "PulseColor" },
+	DefaultPulseColor = "#22D3EE",
+}
+
+Config.Appearance = Appearance
+
+-- ────────────────────────────────────────────────────────────────
+-- 3. 무기 3종 (BLASTER / RAPID / CHARGER) — 공정 밸런스, 특징 분리
+--    · FireRate      : 초당 발사 수 (shots/sec)
+--    · ProjectileSpeed / Range : studs, studs/sec
+--    · EnergyCost    : 발사 1회 소모 에너지
+--    · ChargeTimeSeconds : 0이면 즉시 발사, > 0이면 누른 뒤 이 시간만큼 충전 후 발사
+-- ────────────────────────────────────────────────────────────────
+
+type WeaponSpec = {
+	Id: string,
+	DisplayName: string,
+	Role: string,
+	Description: string,
+	Damage: number,
+	FireRate: number,
+	ProjectileSpeed: number,
+	Range: number,
+	EnergyCost: number,
+	SpreadDegrees: number,
+	ProjectileRadius: number,
+	ChargeTimeSeconds: number,
+}
+
+local Weapons: { [string]: WeaponSpec } = {
+	BLASTER = {
+		Id = "BLASTER",
+		DisplayName = "블래스터",
+		Role = "균형형",
+		Description = "중거리에서 안정적으로 연사하는 기본 무기. 어떤 상황에서도 무난합니다.",
+		Damage = 25,
+		FireRate = 2.5,
+		ProjectileSpeed = 120,
+		Range = 120,
+		EnergyCost = 5,
+		SpreadDegrees = 0.8,
+		ProjectileRadius = 0.6,
+		ChargeTimeSeconds = 0,
+	},
+	RAPID = {
+		Id = "RAPID",
+		DisplayName = "래피드",
+		Role = "근접 연사형",
+		Description = "짧은 사거리에서 빠르게 쏟아붓습니다. 대신 에너지 소모가 큽니다.",
+		Damage = 8,
+		FireRate = 10,
+		ProjectileSpeed = 140,
+		Range = 55,
+		EnergyCost = 3,
+		SpreadDegrees = 3.5,
+		ProjectileRadius = 0.4,
+		ChargeTimeSeconds = 0,
+	},
+	CHARGER = {
+		Id = "CHARGER",
+		DisplayName = "차저",
+		Role = "고위력 저격형",
+		Description = "잠시 충전한 뒤 강한 한 발을 쏩니다. 맞히면 큰 피해를 줍니다.",
+		Damage = 60,
+		FireRate = 0.8,
+		ProjectileSpeed = 220,
+		Range = 200,
+		EnergyCost = 15,
+		SpreadDegrees = 0.2,
+		ProjectileRadius = 0.5,
+		ChargeTimeSeconds = 1.2,
+	},
+}
+
+Config.Weapons = Weapons
+Config.WeaponOrder = { "BLASTER", "RAPID", "CHARGER" }
+Config.DefaultWeapon = "BLASTER"
+
+-- ────────────────────────────────────────────────────────────────
+-- 4. 게임 모드 4종 (FFA / Duel / Duo / Practice)
+--    · TeamCount = 0 이면 개인전(팀 없음), > 0 이면 팀전
+--    · Practice는 점수·시간 제한이 없습니다 (ScoreLimit = 0, TimeLimitSeconds = 0).
+-- ────────────────────────────────────────────────────────────────
+
+type ModeSpec = {
+	Id: string,
+	DisplayName: string,
+	Description: string,
+	MinPlayers: number,
+	MaxPlayers: number,
+	TeamCount: number,
+	TeamSize: number,
+	ScoreLimit: number,
+	TimeLimitSeconds: number,
+	RespawnSeconds: number,
+	FriendlyFire: boolean,
+	IsPractice: boolean,
+}
+
+local Modes: { [string]: ModeSpec } = {
+	FFA = {
+		Id = "FFA",
+		DisplayName = "개인전",
+		Description = "모두가 적입니다. 2~8명이 점수를 겨룹니다.",
+		MinPlayers = 2,
+		MaxPlayers = 8,
+		TeamCount = 0,
+		TeamSize = 1,
+		ScoreLimit = 20,
+		TimeLimitSeconds = 300,
+		RespawnSeconds = 3,
+		FriendlyFire = false,
+		IsPractice = false,
+	},
+	Duel = {
+		Id = "Duel",
+		DisplayName = "1대1",
+		Description = "둘만의 정면 승부. 먼저 10점을 가져가면 이깁니다.",
+		MinPlayers = 2,
+		MaxPlayers = 2,
+		TeamCount = 2,
+		TeamSize = 1,
+		ScoreLimit = 10,
+		TimeLimitSeconds = 180,
+		RespawnSeconds = 3,
+		FriendlyFire = false,
+		IsPractice = false,
+	},
+	Duo = {
+		Id = "Duo",
+		DisplayName = "2대2",
+		Description = "둘씩 팀을 이뤄 싸웁니다. 팀 점수 15점을 먼저 달성하면 승리합니다.",
+		MinPlayers = 4,
+		MaxPlayers = 4,
+		TeamCount = 2,
+		TeamSize = 2,
+		ScoreLimit = 15,
+		TimeLimitSeconds = 240,
+		RespawnSeconds = 4,
+		FriendlyFire = false,
+		IsPractice = false,
+	},
+	Practice = {
+		Id = "Practice",
+		DisplayName = "연습장",
+		Description = "혼자서 이동·대시·실드·무기를 자유롭게 연습합니다. 점수와 시간 제한이 없습니다.",
+		MinPlayers = 1,
+		MaxPlayers = 1,
+		TeamCount = 0,
+		TeamSize = 1,
+		ScoreLimit = 0,
+		TimeLimitSeconds = 0,
+		RespawnSeconds = 1,
+		FriendlyFire = false,
+		IsPractice = true,
+	},
+}
+
+Config.Modes = Modes
+Config.ModeOrder = { "FFA", "Duel", "Duo", "Practice" }
+Config.DefaultMode = "FFA"
+
+-- ────────────────────────────────────────────────────────────────
+-- 5. 맵 GRID (첫 번째 맵 메타데이터)
+--    · 원점 (0, 0, 0)이 경기장 바닥 중앙이라고 가정합니다.
+--    · 실제 3D 파트 생성은 2단계(MapService.buildGridMap)에서 이 값을 읽어 만듭니다.
+--    · 1단계에서는 크기·스폰 수·충전 구역·경계 계산에만 씁니다.
+-- ────────────────────────────────────────────────────────────────
+
+type Vec3 = { X: number, Y: number, Z: number }
+
+type EnergyZoneSpec = {
+	Id: string,
+	DisplayName: string,
+	Position: Vec3,
+	Radius: number,
+	Height: number,
+	RegenPerSecond: number,
+}
+
+type SpawnPointSpec = {
+	Id: number,
+	Position: Vec3,
+}
+
+type MapSpec = {
+	Id: string,
+	DisplayName: string,
+	Description: string,
+	RecommendedPlayers: { number },
+	Size: Vec3,
+	FloorY: number,
+	SecondFloorHeight: number,
+	Features: { string },
+	EnergyZones: { EnergyZoneSpec },
+	SpawnPoints: { SpawnPointSpec },
+}
+
+local GRID: MapSpec = {
+	Id = "GRID",
+	DisplayName = "GRID",
+	Description = "중앙 광장과 좌우 통로, 2층 구조와 엄폐물, 펄스 에너지 충전 구역이 있는 소형 경기장",
+	RecommendedPlayers = { 2, 8 },
+
+	-- 경기장 범위: 가로(X) 160 × 높이(Y) 32 × 세로(Z) 112 studs
+	Size = { X = 160, Y = 32, Z = 112 },
+	FloorY = 0,
+	SecondFloorHeight = 14, -- 2층 바닥 높이
+
+	Features = { "CenterPlaza", "LeftLane", "RightLane", "SecondFloor", "Cover", "EnergyZones" },
+
+	EnergyZones = {
+		{
+			Id = "CenterPlaza",
+			DisplayName = "중앙 광장",
+			Position = { X = 0, Y = 0, Z = 0 },
+			Radius = 14,
+			Height = 6,
+			RegenPerSecond = 30,
+		},
+		{
+			Id = "LeftLane",
+			DisplayName = "좌측 통로",
+			Position = { X = -56, Y = 0, Z = 0 },
+			Radius = 8,
+			Height = 6,
+			RegenPerSecond = 20,
+		},
+		{
+			Id = "RightLane",
+			DisplayName = "우측 통로",
+			Position = { X = 56, Y = 0, Z = 0 },
+			Radius = 8,
+			Height = 6,
+			RegenPerSecond = 20,
+		},
+	},
+
+	-- 스폰 지점 8곳: 최대 인원(개인전 8명)을 수용합니다.
+	SpawnPoints = {
+		{ Id = 1, Position = { X = -64, Y = 4, Z = -40 } },
+		{ Id = 2, Position = { X = 64, Y = 4, Z = -40 } },
+		{ Id = 3, Position = { X = -64, Y = 4, Z = 40 } },
+		{ Id = 4, Position = { X = 64, Y = 4, Z = 40 } },
+		{ Id = 5, Position = { X = -64, Y = 4, Z = 0 } },
+		{ Id = 6, Position = { X = 64, Y = 4, Z = 0 } },
+		{ Id = 7, Position = { X = 0, Y = 4, Z = -46 } },
+		{ Id = 8, Position = { X = 0, Y = 4, Z = 46 } },
+	},
+}
+
+local Maps: { [string]: MapSpec } = {
+	GRID = GRID,
+}
+
+Config.Maps = Maps
+Config.MapOrder = { "GRID" }
+Config.DefaultMap = "GRID"
+
+-- ────────────────────────────────────────────────────────────────
+-- 6. UI · 입력 기본 설정 (모바일 우선)
+--    · 색상은 "#RRGGBB" 문자열, 실제 Color3 변환은 클라이언트에서 합니다.
+-- ────────────────────────────────────────────────────────────────
+
+type UIConfig = {
+	MobileScale: number,
+	DesktopScale: number,
+	EnergyBarWidth: number,
+	EnergyBarHeight: number,
+	EnergyColor: string,
+	EnergyLowColor: string,
+	EnergyLowThreshold: number,
+	ShieldColor: string,
+	PanelColor: string,
+	TextColor: string,
+	Font: string,
+	SafeAreaPadding: number,
+	TouchButtonSize: number,
+	TouchButtonGap: number,
+	JoystickRadius: number,
+}
+
+local UI: UIConfig = {
+	MobileScale = 1.0,
+	DesktopScale = 0.9,
+
+	EnergyBarWidth = 300,
+	EnergyBarHeight = 20,
+	EnergyColor = "#22D3EE",
+	EnergyLowColor = "#F43F5E",
+	EnergyLowThreshold = 0.25, -- 남은 에너지가 최대치의 25% 아래면 경고색
+	ShieldColor = "#A78BFA",
+	PanelColor = "#0F172A",
+	TextColor = "#F8FAFC",
+	Font = "GothamBold",
+
+	SafeAreaPadding = 16, -- 노치·화면 가장자리 여백
+	TouchButtonSize = 72, -- 모바일 터치 버튼 한 변(px)
+	TouchButtonGap = 12,
+	JoystickRadius = 56,
+}
+
+Config.UI = UI
+
+type DesktopInput = {
+	MoveForward: { string },
+	MoveBackward: { string },
+	MoveLeft: { string },
+	MoveRight: { string },
+	Jump: { string },
+	Dash: { string },
+	Shield: { string },
+	Fire: { string },
+	SwitchWeapon: { string },
+}
+
+type MobileInput = {
+	UseVirtualJoystick: boolean,
+	UseTouchButtons: boolean,
+	FireButton: boolean,
+	DashButton: boolean,
+	ShieldButton: boolean,
+	SwitchWeaponButton: boolean,
+	TouchButtonSize: number,
+	JoystickRadius: number,
+}
+
+type InputConfig = {
+	Desktop: DesktopInput,
+	Mobile: MobileInput,
+	-- 서버가 받아들이는 1인당 초당 요청 상한(스팸·악용 방지, 2단계에서 적용)
+	MaxActionsPerSecond: number,
+}
+
+local Input: InputConfig = {
+	Desktop = {
+		MoveForward = { "W", "Up" },
+		MoveBackward = { "S", "Down" },
+		MoveLeft = { "A", "Left" },
+		MoveRight = { "D", "Right" },
+		Jump = { "Space" },
+		Dash = { "LeftShift", "Q" },
+		Shield = { "E" },
+		Fire = { "MouseButton1" },
+		SwitchWeapon = { "1", "2", "3" },
+	},
+	Mobile = {
+		UseVirtualJoystick = true,
+		UseTouchButtons = true,
+		FireButton = true,
+		DashButton = true,
+		ShieldButton = true,
+		SwitchWeaponButton = true,
+		TouchButtonSize = UI.TouchButtonSize,
+		JoystickRadius = UI.JoystickRadius,
+	},
+	MaxActionsPerSecond = 20,
+}
+
+Config.Input = Input
+
+-- ────────────────────────────────────────────────────────────────
+-- 7. 저장 데이터 기본값 (DataStore · SchemaVersion 1)
+--    · DataStore 실제 연결은 2단계 이후이며, 이 기본형은 1단계부터 고정합니다.
+--    · 새 필드를 추가할 때는 DefaultProfile · DataService.sanitize · SchemaVersion을 함께 고칩니다.
+-- ────────────────────────────────────────────────────────────────
+
+type ProfileStats = {
+	MatchesPlayed: number,
+	Wins: number,
+	Kills: number,
+	Deaths: number,
+}
+
+type ProfileSettings = {
+	SfxEnabled: boolean,
+	MusicEnabled: boolean,
+}
+
+type ProfileData = {
+	SchemaVersion: number,
+	PulseColor: string,
+	Stats: ProfileStats,
+	Settings: ProfileSettings,
+}
+
+type DataConfig = {
+	SchemaVersion: number,
+	DefaultProfile: ProfileData,
+}
+
+local Data: DataConfig = {
+	SchemaVersion = 1,
+	DefaultProfile = {
+		SchemaVersion = 1,
+		PulseColor = "#22D3EE",
+		Stats = {
+			MatchesPlayed = 0,
+			Wins = 0,
+			Kills = 0,
+			Deaths = 0,
+		},
+		Settings = {
+			SfxEnabled = true,
+			MusicEnabled = true,
+		},
+	},
+}
+
+Config.Data = Data
+
+-- ────────────────────────────────────────────────────────────────
+-- 8. 조회 도우미 (id → 설정표)
+-- ────────────────────────────────────────────────────────────────
+
+function Config.getWeapon(weaponId: string): WeaponSpec?
+	return Config.Weapons[weaponId]
+end
+
+function Config.getMode(modeId: string): ModeSpec?
+	return Config.Modes[modeId]
+end
+
+function Config.getMap(mapId: string): MapSpec?
+	return Config.Maps[mapId]
+end
+
+-- ────────────────────────────────────────────────────────────────
+-- 9. 수치 정합성 검증
+--    반환: (정상 여부, 문제 목록). 서버 부팅 시 1회, 테스트에서도 같은 함수를 씁니다.
+-- ────────────────────────────────────────────────────────────────
+
+local function isPositive(value: number): boolean
+	return value > 0 and value == value and value ~= math.huge
+end
+
+local function checkHexColor(issues: { string }, label: string, value: string): ()
+	if string.match(value, "^#%x%x%x%x%x%x$") == nil then
+		table.insert(issues, label .. " 색상이 #RRGGBB 형식이 아닙니다: " .. tostring(value))
+	end
+end
+
+function Config.validate(): (boolean, { string })
+	local issues: { string } = {}
+
+	local function check(condition: boolean, message: string): ()
+		if not condition then
+			table.insert(issues, message)
+		end
+	end
+
+	-- 에너지
+	check(isPositive(Energy.Max), "Energy.Max는 양수여야 합니다.")
+	check(Energy.Min == 0, "Energy.Min은 0이어야 합니다.")
+	check(isPositive(Energy.DashCost), "Energy.DashCost는 양수여야 합니다.")
+	check(isPositive(Energy.ShieldCost), "Energy.ShieldCost는 양수여야 합니다.")
+	check(Energy.DashCost <= Energy.Max, "대시 소모(Energy.DashCost)가 최대 에너지보다 큽니다.")
+	check(Energy.ShieldCost <= Energy.Max, "실드 소모(Energy.ShieldCost)가 최대 에너지보다 큽니다.")
+	check(isPositive(Energy.AutoRegenPerSecond), "Energy.AutoRegenPerSecond는 양수여야 합니다.")
+	check(Energy.AutoRegenDelaySeconds >= 0, "Energy.AutoRegenDelaySeconds는 0 이상이어야 합니다.")
+	check(Energy.ZoneRegenPerSecond >= 0, "Energy.ZoneRegenPerSecond는 0 이상이어야 합니다.")
+	check(isPositive(Energy.ZoneTickSeconds), "Energy.ZoneTickSeconds는 양수여야 합니다.")
+	check(Energy.DeathResetTo >= Energy.Min and Energy.DeathResetTo <= Energy.Max, "Energy.DeathResetTo는 Min~Max 범위여야 합니다.")
+	check(isPositive(Energy.ShieldDurationSeconds), "Energy.ShieldDurationSeconds는 양수여야 합니다.")
+	check(Energy.ShieldCooldownSeconds >= 0, "Energy.ShieldCooldownSeconds는 0 이상이어야 합니다.")
+
+	-- 캐릭터
+	check(isPositive(Character.BaseHealth), "Character.BaseHealth는 양수여야 합니다.")
+	check(isPositive(Character.WalkSpeed), "Character.WalkSpeed는 양수여야 합니다.")
+	check(isPositive(Character.JumpPower), "Character.JumpPower는 양수여야 합니다.")
+	check(isPositive(Character.DashDistanceStuds), "Character.DashDistanceStuds는 양수여야 합니다.")
+	check(isPositive(Character.DashDurationSeconds), "Character.DashDurationSeconds는 양수여야 합니다.")
+	check(isPositive(Character.DashCooldownSeconds), "Character.DashCooldownSeconds는 양수여야 합니다.")
+	check(isPositive(Character.SpawnRespawnSeconds), "Character.SpawnRespawnSeconds는 양수여야 합니다.")
+
+	-- 외형
+	checkHexColor(issues, "Appearance.DefaultPulseColor", Appearance.DefaultPulseColor)
+
+	-- 무기
+	check(#Config.WeaponOrder == 3, "무기는 정확히 3종이어야 합니다.")
+	local weaponCount = 0
+	for id in Weapons do
+		weaponCount += 1
+		check(Weapons[id].Id == id, "Weapons[" .. id .. "].Id가 키와 다릅니다.")
+	end
+	check(weaponCount == #Config.WeaponOrder, "Weapons 표와 WeaponOrder 개수가 다릅니다.")
+	for _, weaponId in Config.WeaponOrder do
+		local spec: WeaponSpec? = Weapons[weaponId]
+		if spec == nil then
+			table.insert(issues, "WeaponOrder에 있지만 Weapons에 없는 무기: " .. weaponId)
+			continue
+		end
+		check(isPositive(spec.Damage), "무기 " .. weaponId .. ": Damage는 양수여야 합니다.")
+		check(isPositive(spec.FireRate), "무기 " .. weaponId .. ": FireRate는 양수여야 합니다.")
+		check(isPositive(spec.ProjectileSpeed), "무기 " .. weaponId .. ": ProjectileSpeed는 양수여야 합니다.")
+		check(isPositive(spec.Range), "무기 " .. weaponId .. ": Range는 양수여야 합니다.")
+		check(isPositive(spec.EnergyCost), "무기 " .. weaponId .. ": EnergyCost는 양수여야 합니다.")
+		check(spec.EnergyCost <= Energy.Max, "무기 " .. weaponId .. ": EnergyCost가 최대 에너지보다 큽니다.")
+		check(spec.SpreadDegrees >= 0, "무기 " .. weaponId .. ": SpreadDegrees는 0 이상이어야 합니다.")
+		check(isPositive(spec.ProjectileRadius), "무기 " .. weaponId .. ": ProjectileRadius는 양수여야 합니다.")
+		check(spec.ChargeTimeSeconds >= 0, "무기 " .. weaponId .. ": ChargeTimeSeconds는 0 이상이어야 합니다.")
+	end
+	check(Weapons[Config.DefaultWeapon] ~= nil, "DefaultWeapon이 Weapons에 없습니다: " .. tostring(Config.DefaultWeapon))
+
+	-- 모드
+	check(#Config.ModeOrder == 4, "게임 모드는 정확히 4종이어야 합니다.")
+	local modeCount = 0
+	for id in Modes do
+		modeCount += 1
+		check(Modes[id].Id == id, "Modes[" .. id .. "].Id가 키와 다릅니다.")
+	end
+	check(modeCount == #Config.ModeOrder, "Modes 표와 ModeOrder 개수가 다릅니다.")
+	for _, modeId in Config.ModeOrder do
+		local spec: ModeSpec? = Modes[modeId]
+		if spec == nil then
+			table.insert(issues, "ModeOrder에 있지만 Modes에 없는 모드: " .. modeId)
+			continue
+		end
+		check(spec.MinPlayers >= 1, "모드 " .. modeId .. ": MinPlayers는 1 이상이어야 합니다.")
+		check(spec.MaxPlayers >= spec.MinPlayers, "모드 " .. modeId .. ": MaxPlayers가 MinPlayers보다 작습니다.")
+		check(spec.TeamSize >= 1, "모드 " .. modeId .. ": TeamSize는 1 이상이어야 합니다.")
+		if spec.TeamCount > 0 then
+			check(spec.MaxPlayers == spec.TeamCount * spec.TeamSize, "모드 " .. modeId .. ": MaxPlayers는 TeamCount × TeamSize여야 합니다.")
+		end
+		check(isPositive(spec.RespawnSeconds), "모드 " .. modeId .. ": RespawnSeconds는 양수여야 합니다.")
+		if spec.IsPractice then
+			check(spec.ScoreLimit == 0 and spec.TimeLimitSeconds == 0, "모드 " .. modeId .. ": 연습장은 점수·시간 제한이 0이어야 합니다.")
+		else
+			check(isPositive(spec.ScoreLimit), "모드 " .. modeId .. ": ScoreLimit는 양수여야 합니다.")
+			check(isPositive(spec.TimeLimitSeconds), "모드 " .. modeId .. ": TimeLimitSeconds는 양수여야 합니다.")
+		end
+	end
+	check(Modes[Config.DefaultMode] ~= nil, "DefaultMode가 Modes에 없습니다: " .. tostring(Config.DefaultMode))
+
+	-- 맵
+	check(#Config.MapOrder >= 1, "맵이 최소 1개 필요합니다.")
+	for mapId, spec in Maps do
+		check(spec.Id == mapId, "Maps[" .. mapId .. "].Id가 키와 다릅니다.")
+		check(isPositive(spec.Size.X) and isPositive(spec.Size.Y) and isPositive(spec.Size.Z), "맵 " .. mapId .. ": Size는 양수여야 합니다.")
+		check(spec.SecondFloorHeight > 0 and spec.SecondFloorHeight < spec.Size.Y, "맵 " .. mapId .. ": SecondFloorHeight가 경기장 높이 안에 있어야 합니다.")
+		check(#spec.EnergyZones >= 1, "맵 " .. mapId .. ": 충전 구역이 최소 1개 필요합니다.")
+		local zoneIds: { [string]: boolean } = {}
+		for _, zone in spec.EnergyZones do
+			check(not zoneIds[zone.Id], "맵 " .. mapId .. ": 충전 구역 Id가 중복됩니다: " .. zone.Id)
+			zoneIds[zone.Id] = true
+			check(isPositive(zone.Radius), "맵 " .. mapId .. " 구역 " .. zone.Id .. ": Radius는 양수여야 합니다.")
+			check(isPositive(zone.Height), "맵 " .. mapId .. " 구역 " .. zone.Id .. ": Height는 양수여야 합니다.")
+			check(isPositive(zone.RegenPerSecond), "맵 " .. mapId .. " 구역 " .. zone.Id .. ": RegenPerSecond는 양수여야 합니다.")
+			check(math.abs(zone.Position.X) <= spec.Size.X / 2 and math.abs(zone.Position.Z) <= spec.Size.Z / 2, "맵 " .. mapId .. " 구역 " .. zone.Id .. ": 충전 구역이 경기장 밖에 있습니다.")
+		end
+		check(#spec.SpawnPoints >= 8, "맵 " .. mapId .. ": 스폰 지점이 최소 8곳 필요합니다(개인전 8명).")
+		local spawnIds: { [number]: boolean } = {}
+		for _, spawn in spec.SpawnPoints do
+			check(not spawnIds[spawn.Id], "맵 " .. mapId .. ": 스폰 Id가 중복됩니다: " .. tostring(spawn.Id))
+			spawnIds[spawn.Id] = true
+			check(math.abs(spawn.Position.X) <= spec.Size.X / 2 and math.abs(spawn.Position.Z) <= spec.Size.Z / 2, "맵 " .. mapId .. " 스폰 " .. tostring(spawn.Id) .. ": 경기장 밖에 있습니다.")
+			check(spawn.Position.Y >= spec.FloorY and spawn.Position.Y <= spec.Size.Y, "맵 " .. mapId .. " 스폰 " .. tostring(spawn.Id) .. ": 높이가 경기장 범위를 벗어났습니다.")
+			check(spawn.Position.Y >= 0, "맵 " .. mapId .. " 스폰 " .. tostring(spawn.Id) .. ": 바닥보다 위에 있어야 합니다.")
+		end
+	end
+	check(Maps[Config.DefaultMap] ~= nil, "DefaultMap이 Maps에 없습니다: " .. tostring(Config.DefaultMap))
+
+	-- UI · 입력
+	check(isPositive(UI.MobileScale), "UI.MobileScale은 양수여야 합니다.")
+	check(isPositive(UI.DesktopScale), "UI.DesktopScale은 양수여야 합니다.")
+	check(isPositive(UI.EnergyBarWidth) and isPositive(UI.EnergyBarHeight), "UI 에너지 바 크기는 양수여야 합니다.")
+	check(UI.EnergyLowThreshold >= 0 and UI.EnergyLowThreshold <= 1, "UI.EnergyLowThreshold는 0~1 사이여야 합니다.")
+	checkHexColor(issues, "UI.EnergyColor", UI.EnergyColor)
+	checkHexColor(issues, "UI.EnergyLowColor", UI.EnergyLowColor)
+	checkHexColor(issues, "UI.ShieldColor", UI.ShieldColor)
+	checkHexColor(issues, "UI.PanelColor", UI.PanelColor)
+	checkHexColor(issues, "UI.TextColor", UI.TextColor)
+	check(UI.TouchButtonSize >= 48, "UI.TouchButtonSize는 모바일에서 누르기 쉽게 48 이상이어야 합니다.")
+	check(UI.TouchButtonGap >= 0 and UI.JoystickRadius > 0, "UI 터치 간격·조이스틱 반지름이 올바르지 않습니다.")
+	check(isPositive(Config.Input.MaxActionsPerSecond), "Input.MaxActionsPerSecond는 양수여야 합니다.")
+	for _, key in Config.Input.Desktop.Fire do
+		check(#key > 0, "Input.Desktop.Fire에 빈 키 이름이 있습니다.")
+	end
+
+	-- 저장 데이터 기본값
+	check(Data.SchemaVersion >= 1, "Data.SchemaVersion은 1 이상이어야 합니다.")
+	check(Data.DefaultProfile.SchemaVersion == Data.SchemaVersion, "DefaultProfile.SchemaVersion이 Data.SchemaVersion과 다릅니다.")
+	checkHexColor(issues, "Data.DefaultProfile.PulseColor", Data.DefaultProfile.PulseColor)
+	check(Data.DefaultProfile.Stats.MatchesPlayed == 0 and Data.DefaultProfile.Stats.Wins == 0, "DefaultProfile.Stats 기본값은 0이어야 합니다.")
+
+	return #issues == 0, issues
+end
+
+return Config
+]]></string>
+        </Properties>
+      </Item>
+      <Item class="ModuleScript" referent="4">
+        <Properties>
+          <string name="Name">Constants</string>
+          <string name="Source"><![CDATA[--!strict
+--[[
+	PULSE · Constants (Shared / ReplicatedStorage.PulseShared.Constants)
+	────────────────────────────────────────────────────────────────────────
+	코드 곳곳에 문자열을 흩뿌리지 않도록 "이름"을 한곳에 모아 둔 모듈입니다.
+
+	  · Remotes      : RemoteEvent / RemoteFunction 이름과 준비(Ready) 속성 키
+	  · MatchPhase   : 매치 상태 머신의 상태 이름
+	  · Team         : 팀 식별자
+	  · Actions      : 클라이언트 → 서버 요청 종류
+	  · Attributes   : 플레이어·파트에 붙이는 속성(Attribute) 키
+	  · Tags         : CollectionService 태그 (충전 구역, 스폰, 엄폐물 등)
+	  · DataStore    : 저장소 이름·키 접두사·버전
+	  · Errors       : 응답 코드 (문자열을 직접 쓰지 말고 여기서 가져옵니다)
+	  · Limits       : 스팸 방지 등 서버 상한값
+
+	순수 데이터만 두며, 다른 모듈을 require하지 않습니다.
+]]
+
+local Constants = {}
+
+Constants.Version = "0.1.0-phase1"
+
+-- ────────────────────────────────────────────────────────────────
+-- Remote 이름
+--   · 서버(Net.ensureAllRemotes)가 ReplicatedStorage.PulseRemotes 폴더 아래에
+--     이 표에 있는 모든 Remote를 "없을 때만" 만듭니다.
+--   · 새 Remote를 추가할 때는 여기 이름을 추가하고, 서버 init.server.luau에서 처리하세요.
+--   · 같은 이름이 Events와 Functions 양쪽에 있으면 안 됩니다.
+-- ────────────────────────────────────────────────────────────────
+
+type NameTable = { [string]: string }
+
+local Events: NameTable = {
+	-- 클라이언트 → 서버: 대시·실드·발사·무기 변경·상태 요청 등 모든 "의도" 요청
+	ActionRequest = "Pulse_ActionRequest",
+
+	-- 서버 → 클라이언트: 요청 처리 결과 (성공/거부 코드)
+	ActionResponse = "Pulse_ActionResponse",
+
+	-- 서버 → 클라이언트: 매치 상태 변경 알림 (대기/시작/진행/종료)
+	MatchStateChanged = "Pulse_MatchStateChanged",
+
+	-- 서버 → 클라이언트: 플레이어 상태 변경 알림 (에너지·실드·무기·점수)
+	PlayerStateChanged = "Pulse_PlayerStateChanged",
+
+	-- 서버 → 클라이언트: 전투 연출용 피드백 (피격, 제거, 부활 등)
+	CombatFeedback = "Pulse_CombatFeedback",
+
+	-- 서버 → 클라이언트: 짧은 안내 문구 (알림)
+	Notification = "Pulse_Notification",
+}
+
+local Functions: NameTable = {
+	-- 클라이언트 → 서버: 내 현재 상태 스냅샷 요청
+	GetPlayerState = "Pulse_GetPlayerState",
+
+	-- 클라이언트 → 서버: 현재 매치 상태 스냅샷 요청
+	GetMatchState = "Pulse_GetMatchState",
+}
+
+Constants.Remotes = {
+	FolderName = "PulseRemotes",
+	ReadyAttribute = "PulseNetReady",
+	Events = Events,
+	Functions = Functions,
+}
+
+-- ────────────────────────────────────────────────────────────────
+-- 상태 · 팀 · 행동 이름
+-- ────────────────────────────────────────────────────────────────
+
+Constants.MatchPhase = {
+	Idle = "Idle",
+	Waiting = "Waiting",
+	Starting = "Starting",
+	InProgress = "InProgress",
+	Ended = "Ended",
+}
+
+Constants.Team = {
+	Free = "Free", -- 개인전·연습장 (팀 없음)
+	TeamA = "TeamA",
+	TeamB = "TeamB",
+}
+
+Constants.Actions = {
+	Dash = "Dash",
+	Shield = "Shield",
+	Fire = "Fire",
+	SwitchWeapon = "SwitchWeapon",
+	RequestState = "RequestState",
+}
+
+-- ────────────────────────────────────────────────────────────────
+-- 인스턴스 속성(Attribute) · CollectionService 태그 키
+--   2단계에서 MapService가 GRID를 만들 때 이 키로 표시하고,
+--   서버·클라이언트가 같은 키로 찾습니다.
+-- ────────────────────────────────────────────────────────────────
+
+Constants.Attributes = {
+	-- 플레이어(Player)에 붙는 값
+	Energy = "Pulse_Energy",
+	MaxEnergy = "Pulse_MaxEnergy",
+	ShieldActive = "Pulse_ShieldActive",
+	TeamId = "Pulse_TeamId",
+	WeaponId = "Pulse_WeaponId",
+	IsAlive = "Pulse_IsAlive",
+
+	-- 맵 파트에 붙는 값
+	ZoneId = "Pulse_ZoneId",
+	ZoneRegen = "Pulse_ZoneRegen",
+	SpawnIndex = "Pulse_SpawnIndex",
+}
+
+Constants.Tags = {
+	Player = "Pulse_Player",
+	EnergyZone = "Pulse_EnergyZone",
+	SpawnPoint = "Pulse_SpawnPoint",
+	Cover = "Pulse_Cover",
+	SecondFloor = "Pulse_SecondFloor",
+}
+
+-- ────────────────────────────────────────────────────────────────
+-- 저장(DataStore) 설정 — 2단계 이후 실연동
+--   · StoreName은 한 번 정하면 저장 데이터가 있는 한 바꾸지 않습니다.
+--   · 저장 구조가 바뀌면 SchemaVersion을 올리고 DataService.sanitize에서 변환합니다.
+-- ────────────────────────────────────────────────────────────────
+
+Constants.DataStore = {
+	StoreName = "Pulse_PlayerData_v1",
+	SchemaVersion = 1,
+	KeyPrefix = "Player_",
+	AutosaveIntervalSeconds = 120,
+	MaxRetries = 3,
+	RetryDelaySeconds = 1,
+}
+
+-- ────────────────────────────────────────────────────────────────
+-- 응답 코드 (ActionResponse.code)
+-- ────────────────────────────────────────────────────────────────
+
+Constants.Errors = {
+	Ok = "OK",
+	Accepted = "ACCEPTED",
+	UnknownAction = "UNKNOWN_ACTION",
+	InvalidPayload = "INVALID_PAYLOAD",
+	RateLimited = "RATE_LIMITED",
+	NotInMatch = "NOT_IN_MATCH",
+	Dead = "DEAD",
+	NotEnoughEnergy = "NOT_ENOUGH_ENERGY",
+	OnCooldown = "ON_COOLDOWN",
+	InvalidWeapon = "INVALID_WEAPON",
+	BadPlayerCount = "BAD_PLAYER_COUNT",
+	AlreadyRunning = "ALREADY_RUNNING",
+	NotRunning = "NOT_RUNNING",
+	ServerOnly = "SERVER_ONLY",
+	-- 1단계 뼈대: 요청 수신 경로는 연결됐지만 실제 처리는 2단계에서 붙습니다.
+	NotImplemented = "NOT_IMPLEMENTED_PHASE_2",
+}
+
+Constants.Limits = {
+	-- 1인당 초당 요청 상한 (2단계에서 서버가 검사). Config.Input.MaxActionsPerSecond와 같은 값을 씁니다.
+	ActionBurstCapacity = 20,
+	ActionRefillPerSecond = 20,
+}
+
+return Constants
+]]></string>
+        </Properties>
+      </Item>
+      <Item class="ModuleScript" referent="5">
+        <Properties>
+          <string name="Name">Net</string>
+          <string name="Source"><![CDATA[--!strict
+--[[
+	PULSE · Net (Shared / ReplicatedStorage.PulseShared.Net)
+	────────────────────────────────────────────────────────────────────────
+	RemoteEvent / RemoteFunction을 "한곳에서, 중복 없이" 만들고 찾는 유틸입니다.
+
+	서버:
+	    Net.ensureAllRemotes()        -- Constants.Remotes에 정의된 Remote를 전부 준비
+	    Net.setServerReady(true)      -- 클라이언트에게 "서버 준비 완료" 신호
+	클라이언트:
+	    Net.waitForServerReady(20)    -- 서버 준비 신호를 기다림
+	    local event = Net.getRemoteEvent(Constants.Remotes.Events.ActionRequest)
+
+	규칙
+	  · Remote 생성은 서버에서만 합니다. (클라이언트가 만들면 복제 충돌이 납니다)
+	  · 폴더/Remote를 만들 때는 FindFirstChild → 없거나 타입이 다르면 새로 만듭니다.
+	  · Remote 이름은 반드시 Constants.Remotes.Events / Functions에 있는 것만 허용합니다.
+	  · 이 모듈은 서버 서비스나 클라이언트 컨트롤러를 require하지 않습니다 (공용 전용).
+]]
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+
+local Constants = require(script.Parent.Constants)
+
+local Net = {}
+
+local FOLDER_NAME = Constants.Remotes.FolderName
+local READY_ATTRIBUTE = Constants.Remotes.ReadyAttribute
+
+-- 허용된 이름 목록 (오타로 엉뚱한 Remote가 만들어지는 것을 막습니다)
+local knownEventNames: { [string]: boolean } = {}
+local knownFunctionNames: { [string]: boolean } = {}
+
+for _, eventName in Constants.Remotes.Events do
+	knownEventNames[eventName] = true
+end
+for _, functionName in Constants.Remotes.Functions do
+	knownFunctionNames[functionName] = true
+end
+
+local function assertServer(methodName: string): ()
+	if not RunService:IsServer() then
+		error("[PulseNet] " .. methodName .. "은(는) 서버에서만 호출할 수 있습니다.", 3)
+	end
+end
+
+function Net.isServer(): boolean
+	return RunService:IsServer()
+end
+
+function Net.isClient(): boolean
+	return RunService:IsClient()
+end
+
+-- 서버: ReplicatedStorage.PulseRemotes 폴더를 가져오거나 만듭니다.
+function Net.getOrCreateRemotesFolder(): Folder
+	assertServer("Net.getOrCreateRemotesFolder")
+	local existing = ReplicatedStorage:FindFirstChild(FOLDER_NAME)
+	if existing and existing:IsA("Folder") then
+		return existing
+	end
+	if existing then
+		existing:Destroy() -- 같은 이름의 다른 종류 인스턴스가 있으면 정리
+	end
+	local folder = Instance.new("Folder")
+	folder.Name = FOLDER_NAME
+	folder.Parent = ReplicatedStorage
+	return folder
+end
+
+-- 서버: RemoteEvent 하나를 준비합니다. 이미 있으면 그대로 돌려줍니다.
+function Net.ensureRemoteEvent(name: string): RemoteEvent
+	assertServer("Net.ensureRemoteEvent")
+	if not knownEventNames[name] then
+		error("[PulseNet] Constants.Remotes.Events에 없는 RemoteEvent 이름입니다: " .. tostring(name), 2)
+	end
+	local folder = Net.getOrCreateRemotesFolder()
+	local existing = folder:FindFirstChild(name)
+	if existing and existing:IsA("RemoteEvent") then
+		return existing
+	end
+	if existing then
+		existing:Destroy()
+	end
+	local event = Instance.new("RemoteEvent")
+	event.Name = name
+	event.Parent = folder
+	return event
+end
+
+-- 서버: RemoteFunction 하나를 준비합니다. 이미 있으면 그대로 돌려줍니다.
+function Net.ensureRemoteFunction(name: string): RemoteFunction
+	assertServer("Net.ensureRemoteFunction")
+	if not knownFunctionNames[name] then
+		error("[PulseNet] Constants.Remotes.Functions에 없는 RemoteFunction 이름입니다: " .. tostring(name), 2)
+	end
+	local folder = Net.getOrCreateRemotesFolder()
+	local existing = folder:FindFirstChild(name)
+	if existing and existing:IsA("RemoteFunction") then
+		return existing
+	end
+	if existing then
+		existing:Destroy()
+	end
+	local remoteFunction = Instance.new("RemoteFunction")
+	remoteFunction.Name = name
+	remoteFunction.Parent = folder
+	return remoteFunction
+end
+
+-- 서버: Constants.Remotes에 정의된 모든 Remote를 한 번에 준비합니다.
+function Net.ensureAllRemotes(): ()
+	assertServer("Net.ensureAllRemotes")
+	Net.getOrCreateRemotesFolder()
+	for _, eventName in Constants.Remotes.Events do
+		Net.ensureRemoteEvent(eventName)
+	end
+	for _, functionName in Constants.Remotes.Functions do
+		Net.ensureRemoteFunction(functionName)
+	end
+end
+
+-- 클라이언트(또는 서버): 이미 만들어진 RemoteEvent를 찾습니다. 서버가 만들 때까지 기다립니다.
+function Net.getRemoteEvent(name: string): RemoteEvent
+	if not knownEventNames[name] then
+		error("[PulseNet] Constants.Remotes.Events에 없는 RemoteEvent 이름입니다: " .. tostring(name), 2)
+	end
+	local folder = ReplicatedStorage:WaitForChild(FOLDER_NAME)
+	if not folder:IsA("Folder") then
+		error("[PulseNet] " .. FOLDER_NAME .. " 폴더가 아닌 인스턴스가 있습니다.")
+	end
+	local remote = folder:WaitForChild(name)
+	if not remote:IsA("RemoteEvent") then
+		error("[PulseNet] " .. tostring(name) .. "은(는) RemoteEvent가 아닙니다.")
+	end
+	return remote
+end
+
+-- 클라이언트(또는 서버): 이미 만들어진 RemoteFunction을 찾습니다.
+function Net.getRemoteFunction(name: string): RemoteFunction
+	if not knownFunctionNames[name] then
+		error("[PulseNet] Constants.Remotes.Functions에 없는 RemoteFunction 이름입니다: " .. tostring(name), 2)
+	end
+	local folder = ReplicatedStorage:WaitForChild(FOLDER_NAME)
+	if not folder:IsA("Folder") then
+		error("[PulseNet] " .. FOLDER_NAME .. " 폴더가 아닌 인스턴스가 있습니다.")
+	end
+	local remote = folder:WaitForChild(name)
+	if not remote:IsA("RemoteFunction") then
+		error("[PulseNet] " .. tostring(name) .. "은(는) RemoteFunction이 아닙니다.")
+	end
+	return remote
+end
+
+-- 서버: Remote 준비가 끝났다고 표시합니다. 클라이언트의 waitForServerReady가 이 값을 봅니다.
+function Net.setServerReady(ready: boolean): ()
+	assertServer("Net.setServerReady")
+	local folder = Net.getOrCreateRemotesFolder()
+	folder:SetAttribute(READY_ATTRIBUTE, ready)
+end
+
+-- 클라이언트: 서버가 Remote를 다 만들 때까지 기다립니다.
+-- 반환: 시간 안에 준비되면 true, 시간 초과면 false (게임은 계속 진행 가능)
+function Net.waitForServerReady(timeoutSeconds: number?): boolean
+	local timeout = if timeoutSeconds ~= nil then timeoutSeconds else 15
+	local deadline = os.clock() + timeout
+
+	local folderInstance = ReplicatedStorage:WaitForChild(FOLDER_NAME, timeout)
+	if folderInstance == nil or not folderInstance:IsA("Folder") then
+		return false
+	end
+	local folder = folderInstance :: Folder
+
+	if folder:GetAttribute(READY_ATTRIBUTE) == true then
+		return true
+	end
+
+	while os.clock() < deadline do
+		task.wait(0.1)
+		if folder:GetAttribute(READY_ATTRIBUTE) == true then
+			return true
+		end
+	end
+	return false
+end
+
+return Net
+]]></string>
+        </Properties>
+      </Item>
+      <Item class="ModuleScript" referent="6">
+        <Properties>
+          <string name="Name">Types</string>
+          <string name="Source"><![CDATA[--!strict
+--[[
+	PULSE · Types (Shared / ReplicatedStorage.PulseShared.Types)
+	────────────────────────────────────────────────────────────────────────
+	서버·클라이언트·공용 모듈이 함께 쓰는 Luau strict 타입 정의 모음입니다.
+
+	· 이 모듈은 "타입만" 내보냅니다. 실행 중에 읽을 값은 없습니다(빈 표를 반환).
+	· 사용법:
+	      local Types = require(script.Parent.Types)
+	      local state: Types.MatchState = ...
+	· Config.luau의 표(WeaponSpec, ModeSpec, MapSpec 등)와 필드 이름·구조가 같습니다.
+	  (Config는 데이터, Types는 타입 — 한쪽 필드를 바꾸면 다른 쪽도 함께 고치세요.)
+]]
+
+local Types = {}
+
+-- ────────────────────────────────────────────────────────────────
+-- 식별자 · 열거형
+-- ────────────────────────────────────────────────────────────────
+
+export type WeaponId = "BLASTER" | "RAPID" | "CHARGER"
+export type GameModeId = "FFA" | "Duel" | "Duo" | "Practice"
+export type MapId = "GRID"
+export type TeamId = "Free" | "TeamA" | "TeamB"
+
+export type MatchPhase = "Idle" | "Waiting" | "Starting" | "InProgress" | "Ended"
+
+-- 클라이언트 → 서버로 보낼 수 있는 요청 종류 (Constants.Actions와 이름이 같습니다)
+export type ActionName =
+	"Dash"
+	| "Shield"
+	| "Fire"
+	| "SwitchWeapon"
+	| "RequestState"
+
+-- 서버 → 클라이언트 알림 종류
+export type FeedbackKind =
+	"ShotFired"
+	| "Hit"
+	| "Damaged"
+	| "Eliminated"
+	| "Respawned"
+	| "ShieldActivated"
+	| "ShieldEnded"
+	| "DashPerformed"
+
+-- ────────────────────────────────────────────────────────────────
+-- 기본 수치 구조
+-- ────────────────────────────────────────────────────────────────
+
+export type Vec3 = {
+	X: number,
+	Y: number,
+	Z: number,
+}
+
+-- ────────────────────────────────────────────────────────────────
+-- 설정표 구조 (Config.luau와 동일한 모양)
+-- ────────────────────────────────────────────────────────────────
+
+export type WeaponSpec = {
+	Id: string,
+	DisplayName: string,
+	Role: string,
+	Description: string,
+	Damage: number,
+	FireRate: number,
+	ProjectileSpeed: number,
+	Range: number,
+	EnergyCost: number,
+	SpreadDegrees: number,
+	ProjectileRadius: number,
+	ChargeTimeSeconds: number,
+}
+
+export type ModeSpec = {
+	Id: string,
+	DisplayName: string,
+	Description: string,
+	MinPlayers: number,
+	MaxPlayers: number,
+	TeamCount: number,
+	TeamSize: number,
+	ScoreLimit: number,
+	TimeLimitSeconds: number,
+	RespawnSeconds: number,
+	FriendlyFire: boolean,
+	IsPractice: boolean,
+}
+
+export type EnergyZoneSpec = {
+	Id: string,
+	DisplayName: string,
+	Position: Vec3,
+	Radius: number,
+	Height: number,
+	RegenPerSecond: number,
+}
+
+export type SpawnPointSpec = {
+	Id: number,
+	Position: Vec3,
+}
+
+export type MapSpec = {
+	Id: string,
+	DisplayName: string,
+	Description: string,
+	RecommendedPlayers: { number },
+	Size: Vec3,
+	FloorY: number,
+	SecondFloorHeight: number,
+	Features: { string },
+	EnergyZones: { EnergyZoneSpec },
+	SpawnPoints: { SpawnPointSpec },
+}
+
+-- ────────────────────────────────────────────────────────────────
+-- 게임 상태
+-- ────────────────────────────────────────────────────────────────
+
+-- 플레이어 1명의 전투 상태 스냅샷 (서버가 만들고, 필요할 때 클라이언트에 전달)
+export type PlayerState = {
+	UserId: number,
+	DisplayName: string,
+	TeamId: TeamId,
+	IsAlive: boolean,
+	Energy: number,
+	MaxEnergy: number,
+	ShieldActive: boolean,
+	ShieldExpiresAt: number?,
+	WeaponId: WeaponId,
+	Kills: number,
+	Deaths: number,
+	Score: number,
+}
+
+-- 매치 전체 상태 스냅샷 (서버 MatchService가 소유)
+export type MatchState = {
+	Phase: MatchPhase,
+	ModeId: GameModeId,
+	MapId: MapId,
+	RemainingSeconds: number,
+	TimeLimitSeconds: number,
+	ScoreLimit: number,
+	PlayerCount: number,
+	StartedAt: number?,
+}
+
+-- 에너지 서비스가 돌려주는 내부 상태 (서버 전용)
+export type EnergyEntry = {
+	Current: number,
+	Max: number,
+	LastSpentAt: number,
+	ShieldActive: boolean,
+	ShieldExpiresAt: number,
+}
+
+-- ────────────────────────────────────────────────────────────────
+-- Remote 요청 / 응답
+-- ────────────────────────────────────────────────────────────────
+
+export type ActionRequest = {
+	action: ActionName,
+	payload: { [string]: any }?,
+	clientTime: number,
+}
+
+export type ActionResponse = {
+	ok: boolean,
+	code: string,
+	action: string?,
+	message: string?,
+}
+
+-- 클라이언트가 보내는 "의도" — 서버가 반드시 검증한 뒤에만 처리합니다.
+export type FireIntent = {
+	weaponId: WeaponId,
+	-- 조준 방향(단위 벡터)과 시점. 서버는 이 값을 그대로 믿지 않고 사거리·각도·에너지를 검증합니다.
+	origin: Vector3,
+	direction: Vector3,
+	clientTime: number,
+}
+
+export type DashIntent = {
+	direction: Vector3,
+	clientTime: number,
+}
+
+export type CombatFeedback = {
+	kind: FeedbackKind,
+	attackerUserId: number?,
+	targetUserId: number?,
+	weaponId: WeaponId?,
+	damage: number?,
+	position: Vector3?,
+}
+
+-- ────────────────────────────────────────────────────────────────
+-- 저장 데이터 (DataStore · SchemaVersion 1)
+-- ────────────────────────────────────────────────────────────────
+
+export type ProfileStats = {
+	MatchesPlayed: number,
+	Wins: number,
+	Kills: number,
+	Deaths: number,
+}
+
+export type ProfileSettings = {
+	SfxEnabled: boolean,
+	MusicEnabled: boolean,
+}
+
+export type ProfileData = {
+	SchemaVersion: number,
+	PulseColor: string,
+	Stats: ProfileStats,
+	Settings: ProfileSettings,
+}
+
+return Types
+]]></string>
+        </Properties>
+      </Item>
+    </Item>
+  </Item>
+  <Item class="ServerScriptService" referent="7">
+    <Properties>
+      <string name="Name">ServerScriptService</string>
+    </Properties>
+    <Item class="Script" referent="8">
+      <Properties>
+        <string name="Name">PulseServer</string>
+        <token name="RunContext">0</token>
+        <string name="Source"><![CDATA[--!strict
+--[[
+	PULSE · PulseServer (Script / ServerScriptService.PulseServer/init.server.luau)
+	────────────────────────────────────────────────────────────────────────
+	서버의 시작점입니다. Roblox가 서버에서 이 스크립트를 자동으로 실행합니다.
+
+	부팅 순서
+	  1) Config.validate() — 수치 정합성 검사 (문제가 있으면 서버 시작을 멈추고 경고)
+	  2) Net.ensureAllRemotes() — ReplicatedStorage.PulseRemotes 안에 Remote 준비
+	  3) 서비스 초기화: Data → Map → Energy → Match → Combat
+	  4) 상태 변경 → 클라이언트 알림(RemoteEvent) 연결
+	  5) 플레이어 입장/퇴장 처리 (1단계: 메모리 프로필만 준비)
+	  6) ActionRequest 수신 경로 연결 (1단계: 형식 검사 후 "2단계 예정" 응답)
+	  7) Net.setServerReady(true) — 클라이언트에게 준비 완료 신호
+
+	1단계에서는 게임 플레이 로직(전투·매치 진행·이동)을 실행하지 않습니다.
+	자식 ModuleScript:
+	    DataService · MapService · EnergyService · MatchService · CombatService
+]]
+
+local Players = game:GetService("Players")
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Config = require(ReplicatedStorage.PulseShared.Config)
+local Constants = require(ReplicatedStorage.PulseShared.Constants)
+local Net = require(ReplicatedStorage.PulseShared.Net)
+
+local DataService = require(script:WaitForChild("DataService"))
+local MapService = require(script:WaitForChild("MapService"))
+local EnergyService = require(script:WaitForChild("EnergyService"))
+local MatchService = require(script:WaitForChild("MatchService"))
+local CombatService = require(script:WaitForChild("CombatService"))
+
+local function log(message: string): ()
+	print("[PulseServer] " .. message)
+end
+
+-- ────────────────────────────── 1) Config 검증 ──────────────────────────────
+
+local configOk, issues = Config.validate()
+if not configOk then
+	for _, issue in issues do
+		warn("[PulseServer] Config 오류: " .. issue)
+	end
+	error("[PulseServer] Config 검증 실패 — 서버를 시작할 수 없습니다. (" .. tostring(#issues) .. "건)")
+end
+
+-- ────────────────────────────── 2) Remote 준비 ──────────────────────────────
+
+Net.ensureAllRemotes()
+local actionRequest = Net.ensureRemoteEvent(Constants.Remotes.Events.ActionRequest)
+local actionResponse = Net.ensureRemoteEvent(Constants.Remotes.Events.ActionResponse)
+local matchStateChanged = Net.ensureRemoteEvent(Constants.Remotes.Events.MatchStateChanged)
+local playerStateChanged = Net.ensureRemoteEvent(Constants.Remotes.Events.PlayerStateChanged)
+
+-- ────────────────────────────── 3) 서비스 초기화 ──────────────────────────────
+-- 순서 중요: Data(플레이어 데이터) → Map(맵 정보) → Energy(에너지) → Match(매치) → Combat(전투 검증)
+
+DataService.init()
+MapService.init()
+EnergyService.init()
+MatchService.init()
+CombatService.init()
+
+-- ────────────────────────────── 4) 상태 변경 → 클라이언트 알림 ──────────────────────────────
+
+EnergyService.setNotifier(function(player: Player, entry: any)
+	playerStateChanged:FireClient(player, {
+		userId = player.UserId,
+		energy = entry.Current,
+		maxEnergy = entry.Max,
+		shieldActive = entry.ShieldActive,
+	})
+end)
+
+MatchService.onChanged(function(matchState: any)
+	matchStateChanged:FireAllClients(matchState)
+end)
+
+-- ────────────────────────────── 5) 플레이어 입장 / 퇴장 ──────────────────────────────
+-- 1단계: DataStore를 부르지 않고 메모리 프로필만 준비합니다. (실제 저장·불러오기는 2단계)
+
+local function onPlayerAdded(player: Player): ()
+	if DataService.getProfile(player) ~= nil then
+		return
+	end
+	local profile = DataService.loadProfile(player)
+	EnergyService.ensure(player)
+	log("플레이어 준비 완료 — " .. player.Name .. " (펄스 색상 " .. tostring(profile.PulseColor) .. ")")
+end
+
+local function onPlayerRemoving(player: Player): ()
+	MatchService.unregisterPlayer(player)
+	EnergyService.remove(player)
+	DataService.releaseProfile(player)
+end
+
+Players.PlayerAdded:Connect(onPlayerAdded)
+Players.PlayerRemoving:Connect(onPlayerRemoving)
+for _, existingPlayer in Players:GetPlayers() do
+	onPlayerAdded(existingPlayer)
+end
+
+-- ────────────────────────────── 6) 요청 수신 경로 ──────────────────────────────
+-- 1단계: 클라이언트 요청이 서버까지 도착하는 경로만 연결합니다.
+-- 실제 처리(대시·실드·발사·무기 변경)는 2단계에서 CombatService 등으로 분배합니다.
+
+actionRequest.OnServerEvent:Connect(function(player: Player, request: any)
+	if type(request) ~= "table" or type(request.action) ~= "string" then
+		actionResponse:FireClient(player, { ok = false, code = Constants.Errors.InvalidPayload })
+		return
+	end
+	actionResponse:FireClient(player, {
+		ok = false,
+		code = Constants.Errors.NotImplemented,
+		action = request.action,
+	})
+end)
+
+-- ────────────────────────────── 7) 안전 종료 ──────────────────────────────
+
+game:BindToClose(function()
+	log("서버 종료 — 플레이어 상태 정리")
+	for _, player in Players:GetPlayers() do
+		MatchService.unregisterPlayer(player)
+		EnergyService.remove(player)
+		DataService.releaseProfile(player)
+	end
+end)
+
+-- ────────────────────────────── 8) 준비 완료 ──────────────────────────────
+
+Net.setServerReady(true)
+log(
+	"1단계 구조 초기화 완료 — PULSE v"
+		.. Config.Version
+		.. " / 무기 "
+		.. tostring(#Config.WeaponOrder)
+		.. "종 / 모드 "
+		.. tostring(#Config.ModeOrder)
+		.. "종 / 맵 "
+		.. tostring(MapService.getCurrentMapId())
+)
+]]></string>
+      </Properties>
+      <Item class="ModuleScript" referent="9">
+        <Properties>
+          <string name="Name">CombatService</string>
+          <string name="Source"><![CDATA[--!strict
+--[[
+	PULSE · CombatService (Server / ServerScriptService.PulseServer.CombatService)
+	────────────────────────────────────────────────────────────────────────
+	무기 3종(BLASTER · RAPID · CHARGER)과 대시·실드 요청을 "서버에서 검증"하는 뼈대입니다.
+
+	1단계에서 하는 일
+	  · 무기 설정(Config.Weapons) 조회, 피해량 조회.
+	  · 요청 자격 검사: 매치 진행 중인가 · 살아 있는가 · 에너지가 충분한가.
+	  · 통과한 요청은 에너지를 소모하고 "접수(ACCEPTED)" 응답을 돌려줍니다.
+	  · 피격 검증 함수(validateHit)의 최소 규칙: 무기 존재 · 서로 다른 사람 · 생존 · 사거리 이내.
+
+	1단계에서 하지 않는 일 (2~3단계)
+	  · 투사체 생성·이동, 레이저/히트스캔 판정, 장애물(엄폐물) 가림 검사
+	  · 실제 대미지 적용(Humanoid.Health 감소), 사망·부활·점수 처리
+	  · 연사 간격(쿨다운)·요청 속도 제한·클라이언트 위치 신뢰 검증
+
+	보안 원칙 (서버 권위)
+	  · 클라이언트는 "무엇을 하겠다"는 의도만 보냅니다. 여기서 모든 조건을 다시 계산합니다.
+	  · 클라이언트가 보낸 피해량·에너지·명중 여부는 절대 그대로 믿지 않습니다.
+	  · 검증 실패는 조용히 거부하지 말고, 항상 정해진 응답 코드(Constants.Errors)로 돌려줍니다.
+]]
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Config = require(ReplicatedStorage.PulseShared.Config)
+local Constants = require(ReplicatedStorage.PulseShared.Constants)
+local Types = require(ReplicatedStorage.PulseShared.Types)
+
+local EnergyService = require(script.Parent.EnergyService)
+local MatchService = require(script.Parent.MatchService)
+
+local CombatService = {}
+
+-- ────────────────────────────────────────────────────────────────
+-- 내부 도우미
+-- ────────────────────────────────────────────────────────────────
+
+local function isAlive(player: Player): boolean
+	local character = player.Character
+	if character == nil then
+		return false
+	end
+	local humanoid = character:FindFirstChildOfClass("Humanoid")
+	if humanoid == nil or not humanoid:IsA("Humanoid") then
+		return false
+	end
+	return humanoid.Health > 0
+end
+
+local function isMatchInProgress(): boolean
+	return MatchService.getPhase() == Constants.MatchPhase.InProgress
+end
+
+local function rejectIfCannotAct(player: Player): (boolean, string)
+	if not isMatchInProgress() then
+		return false, Constants.Errors.NotInMatch
+	end
+	if not isAlive(player) then
+		return false, Constants.Errors.Dead
+	end
+	return true, Constants.Errors.Ok
+end
+
+-- ────────────────────────────────────────────────────────────────
+-- 공개 API
+-- ────────────────────────────────────────────────────────────────
+
+function CombatService.init(): ()
+	print(
+		"[PulseServer] CombatService 초기화 — 무기 "
+			.. tostring(#Config.WeaponOrder)
+			.. "종("
+			.. table.concat(Config.WeaponOrder, ", ")
+			.. "), 1단계에서는 요청 검증과 에너지 소모까지만 수행합니다."
+	)
+end
+
+-- 무기 설정표를 돌려줍니다(없는 id면 nil).
+function CombatService.getWeaponSpec(weaponId: string): Types.WeaponSpec?
+	return Config.getWeapon(weaponId)
+end
+
+-- 무기 1발의 기본 피해량(없는 id면 nil).
+function CombatService.getDamage(weaponId: string): number?
+	local spec = Config.getWeapon(weaponId)
+	if spec == nil then
+		return nil
+	end
+	return spec.Damage
+end
+
+function CombatService.isPlayerAlive(player: Player): boolean
+	return isAlive(player)
+end
+
+-- 발사 가능 여부만 검사합니다(에너지 소모 없음).
+-- 반환: (가능 여부, 응답 코드)
+function CombatService.canFire(player: Player, weaponId: string): (boolean, string)
+	local spec = Config.getWeapon(weaponId)
+	if spec == nil then
+		return false, Constants.Errors.InvalidWeapon
+	end
+	local canAct, actCode = rejectIfCannotAct(player)
+	if not canAct then
+		return false, actCode
+	end
+	if not EnergyService.canSpend(player, spec.EnergyCost) then
+		return false, Constants.Errors.NotEnoughEnergy
+	end
+	return true, Constants.Errors.Ok
+end
+
+-- 발사 요청 처리 뼈대.
+-- 1단계: 자격 검사 → 에너지 소모 → ACCEPTED.
+-- 2단계: 여기서 연사 간격 확인 후 ProjectileService에 투사체 생성을 요청합니다.
+function CombatService.requestShot(player: Player, weaponId: string): (boolean, string)
+	local canFireResult, code = CombatService.canFire(player, weaponId)
+	if not canFireResult then
+		return false, code
+	end
+	local spec = Config.getWeapon(weaponId)
+	if spec == nil then
+		return false, Constants.Errors.InvalidWeapon
+	end
+	if not EnergyService.spend(player, spec.EnergyCost) then
+		return false, Constants.Errors.NotEnoughEnergy
+	end
+	return true, Constants.Errors.Accepted
+end
+
+-- 대시 요청 처리 뼈대: 매치 진행 중 + 생존 + 에너지 25 확인 후 소모.
+-- 실제 대시 이동(속도·방향·벽 통과 방지)은 2단계 이동 시스템이 서버에서 처리합니다.
+function CombatService.requestDash(player: Player): (boolean, string)
+	local canAct, actCode = rejectIfCannotAct(player)
+	if not canAct then
+		return false, actCode
+	end
+	if not EnergyService.spendDash(player) then
+		return false, Constants.Errors.NotEnoughEnergy
+	end
+	return true, Constants.Errors.Accepted
+end
+
+-- 실드 요청 처리 뼈대: 매치 진행 중 + 생존 + 에너지 40 확인 후 활성화.
+function CombatService.requestShield(player: Player): (boolean, string)
+	local canAct, actCode = rejectIfCannotAct(player)
+	if not canAct then
+		return false, actCode
+	end
+	if not EnergyService.canSpend(player, Config.Energy.ShieldCost) then
+		return false, Constants.Errors.NotEnoughEnergy
+	end
+	if EnergyService.isShieldActive(player) then
+		return false, Constants.Errors.OnCooldown
+	end
+	if not EnergyService.activateShield(player) then
+		return false, Constants.Errors.OnCooldown
+	end
+	return true, Constants.Errors.Accepted
+end
+
+-- 피격 1건을 서버에서 검증하는 뼈대. 실제 Health 감소는 적용하지 않습니다.
+-- 반환: (타당 여부, 적용할 피해량, 응답 코드)
+function CombatService.validateHit(attacker: Player, target: Player, weaponId: string, distanceStuds: number): (boolean, number, string)
+	local spec = Config.getWeapon(weaponId)
+	if spec == nil then
+		return false, 0, Constants.Errors.InvalidWeapon
+	end
+	if attacker.UserId == target.UserId then
+		return false, 0, Constants.Errors.InvalidPayload
+	end
+	if not isAlive(attacker) or not isAlive(target) then
+		return false, 0, Constants.Errors.Dead
+	end
+	if distanceStuds < 0 or distanceStuds ~= distanceStuds or distanceStuds > spec.Range then
+		return false, 0, Constants.Errors.InvalidPayload
+	end
+	-- 2단계 이후: 점수·팀 구분(FriendlyFire)·장애물 가림·실드 여부를 여기서 함께 검사합니다.
+	return true, spec.Damage, Constants.Errors.Ok
+end
+
+return CombatService
+]]></string>
+        </Properties>
+      </Item>
+      <Item class="ModuleScript" referent="10">
+        <Properties>
+          <string name="Name">DataService</string>
+          <string name="Source"><![CDATA[--!strict
+--[[
+	PULSE · DataService (Server / ServerScriptService.PulseServer.DataService)
+	────────────────────────────────────────────────────────────────────────
+	플레이어 저장 데이터(외형 · 펄스 색상 · 통계 · 설정)를 다루는 뼈대입니다.
+
+	1단계에서 하는 일
+	  · 기본 프로필(Config.Data.DefaultProfile)을 메모리에 만들고 돌려줍니다.
+	  · 저장본이 손상됐거나 이전 버전이어도 안전하게 기본값으로 보정하는 sanitize()를 갖춥니다.
+	  · DataStore 읽기/쓰기 래퍼(loadFromStore / saveToStore)를 pcall + 재시도로 준비만 해 둡니다.
+
+	1단계에서 하지 않는 일 (2단계 이후)
+	  · 접속 시 DataStore에서 실제로 불러오기 / 퇴장 시 저장 / 자동 저장 루프
+	  · 저장 실패 시 세션 락·재시도 큐·버전 마이그레이션
+
+	안전 원칙
+	  · DataStore 호출은 반드시 pcall로 감싸고, 실패해도 게임 진행을 막지 않습니다.
+	  · 불러온 값은 그대로 믿지 않고 sanitize()를 통과시킨 뒤에만 사용합니다.
+	  · 저장 키는 Constants.DataStore.KeyPrefix .. UserId 로만 만듭니다.
+]]
+
+local DataStoreService = game:GetService("DataStoreService")
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Config = require(ReplicatedStorage.PulseShared.Config)
+local Constants = require(ReplicatedStorage.PulseShared.Constants)
+local Types = require(ReplicatedStorage.PulseShared.Types)
+
+local DataService = {}
+
+local profiles: { [number]: Types.ProfileData } = {}
+local store: GlobalDataStore? = nil
+local storeUnavailable = false
+
+-- ────────────────────────────────────────────────────────────────
+-- 내부 도우미
+-- ────────────────────────────────────────────────────────────────
+
+local function isFiniteNonNegative(value: any): boolean
+	return type(value) == "number" and value == value and value >= 0 and value ~= math.huge
+end
+
+local function isHexColor(value: any): boolean
+	return type(value) == "string" and string.match(value, "^#%x%x%x%x%x%x$") ~= nil
+end
+
+-- DataStore 핸들을 처음 한 번만 얻습니다. 실패(Studio API 액세스 꺼짐 등)하면 nil을 돌려주고 기억합니다.
+local function getStore(): GlobalDataStore?
+	if store ~= nil then
+		return store
+	end
+	if storeUnavailable then
+		return nil
+	end
+	local ok, result = pcall(function()
+		return DataStoreService:GetDataStore(Constants.DataStore.StoreName)
+	end)
+	if ok then
+		store = result :: GlobalDataStore
+		return store
+	end
+	storeUnavailable = true
+	warn("[PulseServer] DataService: DataStore를 열 수 없어 메모리 프로필만 사용합니다 — " .. tostring(result))
+	return nil
+end
+
+local function makeKey(userId: number): string
+	return Constants.DataStore.KeyPrefix .. tostring(userId)
+end
+
+-- ────────────────────────────────────────────────────────────────
+-- 공개 API
+-- ────────────────────────────────────────────────────────────────
+
+-- 항상 새 기본 프로필 표를 만들어 돌려줍니다(공유 참조 없음).
+function DataService.makeDefaultProfile(): Types.ProfileData
+	local defaults = Config.Data.DefaultProfile
+	return {
+		SchemaVersion = defaults.SchemaVersion,
+		PulseColor = defaults.PulseColor,
+		Stats = {
+			MatchesPlayed = defaults.Stats.MatchesPlayed,
+			Wins = defaults.Stats.Wins,
+			Kills = defaults.Stats.Kills,
+			Deaths = defaults.Stats.Deaths,
+		},
+		Settings = {
+			SfxEnabled = defaults.Settings.SfxEnabled,
+			MusicEnabled = defaults.Settings.MusicEnabled,
+		},
+	}
+end
+
+-- 불러온 원본(any)을 안전한 프로필로 보정합니다.
+-- 잘못된 타입·음수·비정상 색상은 기본값으로 되돌리고, 모르는 필드는 버립니다.
+function DataService.sanitize(raw: any): Types.ProfileData
+	local profile = DataService.makeDefaultProfile()
+	if type(raw) ~= "table" then
+		return profile
+	end
+
+	if isHexColor(raw.PulseColor) then
+		profile.PulseColor = raw.PulseColor
+	end
+
+	if type(raw.Stats) == "table" then
+		if isFiniteNonNegative(raw.Stats.MatchesPlayed) then
+			profile.Stats.MatchesPlayed = math.floor(raw.Stats.MatchesPlayed)
+		end
+		if isFiniteNonNegative(raw.Stats.Wins) then
+			profile.Stats.Wins = math.floor(raw.Stats.Wins)
+		end
+		if isFiniteNonNegative(raw.Stats.Kills) then
+			profile.Stats.Kills = math.floor(raw.Stats.Kills)
+		end
+		if isFiniteNonNegative(raw.Stats.Deaths) then
+			profile.Stats.Deaths = math.floor(raw.Stats.Deaths)
+		end
+	end
+
+	if type(raw.Settings) == "table" then
+		if type(raw.Settings.SfxEnabled) == "boolean" then
+			profile.Settings.SfxEnabled = raw.Settings.SfxEnabled
+		end
+		if type(raw.Settings.MusicEnabled) == "boolean" then
+			profile.Settings.MusicEnabled = raw.Settings.MusicEnabled
+		end
+	end
+
+	profile.SchemaVersion = Constants.DataStore.SchemaVersion
+	return profile
+end
+
+function DataService.init(): ()
+	profiles = {}
+	store = nil
+	storeUnavailable = false
+	print(
+		"[PulseServer] DataService 초기화 — 저장 스키마 v"
+			.. tostring(Constants.DataStore.SchemaVersion)
+			.. ", 1단계에서는 메모리 프로필만 사용합니다(DataStore 실연동은 2단계)."
+	)
+end
+
+-- 접속한 플레이어의 프로필을 준비해 돌려줍니다.
+-- 1단계: DataStore를 부르지 않고 기본 프로필을 메모리에 둡니다.
+-- 2단계: loadFromStore(player.UserId) 결과를 sanitize()에 통과시켜 넣습니다.
+function DataService.loadProfile(player: Player): Types.ProfileData
+	local existing: Types.ProfileData? = profiles[player.UserId]
+	if existing ~= nil then
+		return existing
+	end
+	local profile = DataService.makeDefaultProfile()
+	profiles[player.UserId] = profile
+	return profile
+end
+
+function DataService.getProfile(player: Player): Types.ProfileData?
+	local profile: Types.ProfileData? = profiles[player.UserId]
+	return profile
+end
+
+-- 펄스 색상 변경 (외형 꾸미기용). "#RRGGBB" 형식만 허용합니다.
+function DataService.setPulseColor(player: Player, hex: string): boolean
+	local profile: Types.ProfileData? = profiles[player.UserId]
+	if profile == nil or not isHexColor(hex) then
+		return false
+	end
+	profile.PulseColor = hex
+	return true
+end
+
+-- 퇴장 시 메모리에서 정리합니다. (1단계에서는 저장하지 않음 — 2단계에서 saveToStore 호출)
+function DataService.releaseProfile(player: Player): ()
+	profiles[player.UserId] = nil
+end
+
+-- ────────────────────────────────────────────────────────────────
+-- DataStore 래퍼 (2단계에서 loadProfile / releaseProfile에 연결)
+-- ────────────────────────────────────────────────────────────────
+
+-- 반환: (성공 여부, 값 또는 오류)
+function DataService.loadFromStore(userId: number): (boolean, any)
+	local target = getStore()
+	if target == nil then
+		return false, "DataStoreUnavailable"
+	end
+	local key = makeKey(userId)
+	local lastError: any = "UnknownError"
+	for attempt = 1, Constants.DataStore.MaxRetries do
+		local ok, result = pcall(function()
+			return target:GetAsync(key)
+		end)
+		if ok then
+			return true, result
+		end
+		lastError = result
+		if attempt < Constants.DataStore.MaxRetries then
+			task.wait(Constants.DataStore.RetryDelaySeconds * attempt)
+		end
+	end
+	warn("[PulseServer] DataService.loadFromStore 실패 (" .. key .. "): " .. tostring(lastError))
+	return false, lastError
+end
+
+-- UpdateAsync로 저장해 다른 서버가 동시에 저장한 최신 값을 덮어쓰지 않도록 합니다.
+function DataService.saveToStore(userId: number, profile: Types.ProfileData): boolean
+	local target = getStore()
+	if target == nil then
+		return false
+	end
+	local key = makeKey(userId)
+	local lastError: any = "UnknownError"
+	for attempt = 1, Constants.DataStore.MaxRetries do
+		local ok, err = pcall(function()
+			target:UpdateAsync(key, function(_current: any)
+				return profile
+			end)
+		end)
+		if ok then
+			return true
+		end
+		lastError = err
+		if attempt < Constants.DataStore.MaxRetries then
+			task.wait(Constants.DataStore.RetryDelaySeconds * attempt)
+		end
+	end
+	warn("[PulseServer] DataService.saveToStore 실패 (" .. key .. "): " .. tostring(lastError))
+	return false
+end
+
+return DataService
+]]></string>
+        </Properties>
+      </Item>
+      <Item class="ModuleScript" referent="11">
+        <Properties>
+          <string name="Name">EnergyService</string>
+          <string name="Source"><![CDATA[--!strict
+--[[
+	PULSE · EnergyService (Server / ServerScriptService.PulseServer.EnergyService)
+	────────────────────────────────────────────────────────────────────────
+	펄스 에너지(최대 100 · 대시 25 · 실드 40 · 자동 충전 · 충전 구역)의
+	"서버 권위" 관리 뼈대입니다.
+
+	1단계에서 하는 일
+	  · 플레이어별 에너지/실드 상태 표를 서버 메모리에 만들고 관리합니다.
+	  · 소모(spend / spendDash / activateShield)와 자동 충전 계산(update)을
+	    Config.Energy 수치 그대로 수행합니다.
+	  · 값이 바뀌면 setNotifier로 등록한 함수(서버 부트스트랩이 RemoteEvent 전송을 연결)를 부릅니다.
+
+	1단계에서 하지 않는 일 (2단계)
+	  · 매 프레임/주기 루프를 돌려 실제로 update()를 호출하는 것 (서버 부트스트랩에서 연결)
+	  · 클라이언트 요청 검증·속도 제한 (CombatService · init.server에서 연결)
+	  · 대시 이동·실드 이펙트 같은 실제 게임 동작
+
+	원칙
+	  · 클라이언트는 에너지를 직접 바꿀 수 없습니다. 모든 변경은 서버의 이 모듈을 통해서만 일어납니다.
+	  · 에너지는 항상 Config.Energy.Min ~ Max 범위로 잘라(clamp) 저장합니다.
+	  · 시간은 os.clock() 기준(초)이며, 테스트/재현을 위해 인자로 받는 곳도 있습니다.
+]]
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Config = require(ReplicatedStorage.PulseShared.Config)
+local Types = require(ReplicatedStorage.PulseShared.Types)
+
+local EnergyService = {}
+
+-- 서버 부트스트랩이 RemoteEvent로 상태를 보내도록 연결하는 알림 함수
+export type Notifier = (player: Player, entry: Types.EnergyEntry) -> ()
+
+local entries: { [number]: Types.EnergyEntry } = {}
+local notifier: Notifier? = nil
+
+-- ────────────────────────────────────────────────────────────────
+-- 내부 도우미
+-- ────────────────────────────────────────────────────────────────
+
+local function now(): number
+	return os.clock()
+end
+
+local function clampEnergy(value: number): number
+	local energy = Config.Energy
+	if value ~= value then -- NaN
+		return energy.Min
+	end
+	if value < energy.Min then
+		return energy.Min
+	elseif value > energy.Max then
+		return energy.Max
+	end
+	return value
+end
+
+local function notify(player: Player, entry: Types.EnergyEntry): ()
+	local currentNotifier = notifier
+	if currentNotifier ~= nil then
+		local ok, err = pcall(currentNotifier, player, entry)
+		if not ok then
+			warn("[PulseServer] EnergyService 알림 오류: " .. tostring(err))
+		end
+	end
+end
+
+-- ────────────────────────────────────────────────────────────────
+-- 공개 API
+-- ────────────────────────────────────────────────────────────────
+
+function EnergyService.init(): ()
+	entries = {}
+	notifier = nil
+	local energy = Config.Energy
+	print(
+		"[PulseServer] EnergyService 초기화 — 최대 "
+			.. tostring(energy.Max)
+			.. ", 대시 "
+			.. tostring(energy.DashCost)
+			.. ", 실드 "
+			.. tostring(energy.ShieldCost)
+			.. ", 자동 충전 "
+			.. tostring(energy.AutoRegenPerSecond)
+			.. "/s"
+	)
+end
+
+-- 알림 함수를 등록합니다. nil을 넘기면 해제합니다.
+function EnergyService.setNotifier(newNotifier: Notifier?): ()
+	notifier = newNotifier
+end
+
+-- 플레이어의 에너지 표를 가져오고, 없으면 최대치로 새로 만듭니다.
+function EnergyService.ensure(player: Player): Types.EnergyEntry
+	local existing: Types.EnergyEntry? = entries[player.UserId]
+	if existing ~= nil then
+		return existing
+	end
+	local entry: Types.EnergyEntry = {
+		Current = Config.Energy.Max,
+		Max = Config.Energy.Max,
+		LastSpentAt = 0,
+		ShieldActive = false,
+		ShieldExpiresAt = 0,
+	}
+	entries[player.UserId] = entry
+	return entry
+end
+
+function EnergyService.get(player: Player): Types.EnergyEntry?
+	local entry: Types.EnergyEntry? = entries[player.UserId]
+	return entry
+end
+
+function EnergyService.getCurrent(player: Player): number
+	local entry = EnergyService.ensure(player)
+	return entry.Current
+end
+
+-- 값을 직접 지정합니다(부활·관리자 보정 등). 범위를 벗어나면 잘라서 저장합니다.
+function EnergyService.setCurrent(player: Player, value: number): number
+	local entry = EnergyService.ensure(player)
+	entry.Current = clampEnergy(value)
+	notify(player, entry)
+	return entry.Current
+end
+
+-- cost만큼 낼 수 있는지 (변경은 하지 않음)
+function EnergyService.canSpend(player: Player, cost: number): boolean
+	if cost < 0 or cost ~= cost then
+		return false
+	end
+	local entry = EnergyService.ensure(player)
+	return entry.Current >= cost
+end
+
+-- cost만큼 소모합니다. 부족하면 false를 돌려주고 아무것도 바꾸지 않습니다.
+function EnergyService.spend(player: Player, cost: number): boolean
+	if cost <= 0 or cost ~= cost then
+		return false
+	end
+	local entry = EnergyService.ensure(player)
+	if entry.Current < cost then
+		return false
+	end
+	entry.Current = clampEnergy(entry.Current - cost)
+	entry.LastSpentAt = now()
+	notify(player, entry)
+	return true
+end
+
+-- 대시 1회: 에너지 25를 소모합니다. (실제 이동은 2단계 이동 시스템이 처리)
+function EnergyService.canDash(player: Player): boolean
+	return EnergyService.canSpend(player, Config.Energy.DashCost)
+end
+
+function EnergyService.spendDash(player: Player): boolean
+	return EnergyService.spend(player, Config.Energy.DashCost)
+end
+
+-- 실드: 에너지 40을 소모하고 ShieldDurationSeconds 동안 유지됩니다.
+function EnergyService.canActivateShield(player: Player): boolean
+	if EnergyService.isShieldActive(player) then
+		return false
+	end
+	return EnergyService.canSpend(player, Config.Energy.ShieldCost)
+end
+
+function EnergyService.activateShield(player: Player): boolean
+	local entry = EnergyService.ensure(player)
+	if EnergyService.isShieldActive(player) then
+		return false
+	end
+	if not EnergyService.spend(player, Config.Energy.ShieldCost) then
+		return false
+	end
+	entry.ShieldActive = true
+	entry.ShieldExpiresAt = now() + Config.Energy.ShieldDurationSeconds
+	notify(player, entry)
+	return true
+end
+
+function EnergyService.isShieldActive(player: Player, atTime: number?): boolean
+	local entry: Types.EnergyEntry? = entries[player.UserId]
+	if entry == nil or not entry.ShieldActive then
+		return false
+	end
+	local time = if atTime ~= nil then atTime else now()
+	return time < entry.ShieldExpiresAt
+end
+
+-- 실드를 강제로 끕니다(피격·사망·라운드 종료 등에서 사용 예정).
+function EnergyService.deactivateShield(player: Player): ()
+	local entry: Types.EnergyEntry? = entries[player.UserId]
+	if entry == nil or not entry.ShieldActive then
+		return
+	end
+	entry.ShieldActive = false
+	entry.ShieldExpiresAt = 0
+	notify(player, entry)
+end
+
+-- 서버 주기 루프가 부르는 자동 충전 갱신 뼈대.
+--   · 실드 유지 시간이 끝났으면 실드를 끕니다.
+--   · 마지막 소모 후 AutoRegenDelaySeconds가 지났으면 AutoRegenPerSecond만큼 회복합니다.
+--   · inZone이면 구역의 추가 회복량(zoneRegenPerSecond, 없으면 Config.Energy.ZoneRegenPerSecond)을 더합니다.
+-- 반환: 갱신된 상태(플레이어 표가 없으면 nil).
+function EnergyService.update(player: Player, deltaSeconds: number, inZone: boolean, zoneRegenPerSecond: number?): Types.EnergyEntry?
+	local entry: Types.EnergyEntry? = entries[player.UserId]
+	if entry == nil then
+		return nil
+	end
+	if deltaSeconds <= 0 or deltaSeconds ~= deltaSeconds then
+		return entry
+	end
+
+	local time = now()
+	local changed = false
+
+	if entry.ShieldActive and time >= entry.ShieldExpiresAt then
+		entry.ShieldActive = false
+		entry.ShieldExpiresAt = 0
+		changed = true
+	end
+
+	entry.Max = Config.Energy.Max
+	if entry.Current < entry.Max and (time - entry.LastSpentAt) >= Config.Energy.AutoRegenDelaySeconds then
+		local rate = Config.Energy.AutoRegenPerSecond
+		if inZone then
+			rate += if zoneRegenPerSecond ~= nil then zoneRegenPerSecond else Config.Energy.ZoneRegenPerSecond
+		end
+		if rate > 0 then
+			entry.Current = clampEnergy(entry.Current + rate * deltaSeconds)
+			changed = true
+		end
+	end
+
+	if changed then
+		notify(player, entry)
+	end
+	return entry
+end
+
+-- 부활 시 에너지·실드를 초기화합니다.
+function EnergyService.resetForRespawn(player: Player): ()
+	local entry = EnergyService.ensure(player)
+	entry.Current = clampEnergy(Config.Energy.DeathResetTo)
+	entry.ShieldActive = false
+	entry.ShieldExpiresAt = 0
+	entry.LastSpentAt = 0
+	notify(player, entry)
+end
+
+-- 퇴장 시 메모리에서 제거합니다.
+function EnergyService.remove(player: Player): ()
+	entries[player.UserId] = nil
+end
+
+return EnergyService
+]]></string>
+        </Properties>
+      </Item>
+      <Item class="ModuleScript" referent="12">
+        <Properties>
+          <string name="Name">MapService</string>
+          <string name="Source"><![CDATA[--!strict
+--[[
+	PULSE · MapService (Server / ServerScriptService.PulseServer.MapService)
+	────────────────────────────────────────────────────────────────────────
+	맵(첫 번째 맵: GRID)의 메타데이터를 읽고, 스폰 지점·충전 구역·경계를
+	"데이터 기준으로" 조회하는 뼈대입니다.
+
+	1단계에서 하는 일
+	  · 현재 맵(Config.DefaultMap = GRID)을 기억하고 검증 로그를 남깁니다.
+	  · 스폰 지점 목록 / 충전 구역 목록 / 특정 좌표가 어느 충전 구역 안인지 /
+	    경기장 경계 안인지 계산합니다. (Config.Maps.GRID의 숫자만 사용)
+
+	1단계에서 하지 않는 일 (2단계)
+	  · GRID 3D 파트 생성(중앙 광장 · 좌우 통로 · 2층 · 엄폐물 · 충전 구역 파트)
+	  · 파트에 CollectionService 태그(Constants.Tags)와 속성(Constants.Attributes) 붙이기
+	  · 실제 스폰 위치로 캐릭터 이동
+
+	좌표 규칙: 원점 (0, 0, 0)이 경기장 바닥 중앙. X = 좌우(가로), Z = 앞뒤(세로), Y = 높이.
+]]
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Config = require(ReplicatedStorage.PulseShared.Config)
+local Types = require(ReplicatedStorage.PulseShared.Types)
+
+local MapService = {}
+
+local currentMapId: string = Config.DefaultMap
+
+-- ────────────────────────────────────────────────────────────────
+-- 공개 API
+-- ────────────────────────────────────────────────────────────────
+
+function MapService.init(): ()
+	currentMapId = Config.DefaultMap
+	local spec = Config.getMap(currentMapId)
+	if spec == nil then
+		warn("[PulseServer] MapService: 기본 맵을 찾을 수 없습니다 — " .. tostring(currentMapId))
+		return
+	end
+	print(
+		"[PulseServer] MapService 초기화 — 맵 "
+			.. spec.DisplayName
+			.. " ("
+			.. tostring(spec.Size.X)
+			.. "×"
+			.. tostring(spec.Size.Z)
+			.. " studs, 스폰 "
+			.. tostring(#spec.SpawnPoints)
+			.. "곳, 충전 구역 "
+			.. tostring(#spec.EnergyZones)
+			.. "곳). 3D 파트 생성은 2단계에서 합니다."
+	)
+end
+
+function MapService.getCurrentMapId(): string
+	return currentMapId
+end
+
+-- 존재하는 맵 id일 때만 바꿉니다.
+function MapService.setCurrentMap(mapId: string): boolean
+	if Config.getMap(mapId) == nil then
+		return false
+	end
+	currentMapId = mapId
+	return true
+end
+
+-- mapId를 주지 않으면 현재 맵의 설정표를 돌려줍니다.
+function MapService.getSpec(mapId: string?): Types.MapSpec?
+	if mapId ~= nil then
+		return Config.getMap(mapId)
+	end
+	return Config.getMap(currentMapId)
+end
+
+function MapService.getSpawnCount(): number
+	local spec = Config.getMap(currentMapId)
+	if spec == nil then
+		return 0
+	end
+	return #spec.SpawnPoints
+end
+
+-- 1번부터 시작하는 스폰 지점. 범위를 벗어나면 nil.
+function MapService.getSpawnPoint(index: number): Types.SpawnPointSpec?
+	local spec = Config.getMap(currentMapId)
+	if spec == nil then
+		return nil
+	end
+	if index < 1 or index > #spec.SpawnPoints then
+		return nil
+	end
+	local spawn: Types.SpawnPointSpec? = spec.SpawnPoints[index]
+	return spawn
+end
+
+-- 스폰 지점 목록(읽기 전용으로 취급하세요 — 복사본이 아니라 Config 표를 그대로 돌려줍니다).
+function MapService.getSpawnPoints(): { Types.SpawnPointSpec }
+	local spec = Config.getMap(currentMapId)
+	if spec == nil then
+		return {}
+	end
+	return spec.SpawnPoints
+end
+
+-- 충전 구역 목록(읽기 전용으로 취급).
+function MapService.getEnergyZones(): { Types.EnergyZoneSpec }
+	local spec = Config.getMap(currentMapId)
+	if spec == nil then
+		return {}
+	end
+	return spec.EnergyZones
+end
+
+-- 특정 좌표가 충전 구역 안이면 그 구역 설정을, 아니면 nil을 돌려줍니다.
+-- 판정: 수평 거리 <= Radius 이고, 높이가 구역 바닥 ~ 바닥 + Height 사이.
+function MapService.findEnergyZone(position: Vector3): Types.EnergyZoneSpec?
+	local spec = Config.getMap(currentMapId)
+	if spec == nil then
+		return nil
+	end
+	for _, zone in spec.EnergyZones do
+		local dx = position.X - zone.Position.X
+		local dz = position.Z - zone.Position.Z
+		local withinRadius = (dx * dx + dz * dz) <= (zone.Radius * zone.Radius)
+		local withinHeight = position.Y >= zone.Position.Y and position.Y <= zone.Position.Y + zone.Height
+		if withinRadius and withinHeight then
+			return zone
+		end
+	end
+	return nil
+end
+
+-- 경기장 경계 안인지 검사합니다. (서버가 클라이언트 위치를 검증할 때 사용할 뼈대)
+function MapService.isInsideBounds(position: Vector3): boolean
+	local spec = Config.getMap(currentMapId)
+	if spec == nil then
+		return false
+	end
+	local halfX = spec.Size.X / 2
+	local halfZ = spec.Size.Z / 2
+	if math.abs(position.X) > halfX or math.abs(position.Z) > halfZ then
+		return false
+	end
+	return position.Y >= spec.FloorY and position.Y <= spec.FloorY + spec.Size.Y
+end
+
+return MapService
+]]></string>
+        </Properties>
+      </Item>
+      <Item class="ModuleScript" referent="13">
+        <Properties>
+          <string name="Name">MatchService</string>
+          <string name="Source"><![CDATA[--!strict
+--[[
+	PULSE · MatchService (Server / ServerScriptService.PulseServer.MatchService)
+	────────────────────────────────────────────────────────────────────────
+	게임 모드(FFA · Duel · Duo · Practice)와 매치 상태 머신의 뼈대입니다.
+
+	상태 흐름:
+	    Idle ──setMode──▶ Waiting ──startMatch──▶ Starting ──▶ InProgress ──endMatch──▶ Ended
+	      ▲                                                                              │
+	      └──────────────────────── resetToWaiting ◀────────────────────────────────────┘
+
+	1단계에서 하는 일
+	  · 현재 매치 상태(ModeId · MapId · Phase · 남은 시간 · 점수 목표 · 참가 인원)를 서버 메모리에 둡니다.
+	  · 모드별 최소/최대 인원(Config.Modes)으로 시작 가능 여부를 검사합니다.
+	  · 참가자 등록/해제, 시작/종료, 남은 시간 감소(tick)의 최소 상태 전이를 수행합니다.
+	  · 상태가 바뀌면 onChanged로 등록한 함수(서버 부트스트랩이 클라이언트 알림을 연결)를 부릅니다.
+
+	1단계에서 하지 않는 일 (2~4단계)
+	  · 대기열/매칭, 팀 배정(TeamA/TeamB), 실제 스폰 이동, 3-2-1 카운트다운
+	  · 점수 계산·승패 판정·보상, 연습장 더미 타깃
+	  · 매치 타이머 루프 (init.server.luau 또는 2단계 루프에서 tick 호출)
+
+	원칙
+	  · 매치 상태 변경은 서버만 합니다. 클라이언트는 MatchStateChanged 알림으로 스냅샷만 받습니다.
+	  · Config에서 없는 모드/맵 id는 거부합니다.
+]]
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Config = require(ReplicatedStorage.PulseShared.Config)
+local Constants = require(ReplicatedStorage.PulseShared.Constants)
+local Types = require(ReplicatedStorage.PulseShared.Types)
+
+local MatchService = {}
+
+-- 상태 변경을 받는 함수(서버 부트스트랩이 RemoteEvent 전송을 연결)
+export type Listener = (state: Types.MatchState) -> ()
+
+local state: Types.MatchState = {
+	Phase = "Idle",
+	ModeId = "FFA",
+	MapId = "GRID",
+	RemainingSeconds = 0,
+	TimeLimitSeconds = 0,
+	ScoreLimit = 0,
+	PlayerCount = 0,
+	StartedAt = nil,
+}
+
+local participants: { [number]: boolean } = {}
+local listeners: { Listener } = {}
+
+-- ────────────────────────────────────────────────────────────────
+-- 내부 도우미
+-- ────────────────────────────────────────────────────────────────
+
+local function snapshot(): Types.MatchState
+	return {
+		Phase = state.Phase,
+		ModeId = state.ModeId,
+		MapId = state.MapId,
+		RemainingSeconds = state.RemainingSeconds,
+		TimeLimitSeconds = state.TimeLimitSeconds,
+		ScoreLimit = state.ScoreLimit,
+		PlayerCount = state.PlayerCount,
+		StartedAt = state.StartedAt,
+	}
+end
+
+local function notify(): ()
+	local currentState = snapshot()
+	for _, listener in listeners do
+		local ok, err = pcall(listener, currentState)
+		if not ok then
+			warn("[PulseServer] MatchService 알림 오류: " .. tostring(err))
+		end
+	end
+end
+
+local function getCurrentModeSpec(): Types.ModeSpec?
+	return Config.getMode(state.ModeId)
+end
+
+local function isPractice(): boolean
+	local spec = getCurrentModeSpec()
+	return spec ~= nil and spec.IsPractice
+end
+
+-- ────────────────────────────────────────────────────────────────
+-- 공개 API
+-- ────────────────────────────────────────────────────────────────
+
+function MatchService.init(): ()
+	local defaultMode = Config.getMode(Config.DefaultMode)
+	local defaultMap = Config.getMap(Config.DefaultMap)
+	state = {
+		Phase = "Idle",
+		ModeId = Config.DefaultMode :: Types.GameModeId,
+		MapId = Config.DefaultMap :: Types.MapId,
+		RemainingSeconds = 0,
+		TimeLimitSeconds = if defaultMode ~= nil then defaultMode.TimeLimitSeconds else 0,
+		ScoreLimit = if defaultMode ~= nil then defaultMode.ScoreLimit else 0,
+		PlayerCount = 0,
+		StartedAt = nil,
+	}
+	participants = {}
+	listeners = {}
+	print(
+		"[PulseServer] MatchService 초기화 — 기본 모드 "
+			.. (if defaultMode ~= nil then defaultMode.DisplayName else Config.DefaultMode)
+			.. ", 기본 맵 "
+			.. (if defaultMap ~= nil then defaultMap.DisplayName else Config.DefaultMap)
+			.. ", 모드 "
+			.. tostring(#Config.ModeOrder)
+			.. "종"
+	)
+end
+
+-- 현재 상태의 복사본(스냅샷)을 돌려줍니다.
+function MatchService.getState(): Types.MatchState
+	return snapshot()
+end
+
+function MatchService.getPhase(): Types.MatchPhase
+	return state.Phase
+end
+
+function MatchService.getPlayerCount(): number
+	return state.PlayerCount
+end
+
+function MatchService.isParticipant(player: Player): boolean
+	return participants[player.UserId] == true
+end
+
+-- 모드 변경은 Idle / Waiting / Ended 상태에서만 허용합니다.
+-- 반환: (성공 여부, 응답 코드)
+function MatchService.setMode(modeId: string): (boolean, string)
+	if state.Phase == Constants.MatchPhase.Starting or state.Phase == Constants.MatchPhase.InProgress then
+		return false, Constants.Errors.AlreadyRunning
+	end
+	local spec = Config.getMode(modeId)
+	if spec == nil then
+		return false, Constants.Errors.InvalidPayload
+	end
+	state.ModeId = modeId :: Types.GameModeId
+	state.TimeLimitSeconds = spec.TimeLimitSeconds
+	state.ScoreLimit = spec.ScoreLimit
+	state.RemainingSeconds = spec.TimeLimitSeconds
+	notify()
+	return true, Constants.Errors.Ok
+end
+
+-- 현재 모드에 이 인원수로 시작할 수 있는지 검사합니다.
+function MatchService.canStart(playerCount: number): (boolean, string)
+	local spec = getCurrentModeSpec()
+	if spec == nil then
+		return false, Constants.Errors.InvalidPayload
+	end
+	if playerCount < spec.MinPlayers or playerCount > spec.MaxPlayers then
+		return false, Constants.Errors.BadPlayerCount
+	end
+	return true, Constants.Errors.Ok
+end
+
+-- 참가자 등록. 이미 들어와 있으면 true. 정원 초과·진행 중이면 false.
+function MatchService.registerPlayer(player: Player): boolean
+	if participants[player.UserId] then
+		return true
+	end
+	if state.Phase == Constants.MatchPhase.Starting or state.Phase == Constants.MatchPhase.InProgress then
+		return false
+	end
+	local spec = getCurrentModeSpec()
+	if spec == nil or state.PlayerCount >= spec.MaxPlayers then
+		return false
+	end
+	participants[player.UserId] = true
+	state.PlayerCount += 1
+	if state.Phase == Constants.MatchPhase.Idle then
+		state.Phase = "Waiting"
+	end
+	notify()
+	return true
+end
+
+-- 참가자 해제. 진행 중에 최소 인원 미만이 되면 매치를 종료합니다.
+function MatchService.unregisterPlayer(player: Player): boolean
+	if not participants[player.UserId] then
+		return false
+	end
+	participants[player.UserId] = nil
+	state.PlayerCount = math.max(0, state.PlayerCount - 1)
+	if state.Phase == Constants.MatchPhase.InProgress then
+		local spec = getCurrentModeSpec()
+		if spec ~= nil and state.PlayerCount < spec.MinPlayers then
+			MatchService.endMatch("NotEnoughPlayers")
+			return true
+		end
+	end
+	if state.Phase == Constants.MatchPhase.Waiting and state.PlayerCount == 0 then
+		state.Phase = "Idle"
+	end
+	notify()
+	return true
+end
+
+-- 매치 시작: Idle/Waiting → Starting → InProgress (1단계에서는 카운트다운 없이 바로 진행)
+-- 반환: (성공 여부, 응답 코드)
+function MatchService.startMatch(startedAt: number?): (boolean, string)
+	if state.Phase ~= Constants.MatchPhase.Idle and state.Phase ~= Constants.MatchPhase.Waiting then
+		return false, Constants.Errors.AlreadyRunning
+	end
+	local canStart, code = MatchService.canStart(state.PlayerCount)
+	if not canStart then
+		return false, code
+	end
+	local spec = getCurrentModeSpec()
+	state.Phase = "Starting"
+	state.StartedAt = if startedAt ~= nil then startedAt else os.clock()
+	state.RemainingSeconds = if spec ~= nil then spec.TimeLimitSeconds else 0
+	state.TimeLimitSeconds = state.RemainingSeconds
+	state.ScoreLimit = if spec ~= nil then spec.ScoreLimit else 0
+	-- 2단계 이후: 여기서 3-2-1 카운트다운·스폰 이동 후 InProgress로 전환합니다.
+	state.Phase = "InProgress"
+	notify()
+	return true, Constants.Errors.Ok
+end
+
+-- 매치 종료: Starting/InProgress → Ended
+function MatchService.endMatch(reason: string?): (boolean, string)
+	if state.Phase ~= Constants.MatchPhase.Starting and state.Phase ~= Constants.MatchPhase.InProgress then
+		return false, Constants.Errors.NotRunning
+	end
+	state.Phase = "Ended"
+	state.RemainingSeconds = 0
+	notify()
+	if reason ~= nil then
+		print("[PulseServer] MatchService: 매치 종료 (" .. reason .. ")")
+	end
+	return true, Constants.Errors.Ok
+end
+
+-- 종료/대기 상태에서 다시 Waiting으로 되돌립니다(참가자는 유지).
+function MatchService.resetToWaiting(): ()
+	if state.Phase == Constants.MatchPhase.InProgress or state.Phase == Constants.MatchPhase.Starting then
+		return
+	end
+	local spec = getCurrentModeSpec()
+	state.Phase = if state.PlayerCount > 0 then "Waiting" else "Idle"
+	state.RemainingSeconds = if spec ~= nil then spec.TimeLimitSeconds else 0
+	state.StartedAt = nil
+	notify()
+end
+
+-- 남은 시간을 줄입니다. 시간이 다 되면 매치를 종료합니다.
+-- (연습장처럼 TimeLimitSeconds == 0인 모드는 시간 제한이 없습니다)
+function MatchService.tick(deltaSeconds: number): ()
+	if state.Phase ~= Constants.MatchPhase.InProgress then
+		return
+	end
+	if isPractice() or state.TimeLimitSeconds <= 0 then
+		return
+	end
+	if deltaSeconds <= 0 or deltaSeconds ~= deltaSeconds then
+		return
+	end
+	state.RemainingSeconds = math.max(0, state.RemainingSeconds - deltaSeconds)
+	if state.RemainingSeconds <= 0 then
+		MatchService.endMatch("TimeUp")
+	end
+end
+
+-- 상태 변경 구독. 반환된 함수를 부르면 구독을 해제합니다.
+function MatchService.onChanged(listener: Listener): () -> ()
+	table.insert(listeners, listener)
+	local connected = true
+	return function()
+		if not connected then
+			return
+		end
+		connected = false
+		local index = table.find(listeners, listener)
+		if index ~= nil then
+			table.remove(listeners, index)
+		end
+	end
+end
+
+return MatchService
+]]></string>
+        </Properties>
+      </Item>
+    </Item>
+  </Item>
+  <Item class="StarterGui" referent="14">
+    <Properties>
+      <string name="Name">StarterGui</string>
+      <token name="ScreenOrientation">2</token>
+    </Properties>
+  </Item>
+  <Item class="StarterPlayer" referent="15">
+    <Properties>
+      <string name="Name">StarterPlayer</string>
+      <float name="CharacterJumpPower">50</float>
+      <bool name="CharacterUseJumpPower">true</bool>
+      <float name="CharacterWalkSpeed">16</float>
+      <bool name="EnableMouseLockOption">true</bool>
+    </Properties>
+    <Item class="StarterPlayerScripts" referent="16">
+      <Properties>
+        <string name="Name">StarterPlayerScripts</string>
+      </Properties>
+      <Item class="LocalScript" referent="17">
+        <Properties>
+          <string name="Name">PulseClient</string>
+          <string name="Source"><![CDATA[--!strict
+--[[
+	PULSE · PulseClient (LocalScript / StarterPlayerScripts.PulseClient/init.client.luau)
+	────────────────────────────────────────────────────────────────────────
+	클라이언트의 시작점입니다. Roblox가 각 플레이어의 클라이언트에서 자동으로 실행합니다.
+
+	부팅 순서
+	  1) Net.waitForServerReady() — 서버가 Remote를 다 만들 때까지 기다림
+	  2) Remote 조회 (ActionRequest / ActionResponse / PlayerStateChanged / MatchStateChanged)
+	  3) 컨트롤러 초기화: HudController → InputController → EffectsController
+	  4) 서버 → 클라이언트 상태 수신을 HUD에 반영
+	  5) ActionRequest로 "상태 요청"을 보내 1단계 원격 경로가 살아 있는지 확인
+
+	역할 경계
+	  · 클라이언트는 입력·화면·연출만 담당합니다.
+	  · 에너지·피해·점수·매치 결과는 서버가 정하고, 클라이언트는 받아서 보여 주기만 합니다.
+	  · 1단계에서는 게임 조작(이동·대시·발사)이 실제로 동작하지 않습니다.
+	자식 ModuleScript:
+	    InputController · HudController · EffectsController
+]]
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Config = require(ReplicatedStorage.PulseShared.Config)
+local Constants = require(ReplicatedStorage.PulseShared.Constants)
+local Net = require(ReplicatedStorage.PulseShared.Net)
+
+local InputController = require(script:WaitForChild("InputController"))
+local HudController = require(script:WaitForChild("HudController"))
+local EffectsController = require(script:WaitForChild("EffectsController"))
+
+local function log(message: string): ()
+	print("[PulseClient] " .. message)
+end
+
+-- ────────────────────────────── 1) 서버 준비 대기 ──────────────────────────────
+
+local ready = Net.waitForServerReady(20)
+if not ready then
+	warn("[PulseClient] 서버 준비 신호를 받지 못했습니다. 서버 스크립트가 실행 중인지 Output 창을 확인하세요.")
+end
+
+-- ────────────────────────────── 2) Remote 조회 ──────────────────────────────
+
+local actionRequest = Net.getRemoteEvent(Constants.Remotes.Events.ActionRequest)
+local actionResponse = Net.getRemoteEvent(Constants.Remotes.Events.ActionResponse)
+local playerStateChanged = Net.getRemoteEvent(Constants.Remotes.Events.PlayerStateChanged)
+local matchStateChanged = Net.getRemoteEvent(Constants.Remotes.Events.MatchStateChanged)
+
+-- ────────────────────────────── 3) 컨트롤러 초기화 ──────────────────────────────
+
+HudController.init()
+InputController.init()
+EffectsController.init()
+
+-- ────────────────────────────── 4) 서버 → 클라이언트 반영 ──────────────────────────────
+
+playerStateChanged.OnClientEvent:Connect(function(state: any)
+	if type(state) ~= "table" then
+		return
+	end
+	if type(state.energy) == "number" and type(state.maxEnergy) == "number" then
+		HudController.setEnergy(state.energy, state.maxEnergy)
+	end
+	if type(state.shieldActive) == "boolean" then
+		HudController.setShield(state.shieldActive)
+	end
+end)
+
+matchStateChanged.OnClientEvent:Connect(function(matchState: any)
+	if type(matchState) ~= "table" then
+		return
+	end
+	local modeId = matchState.ModeId
+	if type(modeId) == "string" then
+		local modeSpec = Config.getMode(modeId)
+		if modeSpec ~= nil then
+			HudController.setMatchInfo(modeSpec.DisplayName .. " · " .. tostring(matchState.Phase))
+		end
+	end
+end)
+
+actionResponse.OnClientEvent:Connect(function(response: any)
+	if type(response) ~= "table" then
+		return
+	end
+	if response.code == Constants.Errors.NotImplemented then
+		log("서버 요청 경로 확인 완료 — " .. tostring(response.action) .. " (실제 처리는 2단계 예정)")
+	elseif response.ok ~= true then
+		log("요청 거부 — " .. tostring(response.code))
+	end
+end)
+
+-- ────────────────────────────── 5) 연결 확인용 상태 요청 ──────────────────────────────
+
+actionRequest:FireServer({
+	action = Constants.Actions.RequestState,
+	clientTime = os.clock(),
+})
+
+HudController.setMatchInfo("PULSE v" .. Config.Version .. " · 1단계 HUD 뼈대")
+log("1단계 구조 초기화 완료 — HUD 뼈대 · 입력 대기 · 연출 대기")
+]]></string>
+        </Properties>
+        <Item class="ModuleScript" referent="18">
+          <Properties>
+            <string name="Name">EffectsController</string>
+            <string name="Source"><![CDATA[--!strict
+--[[
+	PULSE · EffectsController (Client / StarterPlayerScripts.PulseClient.EffectsController)
+	────────────────────────────────────────────────────────────────────────
+	펄스 색상 · 대시 · 실드 · 피격 · 무기 발사 같은 "보이는 연출"을 맡는 뼈대입니다.
+
+	1단계에서 하는 일
+	  · 플레이어의 펄스 색상("#RRGGBB")을 검증해 Color3로 기억하고 돌려줍니다.
+	  · 연출 재생 함수들의 공개 시그니처만 열어 둡니다(지금은 호출해도 아무 일도 하지 않음).
+
+	1단계에서 하지 않는 일 (2~3단계)
+	  · Trail · Beam · ParticleEmitter · PointLight · Highlight 생성과 재생
+	  · 카메라 흔들림, 사운드 재생, 피격/제거 숫자 표시
+	  · 서버 CombatFeedback(RemoteEvent) 수신 연결
+
+	원칙
+	  · 연출은 "보이는 것"만 담당합니다. 피해량·에너지·점수 같은 게임 값은 절대 바꾸지 않습니다.
+	  · 연출이 실패해도 게임 진행에는 영향이 없어야 합니다.
+]]
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Config = require(ReplicatedStorage.PulseShared.Config)
+
+local EffectsController = {}
+
+local pulseColor: Color3 = Color3.fromHex(Config.Appearance.DefaultPulseColor)
+local initialized = false
+
+-- ────────────────────────────────────────────────────────────────
+-- 공개 API: 초기화 · 펄스 색상
+-- ────────────────────────────────────────────────────────────────
+
+function EffectsController.init(): ()
+	pulseColor = Color3.fromHex(Config.Appearance.DefaultPulseColor)
+	initialized = true
+	print(
+		"[PulseClient] EffectsController 초기화 — 펄스 색상 "
+			.. EffectsController.getPulseColorHex()
+			.. " (실제 연출 재생은 2~3단계에서 연결)"
+	)
+end
+
+function EffectsController.isInitialized(): boolean
+	return initialized
+end
+
+-- "#RRGGBB" 형식만 허용합니다. 잘못된 값이면 false를 돌려주고 기존 색을 유지합니다.
+function EffectsController.setPulseColor(hex: string): boolean
+	if string.match(hex, "^#%x%x%x%x%x%x$") == nil then
+		return false
+	end
+	pulseColor = Color3.fromHex(hex)
+	return true
+end
+
+function EffectsController.getPulseColor(): Color3
+	return pulseColor
+end
+
+function EffectsController.getPulseColorHex(): string
+	return string.format(
+		"#%02X%02X%02X",
+		math.floor(pulseColor.R * 255 + 0.5),
+		math.floor(pulseColor.G * 255 + 0.5),
+		math.floor(pulseColor.B * 255 + 0.5)
+	)
+end
+
+-- ────────────────────────────────────────────────────────────────
+-- 공개 API: 연출 재생 (1단계에서는 빈 함수 — 2~3단계에서 구현)
+-- ────────────────────────────────────────────────────────────────
+
+-- 대시 궤적 연출
+function EffectsController.playDash(_position: Vector3?): ()
+	-- 2단계: Trail/파티클을 펄스 색상으로 잠깐 보여 줍니다.
+end
+
+-- 실드 켜짐/꺼짐 연출
+function EffectsController.playShield(_active: boolean, _position: Vector3?): ()
+	-- 2단계: 구형 Highlight/Beam과 펄스 색광을 켜고 끕니다.
+end
+
+-- 무기 발사 연출
+function EffectsController.playShot(_weaponId: string, _origin: Vector3?, _direction: Vector3?): ()
+	-- 3단계: 무기별 총구 섬광·빔(블래스터/래피드/차저 느낌 구분)을 그립니다.
+end
+
+-- 피격 연출
+function EffectsController.playHit(_position: Vector3?, _damage: number?): ()
+	-- 3단계: 피격 지점 파문·화면 가장자리 표시를 보여 줍니다.
+end
+
+-- 제거(킬) 연출
+function EffectsController.playElimination(_position: Vector3?): ()
+	-- 3단계: 펄스 색상 폭발 파티클을 재생합니다.
+end
+
+-- 카메라 흔들림 (피격·대시·제거 시)
+function EffectsController.shakeCamera(_intensity: number, _duration: number): ()
+	-- 3단계: 카메라 오프셋을 짧게 흔듭니다.
+end
+
+-- 진행 중인 연출을 모두 정리합니다.
+function EffectsController.clear(): ()
+	-- 2~3단계: 생성한 트레일·파티클·사운드를 정리합니다.
+end
+
+return EffectsController
+]]></string>
+          </Properties>
+        </Item>
+        <Item class="ModuleScript" referent="19">
+          <Properties>
+            <string name="Name">HudController</string>
+            <string name="Source"><![CDATA[--!strict
+--[[
+	PULSE · HudController (Client / StarterPlayerScripts.PulseClient.HudController)
+	────────────────────────────────────────────────────────────────────────
+	"단순하고 깔끔한" HUD의 뼈대입니다. 모바일 우선(가로 화면 · 노치 여백 · 큰 글자)으로
+	펄스 에너지 바, 현재 무기, 매치/버전 안내 문구를 화면 위에 만듭니다.
+
+	1단계에서 하는 일
+	  · PlayerGui 안에 ScreenGui "PulseHud"를 만들고 에너지 바(채움 비율·경고색),
+	    무기 이름, 상태 문구를 표시합니다.
+	  · setEnergy / setShield / setWeapon / setMatchInfo / setVisible 로 갱신합니다.
+	  · 서버가 보낸 에너지·실드 값(init.client.luau)을 받아 화면에 반영합니다.
+
+	1단계에서 하지 않는 일 (2단계)
+	  · 터치 버튼(발사·대시·실드·무기 전환), 가상 조이스틱, 점수판·매치 결과 화면
+	  · 실제 에너지 소모에 따른 애니메이션·피격 표시·킬 피드
+
+	원칙
+	  · HUD는 서버가 알려준 값만 표시합니다. 여기서 에너지나 점수를 계산해 바꾸지 않습니다.
+	  · 색·크기·여백 수치는 Config.UI에서 가져옵니다.
+]]
+
+local Players = game:GetService("Players")
+local UserInputService = game:GetService("UserInputService")
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Config = require(ReplicatedStorage.PulseShared.Config)
+
+local HudController = {}
+
+local screenGui: ScreenGui? = nil
+local energyBarFill: Frame? = nil
+local energyLabel: TextLabel? = nil
+local weaponLabel: TextLabel? = nil
+local statusLabel: TextLabel? = nil
+
+local energyCurrent = Config.Energy.Max
+local energyMax = Config.Energy.Max
+local shieldActive = false
+local weaponId: string = Config.DefaultWeapon
+
+-- ────────────────────────────────────────────────────────────────
+-- 내부 도우미
+-- ────────────────────────────────────────────────────────────────
+
+local function addCorner(parent: Instance, radius: number): ()
+	local corner = Instance.new("UICorner")
+	corner.CornerRadius = UDim.new(0, radius)
+	corner.Parent = parent
+end
+
+local function makeTextLabel(name: string, parent: Instance, size: UDim2, position: UDim2, anchor: Vector2, textSize: number): TextLabel
+	local label = Instance.new("TextLabel")
+	label.Name = name
+	label.BackgroundTransparency = 1
+	label.Size = size
+	label.Position = position
+	label.AnchorPoint = anchor
+	label.Font = Enum.Font.GothamBold
+	label.TextSize = textSize
+	label.TextColor3 = Color3.fromHex(Config.UI.TextColor)
+	label.TextStrokeTransparency = 0.6
+	label.Text = ""
+	label.Parent = parent
+	return label
+end
+
+local function refreshEnergy(): ()
+	local ratio = if energyMax > 0 then math.clamp(energyCurrent / energyMax, 0, 1) else 0
+
+	local fill = energyBarFill
+	if fill ~= nil then
+		fill.Size = UDim2.fromScale(ratio, 1)
+		if ratio < Config.UI.EnergyLowThreshold then
+			fill.BackgroundColor3 = Color3.fromHex(Config.UI.EnergyLowColor)
+		else
+			fill.BackgroundColor3 = Color3.fromHex(Config.UI.EnergyColor)
+		end
+	end
+
+	local label = energyLabel
+	if label ~= nil then
+		local suffix = if shieldActive then "  ·  실드 ON" else ""
+		label.Text = "펄스 에너지  " .. tostring(math.floor(energyCurrent + 0.5)) .. " / " .. tostring(math.floor(energyMax + 0.5)) .. suffix
+	end
+end
+
+local function refreshWeapon(): ()
+	local label = weaponLabel
+	if label == nil then
+		return
+	end
+	local spec = Config.getWeapon(weaponId)
+	if spec == nil then
+		label.Text = "무기: " .. tostring(weaponId)
+	else
+		label.Text = "무기: " .. spec.DisplayName .. " (" .. spec.Role .. ")"
+	end
+end
+
+-- ────────────────────────────────────────────────────────────────
+-- 공개 API
+-- ────────────────────────────────────────────────────────────────
+
+function HudController.init(): ()
+	local player = Players.LocalPlayer
+	if player == nil then
+		warn("[PulseClient] HudController: LocalPlayer를 찾을 수 없어 HUD를 만들지 않습니다.")
+		return
+	end
+	local playerGuiInstance = player:WaitForChild("PlayerGui")
+	if not playerGuiInstance:IsA("PlayerGui") then
+		warn("[PulseClient] HudController: PlayerGui를 찾을 수 없어 HUD를 만들지 않습니다.")
+		return
+	end
+	local playerGui = playerGuiInstance :: PlayerGui
+
+	if screenGui ~= nil then
+		screenGui:Destroy()
+		screenGui = nil
+	end
+
+	local gui = Instance.new("ScreenGui")
+	gui.Name = "PulseHud"
+	gui.ResetOnSpawn = false
+	gui.IgnoreGuiInset = true
+	gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+	gui.DisplayOrder = 10
+	gui.Parent = playerGui
+
+	-- 모바일/PC에 맞춘 배율 (UIScale)
+	local scale = Instance.new("UIScale")
+	local isMobile = UserInputService.TouchEnabled
+	scale.Scale = if isMobile then Config.UI.MobileScale else Config.UI.DesktopScale
+	scale.Parent = gui
+
+	-- 상단 중앙: 펄스 에너지 바
+	local barHolder = Instance.new("Frame")
+	barHolder.Name = "EnergyBarHolder"
+	barHolder.AnchorPoint = Vector2.new(0.5, 0)
+	barHolder.Position = UDim2.new(0.5, 0, 0, Config.UI.SafeAreaPadding)
+	barHolder.Size = UDim2.fromOffset(Config.UI.EnergyBarWidth, Config.UI.EnergyBarHeight + 6)
+	barHolder.BackgroundTransparency = 1
+	barHolder.Parent = gui
+
+	local barBackground = Instance.new("Frame")
+	barBackground.Name = "EnergyBarBackground"
+	barBackground.Size = UDim2.fromScale(1, 1)
+	barBackground.BackgroundColor3 = Color3.fromHex(Config.UI.PanelColor)
+	barBackground.BackgroundTransparency = 0.25
+	barBackground.BorderSizePixel = 0
+	barBackground.Parent = barHolder
+	addCorner(barBackground, Config.UI.EnergyBarHeight)
+
+	local fill = Instance.new("Frame")
+	fill.Name = "EnergyBarFill"
+	fill.Size = UDim2.fromScale(1, 1)
+	fill.BackgroundColor3 = Color3.fromHex(Config.UI.EnergyColor)
+	fill.BorderSizePixel = 0
+	fill.Parent = barBackground
+	addCorner(fill, Config.UI.EnergyBarHeight)
+
+	-- 에너지 수치 라벨 (바 위에 겹쳐 표시)
+	energyLabel = makeTextLabel(
+		"EnergyLabel",
+		barHolder,
+		UDim2.fromScale(1, 1),
+		UDim2.fromScale(0, 0),
+		Vector2.new(0, 0),
+		16
+	)
+	energyLabel.TextXAlignment = Enum.TextXAlignment.Center
+
+	-- 그 아래: 무기 이름
+	local weapon = makeTextLabel(
+		"WeaponLabel",
+		barHolder,
+		UDim2.fromOffset(Config.UI.EnergyBarWidth, 22),
+		UDim2.new(0.5, 0, 1, 4),
+		Vector2.new(0.5, 0),
+		15
+	)
+	weaponLabel = weapon
+
+	-- 하단 중앙: 상태/매치 안내 문구
+	local status = makeTextLabel(
+		"StatusLabel",
+		gui,
+		UDim2.fromOffset(Config.UI.EnergyBarWidth, 22),
+		UDim2.new(0.5, 0, 1, -Config.UI.SafeAreaPadding),
+		Vector2.new(0.5, 1),
+		14
+	)
+	status.TextColor3 = Color3.fromHex(Config.UI.EnergyColor)
+	statusLabel = status
+
+	screenGui = gui
+	energyBarFill = fill
+	energyCurrent = Config.Energy.Max
+	energyMax = Config.Energy.Max
+	shieldActive = false
+	weaponId = Config.DefaultWeapon
+	refreshEnergy()
+	refreshWeapon()
+	status.Text = "PULSE v" .. Config.Version
+
+	print(
+		"[PulseClient] HudController 초기화 — HUD 뼈대 생성 ("
+			.. (if isMobile then "모바일" else "PC")
+			.. ", 에너지 바 "
+			.. tostring(Config.UI.EnergyBarWidth)
+			.. "×"
+			.. tostring(Config.UI.EnergyBarHeight)
+			.. ")"
+	)
+end
+
+-- 서버가 알려준 에너지 값으로 바를 갱신합니다(범위는 0~max로 잘라 표시).
+function HudController.setEnergy(current: number, max: number): ()
+	energyMax = math.max(0, max)
+	energyCurrent = math.clamp(current, 0, energyMax)
+	refreshEnergy()
+end
+
+function HudController.setShield(active: boolean): ()
+	shieldActive = active
+	refreshEnergy()
+end
+
+function HudController.setWeapon(newWeaponId: string): ()
+	weaponId = newWeaponId
+	refreshWeapon()
+end
+
+function HudController.setMatchInfo(text: string): ()
+	local label = statusLabel
+	if label ~= nil then
+		label.Text = text
+	end
+end
+
+function HudController.setVisible(visible: boolean): ()
+	local gui = screenGui
+	if gui ~= nil then
+		gui.Enabled = visible
+	end
+end
+
+function HudController.isReady(): boolean
+	return screenGui ~= nil
+end
+
+function HudController.destroy(): ()
+	local gui = screenGui
+	if gui ~= nil then
+		gui:Destroy()
+	end
+	screenGui = nil
+	energyBarFill = nil
+	energyLabel = nil
+	weaponLabel = nil
+	statusLabel = nil
+end
+
+return HudController
+]]></string>
+          </Properties>
+        </Item>
+        <Item class="ModuleScript" referent="20">
+          <Properties>
+            <string name="Name">InputController</string>
+            <string name="Source"><![CDATA[--!strict
+--[[
+	PULSE · InputController (Client / StarterPlayerScripts.PulseClient.InputController)
+	────────────────────────────────────────────────────────────────────────
+	모바일(터치·가상 조이스틱·버튼)과 PC(키보드·마우스) 입력을 하나의 인터페이스로
+	묶는 "입력 어댑터" 뼈대입니다. 모바일을 우선으로 설계합니다.
+
+	1단계에서 하는 일
+	  · 기기 종류(플랫폼)를 판별해 Mobile / Desktop 중 하나로 기억합니다.
+	  · 입력 활성/비활성 상태와 이동·조준 벡터 조회 인터페이스(지금은 항상 0 벡터)를 제공합니다.
+	  · Config.Input.Desktop의 키 설정을 조회하는 getBindings()를 제공합니다.
+
+	1단계에서 하지 않는 일 (2단계)
+	  · 실제 키 입력·터치·조이스틱 이벤트 바인딩 (ContextActionService / UserInputService)
+	  · 대시·실드·발사 버튼 UI 생성 (HudController와 함께 2단계에서)
+	  · 입력을 ActionRequest로 서버에 보내는 것
+
+	원칙
+	  · 이 모듈은 "무엇을 누르고 있는지"만 읽습니다. 이동·대시·발사 같은 게임 결과는
+	    클라이언트가 직접 만들지 않고 서버 요청 → 서버 검증을 거칩니다.
+]]
+
+local UserInputService = game:GetService("UserInputService")
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Config = require(ReplicatedStorage.PulseShared.Config)
+
+local InputController = {}
+
+export type Platform = "Mobile" | "Desktop"
+
+local enabled = false
+local platform: Platform = "Desktop"
+local moveVector: Vector3 = Vector3.zero
+local aimDirection: Vector3 = Vector3.zero
+
+-- 액션 이름 → PC 기본 키 목록 (Config.Input.Desktop에서 가져옴)
+local desktopBindings: { [string]: { string } } = {
+	Jump = Config.Input.Desktop.Jump,
+	Dash = Config.Input.Desktop.Dash,
+	Shield = Config.Input.Desktop.Shield,
+	Fire = Config.Input.Desktop.Fire,
+	SwitchWeapon = Config.Input.Desktop.SwitchWeapon,
+}
+
+-- ────────────────────────────────────────────────────────────────
+-- 공개 API
+-- ────────────────────────────────────────────────────────────────
+
+function InputController.detectPlatform(): Platform
+	if UserInputService.TouchEnabled then
+		-- 터치가 되는 기기(폰·태블릿, 키보드가 붙은 태블릿 포함)는 모바일 조작을 우선 제공합니다.
+		return "Mobile"
+	end
+	return "Desktop"
+end
+
+function InputController.init(): ()
+	platform = InputController.detectPlatform()
+	enabled = true
+	moveVector = Vector3.zero
+	aimDirection = Vector3.zero
+	print(
+		"[PulseClient] InputController 초기화 — 플랫폼 "
+			.. platform
+			.. " (실제 키·터치 바인딩은 2단계에서 연결, 1인당 초당 요청 상한 "
+			.. tostring(Config.Input.MaxActionsPerSecond)
+			.. "회)"
+	)
+end
+
+function InputController.getPlatform(): Platform
+	return platform
+end
+
+function InputController.isMobile(): boolean
+	return platform == "Mobile"
+end
+
+function InputController.isEnabled(): boolean
+	return enabled
+end
+
+-- 입력을 끄면 이동·조준 벡터를 즉시 0으로 되돌립니다(메뉴·매치 종료 시 사용 예정).
+function InputController.setEnabled(value: boolean): ()
+	enabled = value
+	if not enabled then
+		moveVector = Vector3.zero
+		aimDirection = Vector3.zero
+	end
+end
+
+-- 2단계에서 실제 입력 상태가 채워집니다. 지금은 항상 0 벡터.
+function InputController.getMoveVector(): Vector3
+	if not enabled then
+		return Vector3.zero
+	end
+	return moveVector
+end
+
+-- 2단계에서 실제 조준 방향이 채워집니다. 지금은 항상 0 벡터.
+function InputController.getAimDirection(): Vector3
+	if not enabled then
+		return Vector3.zero
+	end
+	return aimDirection
+end
+
+-- 액션에 연결된 PC 키 목록을 돌려줍니다(없으면 nil). HUD 키 안내 등에 사용 예정.
+function InputController.getBindings(action: string): { string }?
+	local keys: { string }? = desktopBindings[action]
+	return keys
+end
+
+-- 모바일 터치 버튼 크기 등 입력 관련 UI 설정을 돌려줍니다.
+function InputController.getTouchButtonSize(): number
+	return Config.Input.Mobile.TouchButtonSize
+end
+
+function InputController.getJoystickRadius(): number
+	return Config.Input.Mobile.JoystickRadius
+end
+
+function InputController.destroy(): ()
+	enabled = false
+	moveVector = Vector3.zero
+	aimDirection = Vector3.zero
+end
+
+return InputController
+]]></string>
+          </Properties>
+        </Item>
+      </Item>
+    </Item>
+  </Item>
+  <Item class="Workspace" referent="21">
+    <Properties>
+      <string name="Name">Workspace</string>
+      <float name="Gravity">196.2</float>
+      <bool name="NeedsPivotMigration">false</bool>
+    </Properties>
+  </Item>
+</roblox>
