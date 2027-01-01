@@ -77,6 +77,8 @@ type Entry = {
 	NextDashAt: number,
 	Tokens: number,
 	LastRefillAt: number,
+	-- 4단계: CHARGER 충전 중 이동 속도 배율(기본 1 = 변화 없음)
+	MoveSpeedMultiplier: number,
 }
 
 local entries: { [number]: Entry } = {}
@@ -183,9 +185,16 @@ local function ensureEntry(player: Player, time: number): Entry
 		NextDashAt = 0,
 		Tokens = Constants.Limits.ActionBurstCapacity,
 		LastRefillAt = time,
+		MoveSpeedMultiplier = 1,
 	}
 	entries[player.UserId] = entry
 	return entry
+end
+
+-- 현재 달리기 여부와 충전 이동 배율을 반영한 목표 걸음 속도(4단계)
+local function computeTargetWalkSpeed(entry: Entry): number
+	local base = if entry.Sprinting then Config.Movement.SprintSpeed else Config.Movement.WalkSpeed
+	return base * entry.MoveSpeedMultiplier
 end
 
 -- 토큰 버킷: 1초에 ActionRefillPerSecond개가 차오르고, 최대 ActionBurstCapacity개까지 쌓입니다.
@@ -212,7 +221,7 @@ local function finishDash(player: Player, entry: Entry, humanoid: Humanoid?): ()
 	entry.DashRemaining = 0
 	entry.DashDirection = Vector3.zero
 	if humanoid ~= nil and humanoid.Health > 0 then
-		humanoid.WalkSpeed = if entry.Sprinting then Config.Movement.SprintSpeed else Config.Movement.WalkSpeed
+		humanoid.WalkSpeed = computeTargetWalkSpeed(entry)
 	end
 	notify(player)
 end
@@ -274,6 +283,33 @@ end
 function MovementService.isSprinting(player: Player): boolean
 	local entry: Entry? = entries[player.UserId]
 	return entry ~= nil and entry.Sprinting
+end
+
+-- 4단계: 이동 속도 배율(예: CHARGER 충전 중 ChargeMoveMultiplier 0.8).
+-- 1을 넘기면 기본 속도로 되돌립니다. 대시 중에는 대시가 속도를 소유하므로 배율만 기록합니다.
+function MovementService.setMoveSpeedMultiplier(player: Player, multiplier: number): number
+	local value = multiplier
+	if type(value) ~= "number" or value ~= value or value == math.huge or value == -math.huge or value <= 0 then
+		value = 1
+	end
+	value = math.clamp(value, 0.25, 1)
+	local entry = ensureEntry(player, now())
+	entry.MoveSpeedMultiplier = value
+	if not entry.Dashing then
+		local _, humanoid = getCharacterParts(player)
+		if humanoid ~= nil and humanoid.Health > 0 then
+			humanoid.WalkSpeed = computeTargetWalkSpeed(entry)
+		end
+	end
+	return value
+end
+
+function MovementService.getMoveSpeedMultiplier(player: Player): number
+	local entry: Entry? = entries[player.UserId]
+	if entry == nil then
+		return 1
+	end
+	return entry.MoveSpeedMultiplier
 end
 
 function MovementService.getDashCooldownRemaining(player: Player, atTime: number?): number
@@ -416,7 +452,7 @@ function MovementService.setSprint(player: Player, sprinting: boolean, atTime: n
 	entry.Sprinting = sprinting
 
 	if not entry.Dashing then
-		local targetSpeed = if sprinting then Config.Movement.SprintSpeed else Config.Movement.WalkSpeed
+		local targetSpeed = computeTargetWalkSpeed(entry)
 		if humanoid.WalkSpeed ~= targetSpeed then
 			humanoid.WalkSpeed = targetSpeed
 		end
@@ -575,6 +611,7 @@ function MovementService.onCharacterAdded(player: Player): ()
 	entry.DashRemaining = 0
 	entry.DashTotal = 0
 	entry.NextDashAt = 0
+	entry.MoveSpeedMultiplier = 1
 
 	local _, humanoid, _ = getCharacterParts(player)
 	if humanoid ~= nil then

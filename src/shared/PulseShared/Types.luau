@@ -34,6 +34,8 @@ export type ActionName =
 	| "Shield"
 	| "Fire"
 	| "SwitchWeapon"
+	| "ChargeStart"
+	| "ChargeCancel"
 	| "RequestState"
 
 -- 서버 → 클라이언트 알림 종류
@@ -68,13 +70,20 @@ export type WeaponSpec = {
 	Role: string,
 	Description: string,
 	Damage: number,
+	MinDamage: number,
 	FireRate: number,
+	CooldownSeconds: number,
 	ProjectileSpeed: number,
 	Range: number,
 	EnergyCost: number,
 	SpreadDegrees: number,
 	ProjectileRadius: number,
 	ChargeTimeSeconds: number,
+	ChargeCurveExponent: number,
+	ChargeMoveMultiplier: number,
+	TracerColor: string,
+	TracerWidth: number,
+	TracerLifetime: number,
 }
 
 export type ModeSpec = {
@@ -194,6 +203,16 @@ export type ActionResponse = {
 	shieldCooldownRemaining: number?,
 	blocked: boolean?,
 	damage: number?,
+	-- 4단계: 발사·무기 교체·충전 응답
+	weaponId: string?,
+	hit: boolean?,
+	killed: boolean?,
+	targetUserId: number?,
+	chargeRatio: number?,
+	chargeStage: number?,
+	charging: boolean?,
+	direction: Vector3?,
+	cooldownRemaining: number?,
 }
 
 -- 클라이언트가 보내는 "의도" — 서버가 반드시 검증한 뒤에만 처리합니다.
@@ -227,6 +246,18 @@ export type PlayerStateUpdate = {
 	shieldCooldownRemaining: number?, -- 3단계: 실드 재사용 대기 남은 시간(초), 활성 중이면 0
 	dashAvailable: boolean?, -- 3단계: 지금 대시를 쓸 수 있는가(쿨다운 종료 + 에너지 ≥ 25)
 	shieldAvailable: boolean?, -- 3단계: 지금 실드를 켤 수 있는가(비활성 + 쿨다운 종료 + 에너지 ≥ 40)
+	-- 4단계: 무기·공격 상태·점수
+	weaponId: string?, -- 현재 장착 무기 id
+	charging: boolean?, -- CHARGER 충전 중인가
+	chargeRatio: number?, -- 서버 기준 충전 비율(0~1)
+	chargeStage: number?, -- 충전 단계(0~3 · 3 = 완충)
+	attackState: string?, -- "ready" | "cooldown" | "charging" | "noEnergy"
+	attackCooldownRemaining: number?, -- 현재 무기 쿨다운 남은 시간(초)
+	kills: number?,
+	deaths: number?,
+	score: number?,
+	streak: number?,
+	maxStreak: number?,
 	chargingZoneId: string?, -- 3단계: "A"|"B"|"C"|nil
 	chargingZoneName: string?, -- 3단계: 구역 표시 이름 또는 nil
 	chargingRate: number?, -- 3단계: 구역 안에서 적용되는 초당 총 회복량(기본 10 + 구역 회복량), 밖이면 0
@@ -254,6 +285,39 @@ export type CombatFeedback = {
 	weaponId: WeaponId?,
 	damage: number?,
 	position: Vector3?,
+	-- 4단계: 누구에게 보내는 알림인지(attacker·defender·victim), 실드 차단 여부, 연속 처치·이름
+	role: string?,
+	blocked: boolean?,
+	streak: number?,
+	killerName: string?,
+	victimName: string?,
+	message: string?,
+}
+
+-- 4단계: 플레이어별 전투 기록 (ScoreService가 서버에서 관리)
+export type ScoreStats = {
+	UserId: number,
+	DisplayName: string,
+	kills: number,
+	deaths: number,
+	score: number,
+	streak: number,
+	maxStreak: number,
+	damageDealt: number,
+	shotsFired: number,
+	shotsHit: number,
+	shieldBlocks: number,
+}
+
+-- 4단계: 처치 알림(킬피드) 1건
+export type KillFeedEntry = {
+	killerUserId: number?,
+	killerName: string,
+	victimUserId: number?,
+	victimName: string,
+	weaponId: string?,
+	streak: number,
+	scoreAwarded: number,
 }
 
 -- ────────────────────────────────────────────────────────────────

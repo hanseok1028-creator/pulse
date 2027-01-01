@@ -23,8 +23,14 @@
 	    구역 밖에서는 숨김.
 	  · 에너지 라벨의 "· 실드 ON" 표시 유지.
 
-	아직 하지 않는 것 (4단계)
-	  · 공격(발사)·무기 전환 버튼, 점수판·매치 결과 화면, 피격 표시·킬 피드
+	4단계에서 붙인 것 (무기 · 공격 · 충전 · 점수 · 킬 피드 · 알림)
+	  · 현재 장착 무기 + 공격 상태(대기/쿨다운 N.N초/충전 중 N%/에너지 부족) 문구.
+	  · CHARGER 충전 게이지(충전 중에만 표시 · Config.UI.ChargeGaugeWidth×ChargeGaugeHeight) —
+	    퍼센트·단계(1단계/2단계/완충) 표시, 완충 시 ChargeFullColor.
+	  · 처치·사망·점수·연속 처치 기록(화면 왼쪽 위) — 서버가 보낸 값만 표시.
+	  · 킬 피드(오른쪽 위 3줄, 자동 페이드) · 알림 문구(공격자 "실드에 막힘!" · 방어자 "공격 방어!" · 피격 등)
+	  · 히트마커(화면 가운데 "명중" / "처치!" 잠깐 표시).
+	  · 모바일에서 글자가 잘리지 않도록 새 라벨은 TextScaled를 사용하고, 길이 변화가 큰 라벨도 TextScaled로 맞춥니다.
 
 	원칙
 	  · HUD는 서버가 알려준 값만 표시합니다. 여기서 에너지나 점수를 계산해 바꾸지 않습니다.
@@ -52,7 +58,14 @@ local movementLabel: TextLabel? = nil
 local dashStatusLabel: TextLabel? = nil
 local shieldStatusLabel: TextLabel? = nil
 local chargeLabel: TextLabel? = nil
+local chargeGaugeHolder: Frame? = nil
+local chargeGaugeFill: Frame? = nil
+local chargeGaugeLabel: TextLabel? = nil
 local statusLabel: TextLabel? = nil
+local scoreLabel: TextLabel? = nil
+local killFeedLabels: { TextLabel } = {}
+local noticeLabel: TextLabel? = nil
+local hitMarkerLabel: TextLabel? = nil
 local frameConnection: RBXScriptConnection? = nil
 local viewportConnection: RBXScriptConnection? = nil
 
@@ -70,6 +83,27 @@ local shieldRemainingSeconds = 0
 local chargingZoneLabel: string? = nil
 local chargingZoneRegen = 0
 local chargingIsActive = false
+
+-- 4단계: 무기·공격 상태·충전 게이지·점수·킬 피드·알림·히트마커
+local attackStateText = "ready"
+local attackCooldownSeconds = 0
+local chargeGaugeActive = false
+local chargeGaugeRatio = 0
+local chargeGaugeStage = 0
+local scoreKills = 0
+local scoreDeaths = 0
+local scorePoints = 0
+local scoreStreak = 0
+local scoreMaxStreak = 0
+
+type KillFeedLine = {
+	text: string,
+	colorHex: string,
+	expiresAt: number,
+}
+local killFeedEntries: { KillFeedLine } = {}
+local noticeExpiresAt = 0
+local hitMarkerExpiresAt = 0
 
 -- ────────────────────────────────────────────────────────────────
 -- 내부 도우미
@@ -198,10 +232,88 @@ local function refreshWeapon(): ()
 		return
 	end
 	local spec = Config.getWeapon(weaponId)
-	if spec == nil then
-		label.Text = "무기: " .. tostring(weaponId)
+	local weaponText = if spec ~= nil then (spec.DisplayName .. " (" .. spec.Role .. ")") else tostring(weaponId)
+	local stateText: string
+	if attackStateText == "charging" then
+		stateText = "충전 중 " .. tostring(math.floor(chargeGaugeRatio * 100 + 0.5)) .. "%"
+	elseif attackStateText == "cooldown" then
+		stateText = "쿨다운 " .. string.format("%.1f", math.max(0, attackCooldownSeconds)) .. "초"
+	elseif attackStateText == "noEnergy" then
+		stateText = "에너지 부족"
 	else
-		label.Text = "무기: " .. spec.DisplayName .. " (" .. spec.Role .. ")"
+		stateText = "준비"
+	end
+	label.Text = "무기: " .. weaponText .. " · " .. stateText
+end
+
+local function refreshScore(): ()
+	local label = scoreLabel
+	if label == nil then
+		return
+	end
+	label.Text = "처치 "
+		.. tostring(scoreKills)
+		.. " · 사망 "
+		.. tostring(scoreDeaths)
+		.. " · 점수 "
+		.. tostring(scorePoints)
+		.. " · 연속 "
+		.. tostring(scoreStreak)
+		.. if scoreMaxStreak > 1 then " (최고 " .. tostring(scoreMaxStreak) .. ")" else ""
+end
+
+local function refreshChargeGauge(): ()
+	local holder = chargeGaugeHolder
+	local fill = chargeGaugeFill
+	local text = chargeGaugeLabel
+	if holder == nil or fill == nil then
+		return
+	end
+	if not chargeGaugeActive then
+		holder.Visible = false
+		fill.Size = UDim2.fromScale(0, 1)
+		if text ~= nil then
+			text.Visible = false
+		end
+		return
+	end
+	holder.Visible = true
+	if text ~= nil then
+		text.Visible = true
+	end
+	local ratio = math.clamp(chargeGaugeRatio, 0, 1)
+	fill.Size = UDim2.fromScale(ratio, 1)
+	local full = chargeGaugeStage >= 3
+	fill.BackgroundColor3 = Color3.fromHex(if full then Config.UI.ChargeFullColor else Config.UI.ChargeGaugeColor)
+	if text ~= nil then
+		local stageText: string
+		if chargeGaugeStage >= 3 then
+			stageText = "완충!"
+		elseif chargeGaugeStage == 2 then
+			stageText = "2단계"
+		elseif chargeGaugeStage == 1 then
+			stageText = "1단계"
+		else
+			stageText = "충전"
+		end
+		text.Text = "충전 " .. tostring(math.floor(ratio * 100 + 0.5)) .. "% · " .. stageText
+		text.TextColor3 = Color3.fromHex(if full then Config.UI.ChargeFullColor else Config.UI.TextColor)
+	end
+end
+
+local function refreshKillFeed(): ()
+	for index, label in killFeedLabels do
+		local entry = killFeedEntries[index]
+		if entry == nil then
+			label.Text = ""
+			label.Visible = false
+		else
+			label.Visible = true
+			label.Text = entry.text
+			label.TextColor3 = Color3.fromHex(entry.colorHex)
+			local remaining = entry.expiresAt - os.clock()
+			label.TextTransparency = if remaining >= 0.6 then 0 else math.clamp(1 - remaining / 0.6, 0, 1)
+		end
 	end
 end
 
@@ -230,6 +342,36 @@ local function onFrame(deltaSeconds: number): ()
 		energyDisplayed = energyTarget
 	end
 	refreshEnergy()
+
+	-- 4단계: 킬 피드 자동 페이드 · 알림·히트마커 만료
+	local now = os.clock()
+	local killFeedChanged = false
+	for index = #killFeedEntries, 1, -1 do
+		if now >= killFeedEntries[index].expiresAt then
+			table.remove(killFeedEntries, index)
+			killFeedChanged = true
+		end
+	end
+	if killFeedChanged or #killFeedLabels > 0 then
+		refreshKillFeed()
+	end
+	if noticeExpiresAt > 0 and now >= noticeExpiresAt then
+		noticeExpiresAt = 0
+		local notice = noticeLabel
+		if notice ~= nil then
+			notice.Visible = false
+		end
+	end
+	if hitMarkerExpiresAt > 0 and now >= hitMarkerExpiresAt then
+		hitMarkerExpiresAt = 0
+		local marker = hitMarkerLabel
+		if marker ~= nil then
+			marker.Visible = false
+		end
+	end
+	if chargeGaugeActive then
+		refreshChargeGauge()
+	end
 end
 
 -- ────────────────────────────────────────────────────────────────
@@ -336,59 +478,170 @@ function HudController.init(): ()
 	addCorner(shieldFill, Config.UI.ShieldBarHeight)
 	shieldBarFill = shieldFill
 
+	-- 4단계: CHARGER 충전 게이지 (충전 중에만 표시) — 실드 게이지 바로 아래
+	local chargeGaugeText = makeTextLabel(
+		"ChargeGaugeLabel",
+		barHolder,
+		UDim2.fromOffset(Config.UI.ChargeGaugeWidth, 16),
+		UDim2.new(0.5, 0, 1, 12),
+		Vector2.new(0.5, 0),
+		13
+	)
+	chargeGaugeText.TextScaled = true
+	chargeGaugeText.TextXAlignment = Enum.TextXAlignment.Center
+	chargeGaugeText.Visible = false
+	chargeGaugeLabel = chargeGaugeText
+
+	local chargeGauge = Instance.new("Frame")
+	chargeGauge.Name = "ChargeGaugeBackground"
+	chargeGauge.AnchorPoint = Vector2.new(0.5, 0)
+	chargeGauge.Position = UDim2.new(0.5, 0, 1, 30)
+	chargeGauge.Size = UDim2.fromOffset(Config.UI.ChargeGaugeWidth, Config.UI.ChargeGaugeHeight)
+	chargeGauge.BackgroundColor3 = Color3.fromHex(Config.UI.PanelColor)
+	chargeGauge.BackgroundTransparency = 0.3
+	chargeGauge.BorderSizePixel = 0
+	chargeGauge.Visible = false
+	chargeGauge.Parent = barHolder
+	addCorner(chargeGauge, Config.UI.ChargeGaugeHeight)
+	chargeGaugeHolder = chargeGauge
+
+	local chargeGaugeInner = Instance.new("Frame")
+	chargeGaugeInner.Name = "ChargeGaugeFill"
+	chargeGaugeInner.Size = UDim2.fromScale(0, 1)
+	chargeGaugeInner.BackgroundColor3 = Color3.fromHex(Config.UI.ChargeGaugeColor)
+	chargeGaugeInner.BorderSizePixel = 0
+	chargeGaugeInner.Parent = chargeGauge
+	addCorner(chargeGaugeInner, Config.UI.ChargeGaugeHeight)
+	chargeGaugeFill = chargeGaugeInner
+
 	-- 그 아래: 무기 이름 → 이동 상태 → 대시 상태 → 실드 상태 → 충전 구역 표시
 	local weapon = makeTextLabel(
 		"WeaponLabel",
 		barHolder,
 		UDim2.fromOffset(Config.UI.EnergyBarWidth, 22),
-		UDim2.new(0.5, 0, 1, 10),
+		UDim2.new(0.5, 0, 1, 42),
 		Vector2.new(0.5, 0),
 		15
 	)
+	weapon.TextScaled = true
 	weaponLabel = weapon
 
 	local movement = makeTextLabel(
 		"MovementLabel",
 		barHolder,
 		UDim2.fromOffset(Config.UI.EnergyBarWidth, 20),
-		UDim2.new(0.5, 0, 1, 32),
+		UDim2.new(0.5, 0, 1, 64),
 		Vector2.new(0.5, 0),
 		14
 	)
 	movement.TextColor3 = Color3.fromHex(Config.UI.EnergyColor)
+	movement.TextScaled = true
 	movementLabel = movement
 
 	local dashStatus = makeTextLabel(
 		"DashStatusLabel",
 		barHolder,
 		UDim2.fromOffset(Config.UI.EnergyBarWidth, 20),
-		UDim2.new(0.5, 0, 1, 52),
+		UDim2.new(0.5, 0, 1, 84),
 		Vector2.new(0.5, 0),
 		14
 	)
+	dashStatus.TextScaled = true
 	dashStatusLabel = dashStatus
 
 	local shieldStatus = makeTextLabel(
 		"ShieldStatusLabel",
 		barHolder,
 		UDim2.fromOffset(Config.UI.EnergyBarWidth, 20),
-		UDim2.new(0.5, 0, 1, 72),
+		UDim2.new(0.5, 0, 1, 104),
 		Vector2.new(0.5, 0),
 		14
 	)
+	shieldStatus.TextScaled = true
 	shieldStatusLabel = shieldStatus
 
 	local charge = makeTextLabel(
 		"ChargeLabel",
 		barHolder,
 		UDim2.fromOffset(Config.UI.EnergyBarWidth, 22),
-		UDim2.new(0.5, 0, 1, 94),
+		UDim2.new(0.5, 0, 1, 126),
 		Vector2.new(0.5, 0),
 		15
 	)
 	charge.TextColor3 = Color3.fromHex(Config.UI.ChargingColor)
+	charge.TextScaled = true
 	charge.Visible = false
 	chargeLabel = charge
+
+	-- 4단계: 처치·사망·점수·연속 처치 기록 (화면 왼쪽 위)
+	local score = makeTextLabel(
+		"ScoreLabel",
+		gui,
+		UDim2.fromOffset(Config.UI.WeaponChipWidth * 3 + 24, 24),
+		UDim2.new(0, Config.UI.SafeAreaPadding, 0, Config.UI.SafeAreaPadding),
+		Vector2.new(0, 0),
+		15
+	)
+	score.TextColor3 = Color3.fromHex(Config.UI.ScoreColor)
+	score.TextXAlignment = Enum.TextXAlignment.Left
+	score.TextScaled = true
+	scoreLabel = score
+
+	-- 4단계: 킬 피드 (오른쪽 위 — 무기 칩 아래 3줄)
+	local killFeedHolder = Instance.new("Frame")
+	killFeedHolder.Name = "KillFeedHolder"
+	killFeedHolder.AnchorPoint = Vector2.new(1, 0)
+	killFeedHolder.Position = UDim2.new(1, -Config.UI.SafeAreaPadding, 0, Config.UI.SafeAreaPadding + Config.UI.WeaponChipHeight + 10)
+	killFeedHolder.Size = UDim2.fromOffset(300, 78)
+	killFeedHolder.BackgroundTransparency = 1
+	killFeedHolder.Parent = gui
+	killFeedLabels = {}
+	for index = 1, 3 do
+		local line = makeTextLabel(
+			"KillFeedLine" .. tostring(index),
+			killFeedHolder,
+			UDim2.fromOffset(300, 24),
+			UDim2.fromOffset(0, (index - 1) * 26),
+			Vector2.new(0, 0),
+			14
+		)
+		line.TextColor3 = Color3.fromHex(Config.UI.KillFeedColor)
+		line.TextXAlignment = Enum.TextXAlignment.Right
+		line.TextScaled = true
+		line.TextStrokeTransparency = 0.45
+		line.Visible = false
+		table.insert(killFeedLabels, line)
+	end
+
+	-- 4단계: 알림 문구 (실드 차단·방어·피격 등 — 화면 위쪽 가운데)
+	local notice = makeTextLabel(
+		"NoticeLabel",
+		gui,
+		UDim2.fromOffset(460, 28),
+		UDim2.new(0.5, 0, 0, Config.UI.SafeAreaPadding + 152),
+		Vector2.new(0.5, 0),
+		17
+	)
+	notice.TextScaled = true
+	notice.TextXAlignment = Enum.TextXAlignment.Center
+	notice.Visible = false
+	noticeLabel = notice
+
+	-- 4단계: 히트마커 (화면 가운데 — 잠깐 "명중" / "처치!")
+	local hitMarker = makeTextLabel(
+		"HitMarkerLabel",
+		gui,
+		UDim2.fromOffset(140, 36),
+		UDim2.new(0.5, 0, 0.42, 0),
+		Vector2.new(0.5, 0.5),
+		18
+	)
+	hitMarker.TextScaled = true
+	hitMarker.TextXAlignment = Enum.TextXAlignment.Center
+	hitMarker.TextColor3 = Color3.fromHex(Config.UI.HitMarkerColor)
+	hitMarker.TextStrokeTransparency = 0.2
+	hitMarker.Visible = false
+	hitMarkerLabel = hitMarker
 
 	-- 하단 중앙: 상태/매치 안내 문구
 	local status = makeTextLabel(
@@ -411,8 +664,9 @@ function HudController.init(): ()
 		Vector2.new(0, 1),
 		13
 	)
-	keyHint.Text = "WASD 이동 · Shift 달리기 · Q 대시 · E 실드 · Space 점프"
+	keyHint.Text = "WASD 이동 · Shift 달리기 · Q 대시 · E 실드 · 좌클릭 공격 · 1/2/3 무기 · Space 점프"
 	keyHint.TextXAlignment = Enum.TextXAlignment.Left
+	keyHint.TextScaled = true
 	keyHint.Visible = not UserInputService.TouchEnabled
 
 	screenGui = gui
@@ -431,6 +685,19 @@ function HudController.init(): ()
 	chargingZoneLabel = nil
 	chargingZoneRegen = 0
 	chargingIsActive = false
+	attackStateText = "ready"
+	attackCooldownSeconds = 0
+	chargeGaugeActive = false
+	chargeGaugeRatio = 0
+	chargeGaugeStage = 0
+	scoreKills = 0
+	scoreDeaths = 0
+	scorePoints = 0
+	scoreStreak = 0
+	scoreMaxStreak = 0
+	killFeedEntries = {}
+	noticeExpiresAt = 0
+	hitMarkerExpiresAt = 0
 
 	refreshScale()
 	refreshEnergy()
@@ -438,7 +705,10 @@ function HudController.init(): ()
 	refreshMovement()
 	refreshShieldStatus()
 	refreshCharge()
-	status.Text = "PULSE v" .. Config.Version .. " · 3단계 에너지·실드·충전 구역"
+	refreshScore()
+	refreshChargeGauge()
+	refreshKillFeed()
+	status.Text = "PULSE v" .. Config.Version .. " · 4단계 무기·전투·점수"
 
 	-- 화면 크기 변화 시 배율 재계산
 	local camera = Workspace.CurrentCamera
@@ -535,6 +805,87 @@ function HudController.setWeapon(newWeaponId: string): ()
 	refreshWeapon()
 end
 
+-- 4단계: 공격 상태 문구 ("ready" | "cooldown" | "charging" | "noEnergy")
+function HudController.setAttackStatus(state: string, cooldownRemaining: number, _energyEnough: boolean): ()
+	attackStateText = state
+	attackCooldownSeconds = math.max(0, cooldownRemaining)
+	refreshWeapon()
+end
+
+-- 4단계: CHARGER 충전 게이지 (충전 중일 때만 표시 · 비율 0~1 · 단계 0~3)
+function HudController.setChargeGauge(charging: boolean, ratio: number, stage: number): ()
+	chargeGaugeActive = charging
+	chargeGaugeRatio = math.clamp(ratio, 0, 1)
+	chargeGaugeStage = stage
+	refreshChargeGauge()
+	if charging then
+		-- 무기 문구의 "충전 중 N%"도 같은 비율로 맞춥니다.
+		refreshWeapon()
+	end
+end
+
+-- 4단계: 처치·사망·점수·연속 처치 기록 (서버 값)
+function HudController.setScoreStats(kills: number, deaths: number, score: number, streak: number, maxStreak: number): ()
+	scoreKills = kills
+	scoreDeaths = deaths
+	scorePoints = score
+	scoreStreak = streak
+	scoreMaxStreak = maxStreak
+	refreshScore()
+end
+
+-- 4단계: 킬 피드 한 줄 추가 (최신이 맨 위 · 최대 3줄 · 자동 페이드)
+function HudController.addKillFeed(entry: any): ()
+	if type(entry) ~= "table" then
+		return
+	end
+	local killerName = if type(entry.killerName) == "string" and #entry.killerName > 0 then entry.killerName else "환경"
+	local victimName = if type(entry.victimName) == "string" and #entry.victimName > 0 then entry.victimName else "?"
+	local weaponText = ""
+	if type(entry.weaponId) == "string" then
+		local spec = Config.getWeapon(entry.weaponId)
+		weaponText = if spec ~= nil then " · " .. spec.DisplayName else " · " .. entry.weaponId
+	end
+	local streak = if type(entry.streak) == "number" then entry.streak else 0
+	local text = killerName .. " → " .. victimName .. weaponText
+	if streak >= 2 then
+		text ..= " · 연속 " .. tostring(streak) .. "!"
+	end
+	table.insert(killFeedEntries, 1, {
+		text = text,
+		colorHex = Config.UI.KillFeedColor,
+		expiresAt = os.clock() + 4.0,
+	})
+	while #killFeedEntries > 3 do
+		table.remove(killFeedEntries)
+	end
+	refreshKillFeed()
+end
+
+-- 4단계: 짧은 알림 문구 (공격자 "실드에 막힘!" · 방어자 "공격 방어!" · 피격 등)
+function HudController.showNotice(text: string, colorHex: string, duration: number?): ()
+	local label = noticeLabel
+	if label == nil then
+		return
+	end
+	label.Text = text
+	label.TextColor3 = Color3.fromHex(colorHex)
+	label.Visible = true
+	noticeExpiresAt = os.clock() + (if duration ~= nil then duration else 1.5)
+end
+
+-- 4단계: 히트마커 (공격자 명중 확인 — 처치면 "처치!")
+function HudController.showHitMarker(killed: boolean): ()
+	local marker = hitMarkerLabel
+	if marker == nil then
+		return
+	end
+	marker.Text = if killed then "처치!" else "명중"
+	marker.TextColor3 = Color3.fromHex(if killed then Config.UI.KillFeedColor else Config.UI.HitMarkerColor)
+	marker.Visible = true
+	hitMarkerExpiresAt = os.clock() + (if killed then 0.45 else 0.18)
+end
+
 function HudController.setMatchInfo(text: string): ()
 	local label = statusLabel
 	if label ~= nil then
@@ -613,7 +964,14 @@ function HudController.destroy(): ()
 	dashStatusLabel = nil
 	shieldStatusLabel = nil
 	chargeLabel = nil
+	chargeGaugeHolder = nil
+	chargeGaugeFill = nil
+	chargeGaugeLabel = nil
 	statusLabel = nil
+	scoreLabel = nil
+	killFeedLabels = {}
+	noticeLabel = nil
+	hitMarkerLabel = nil
 end
 
 return HudController

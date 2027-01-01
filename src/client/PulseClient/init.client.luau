@@ -21,6 +21,15 @@
 	  · 충전 구역 안이면 HUD에 "충전 중 (A +30/s)", 밖이면 숨김
 	  · 에너지·실드·충전 가능 여부는 서버 값만 사용합니다(클라이언트가 임의로 바꾸지 않음).
 
+	4단계에서 도는 것 (무기·전투·점수)
+	  · PC 좌클릭 → Fire, 1/2/3 → SwitchWeapon / 모바일 공격 버튼·무기 칩
+	  · ActionResponse Fire/SwitchWeapon → 발사 빔(EffectsController.playShot)·무기 표시 갱신
+	  · CombatFeedback: Hit(히트마커+스파크) · Damaged(피격 알림) · ShieldBlocked(공격자 "실드에 막힘!",
+	    방어자 "공격 방어!" + playShieldBlocked) · Eliminated(제거 폭발 + 처치 알림)
+	  · KillFeed RemoteEvent → HUD 킬 피드(3줄 · 자동 페이드)
+	  · PlayerStateChanged의 weaponId·charging·chargeRatio·chargeStage·attackState·kills/deaths/score/streak를
+	    HUD(무기·공격 상태·충전 게이지·점수 기록)와 InputController(공격 버튼)에 반영
+
 	자식 ModuleScript:
 	    InputController · HudController · EffectsController
 ]]--
@@ -54,6 +63,8 @@ local actionRequest = Net.getRemoteEvent(Constants.Remotes.Events.ActionRequest)
 local actionResponse = Net.getRemoteEvent(Constants.Remotes.Events.ActionResponse)
 local playerStateChanged = Net.getRemoteEvent(Constants.Remotes.Events.PlayerStateChanged)
 local matchStateChanged = Net.getRemoteEvent(Constants.Remotes.Events.MatchStateChanged)
+local combatFeedback = Net.getRemoteEvent(Constants.Remotes.Events.CombatFeedback)
+local killFeed = Net.getRemoteEvent(Constants.Remotes.Events.KillFeed)
 
 -- ────────────────────────────── 3) 컨트롤러 초기화 ──────────────────────────────
 
@@ -66,6 +77,7 @@ local function sendAction(action: string, payload: { [string]: any }?): ()
 end
 
 local localPlayer = Players.LocalPlayer
+local localUserId = if localPlayer ~= nil then localPlayer.UserId else 0
 
 local function getLocalHumanoid(): Humanoid?
 	if localPlayer == nil then
@@ -98,6 +110,13 @@ local shieldCooldownUntil = 0
 local chargingZoneId: string? = nil
 local zoneRegenPerSecond = 0
 local isCharging = false
+
+-- 4단계: 무기·공격 상태·점수
+local serverWeaponId: string = Config.DefaultWeapon
+local serverCharging = false
+local serverChargeRatio = 0
+local serverChargeStage = 0
+local attackCooldownUntil = 0
 
 playerStateChanged.OnClientEvent:Connect(function(state: any)
 	if type(state) ~= "table" then
@@ -147,6 +166,41 @@ playerStateChanged.OnClientEvent:Connect(function(state: any)
 	zoneRegenPerSecond = if type(state.zoneRegenPerSecond) == "number" then state.zoneRegenPerSecond else 0
 	isCharging = state.isCharging == true
 	HudController.setChargingZone(chargingZoneId, zoneRegenPerSecond, isCharging)
+
+	-- 4단계: 무기·충전·점수·쿨다운
+	if type(state.weaponId) == "string" then
+		serverWeaponId = state.weaponId
+		InputController.setWeapon(state.weaponId)
+		HudController.setWeapon(state.weaponId)
+	end
+	if type(state.charging) == "boolean" then
+		serverCharging = state.charging
+		if not serverCharging then
+			serverChargeRatio = 0
+			serverChargeStage = 0
+		end
+	end
+	if type(state.chargeRatio) == "number" then
+		serverChargeRatio = math.clamp(state.chargeRatio, 0, 1)
+	end
+	if type(state.chargeStage) == "number" then
+		serverChargeStage = state.chargeStage
+	end
+	if type(state.attackCooldownRemaining) == "number" then
+		local targetCooldownUntil = os.clock() + math.max(0, state.attackCooldownRemaining)
+		if targetCooldownUntil > attackCooldownUntil then
+			attackCooldownUntil = targetCooldownUntil
+		end
+	end
+	if type(state.kills) == "number" and type(state.deaths) == "number" and type(state.score) == "number" then
+		HudController.setScoreStats(
+			state.kills,
+			state.deaths,
+			state.score,
+			if type(state.streak) == "number" then state.streak else 0,
+			if type(state.maxStreak) == "number" then state.maxStreak else 0
+		)
+	end
 end)
 
 matchStateChanged.OnClientEvent:Connect(function(matchState: any)
@@ -215,6 +269,74 @@ actionResponse.OnClientEvent:Connect(function(response: any)
 		return
 	end
 
+	-- 4단계: 발사 결과 → 발사 빔 연출·기록
+	if action == Constants.Actions.Fire then
+		if response.ok == true then
+			local firedWeapon = if type(response.weaponId) == "string" then response.weaponId else serverWeaponId
+			if type(response.weaponId) == "string" then
+				serverWeaponId = response.weaponId
+				InputController.setWeapon(response.weaponId)
+				HudController.setWeapon(response.weaponId)
+			end
+			if type(response.cooldownRemaining) == "number" then
+				attackCooldownUntil = math.max(attackCooldownUntil, os.clock() + math.max(0, response.cooldownRemaining))
+			end
+			local origin: Vector3? = nil
+			if localPlayer ~= nil and localPlayer.Character ~= nil then
+				local root = localPlayer.Character:FindFirstChild("HumanoidRootPart")
+				if root ~= nil and root:IsA("BasePart") then
+					origin = (root :: BasePart).Position
+				end
+			end
+			local direction: Vector3? = nil
+			if typeof(response.direction) == "Vector3" then
+				direction = response.direction :: Vector3
+			end
+			EffectsController.playShot(
+				firedWeapon,
+				origin,
+				direction,
+				if type(response.distance) == "number" then response.distance else nil
+			)
+			if response.blocked == true then
+				log("발사 — 실드에 막힘 (" .. tostring(firedWeapon) .. ")")
+			elseif response.hit == true then
+				log("발사 명중 — 피해 " .. tostring(response.damage) .. (if response.killed == true then " · 처치!" else ""))
+			else
+				log("발사 — 빗나감 (" .. tostring(firedWeapon) .. ")")
+			end
+		elseif response.code ~= Constants.Errors.RateLimited then
+			log("발사 거부 — " .. tostring(response.code))
+		end
+		return
+	end
+
+	if action == Constants.Actions.ChargeStart then
+		if response.ok ~= true then
+			InputController.cancelLocalCharge()
+			log("충전 시작 거부 — " .. tostring(response.code))
+		end
+		return
+	end
+
+	if action == Constants.Actions.ChargeCancel then
+		return
+	end
+
+	if action == Constants.Actions.SwitchWeapon then
+		if response.ok == true then
+			if type(response.weaponId) == "string" then
+				serverWeaponId = response.weaponId
+				InputController.setWeapon(response.weaponId)
+				HudController.setWeapon(response.weaponId)
+			end
+			log("무기 교체 — " .. tostring(response.weaponId))
+		else
+			log("무기 교체 거부 — " .. tostring(response.code))
+		end
+		return
+	end
+
 	if response.code == Constants.Errors.NotImplementedPhase3 then
 		log("서버 요청 경로 확인 완료 — " .. tostring(action) .. " (4단계 예정)")
 	elseif response.code == Constants.Errors.NotImplemented then
@@ -224,11 +346,63 @@ actionResponse.OnClientEvent:Connect(function(response: any)
 	end
 end)
 
+-- 4단계: 전투 피드백 (히트·피격·실드 차단/방어·처치 방송)
+combatFeedback.OnClientEvent:Connect(function(feedback: any)
+	if type(feedback) ~= "table" then
+		return
+	end
+	local kind = feedback.kind
+	local role = feedback.role
+	local position: Vector3? = nil
+	if typeof(feedback.position) == "Vector3" then
+		position = feedback.position :: Vector3
+	end
+
+	if kind == "Hit" then
+		if feedback.attackerUserId == localUserId then
+			HudController.showHitMarker(false)
+			EffectsController.playHit(position, if type(feedback.damage) == "number" then feedback.damage else 0)
+		end
+	elseif kind == "Damaged" then
+		if feedback.targetUserId == localUserId then
+			local damageTaken = if type(feedback.damage) == "number" then feedback.damage else 0
+			HudController.showNotice("피격! -" .. tostring(math.floor(damageTaken + 0.5)), Config.UI.DeathFeedColor, 1.2)
+		end
+	elseif kind == "ShieldBlocked" then
+		if role == "attacker" then
+			HudController.showNotice("실드에 막힘!", Config.UI.ShieldBlockedColor, 1.4)
+			EffectsController.playShieldBlocked(position)
+		elseif role == "defender" then
+			HudController.showNotice("공격 방어!", Config.UI.ShieldDefendColor, 1.4)
+			EffectsController.playShieldBlocked(position)
+		end
+	elseif kind == "Eliminated" then
+		EffectsController.playElimination(position)
+		if feedback.attackerUserId == localUserId then
+			HudController.showHitMarker(true)
+			local streak = if type(feedback.streak) == "number" then feedback.streak else 0
+			local victimName = if type(feedback.victimName) == "string" then feedback.victimName else "상대"
+			local text = "처치! " .. victimName
+			if streak >= 2 then
+				text ..= " · 연속 " .. tostring(streak) .. "!"
+			end
+			HudController.showNotice(text, Config.UI.KillFeedColor, 2.0)
+		elseif feedback.targetUserId == localUserId then
+			HudController.showNotice("탈락 — 곧 부활합니다", Config.UI.DeathFeedColor, 2.0)
+		end
+	end
+end)
+
+-- 4단계: 킬 피드 (모든 클라이언트)
+killFeed.OnClientEvent:Connect(function(entry: any)
+	HudController.addKillFeed(entry)
+end)
+
 -- ────────────────────────────── 5) 연결 확인용 상태 요청 ──────────────────────────────
 
 sendAction(Constants.Actions.RequestState, nil)
 
-HudController.setMatchInfo("PULSE v" .. Config.Version .. " · 3단계 에너지·실드·충전 구역")
+HudController.setMatchInfo("PULSE v" .. Config.Version .. " · 4단계 무기·전투·점수")
 
 -- ────────────────────────────── 6) 매 프레임 HUD 상태 갱신 ──────────────────────────────
 
@@ -263,16 +437,57 @@ RunService.RenderStepped:Connect(function()
 	local shieldEnergyEnough = energyCurrent >= Config.Energy.ShieldCost
 	HudController.setShieldStatus(shieldActive, shieldRemaining, shieldCooldownRemaining, shieldEnergyEnough)
 	InputController.setShieldStatus(shieldActive, shieldRemaining, shieldCooldownRemaining, shieldEnergyEnough)
+
+	-- 4단계: 무기·공격 상태·CHARGER 충전 게이지
+	local weaponSpec = Config.getWeapon(serverWeaponId)
+	local weaponEnergyCost = if weaponSpec ~= nil then weaponSpec.EnergyCost else 0
+	local attackEnergyEnough = energyCurrent >= weaponEnergyCost
+	local localChargingNow = InputController.isLocalCharging()
+	local isChargingNow = serverCharging or localChargingNow
+	local chargeRatio = 0
+	if isChargingNow then
+		chargeRatio = math.max(serverChargeRatio, InputController.getLocalChargeRatio())
+		chargeRatio = math.clamp(chargeRatio, 0, 1)
+	end
+	local chargeStage = 0
+	if isChargingNow then
+		if chargeRatio >= Config.Combat.FullChargeRatio then
+			chargeStage = 3
+		elseif chargeRatio >= Config.Combat.ChargeStage2Ratio then
+			chargeStage = 2
+		elseif chargeRatio >= Config.Combat.ChargeStage1Ratio then
+			chargeStage = 1
+		end
+		if serverCharging and serverChargeStage > chargeStage then
+			chargeStage = serverChargeStage
+		end
+	end
+	local attackCooldownRemaining = math.max(0, attackCooldownUntil - now)
+	local attackStateNow: string
+	if isChargingNow then
+		attackStateNow = "charging"
+	elseif attackCooldownRemaining > 0.05 then
+		attackStateNow = "cooldown"
+	elseif not attackEnergyEnough then
+		attackStateNow = "noEnergy"
+	else
+		attackStateNow = "ready"
+	end
+	HudController.setAttackStatus(attackStateNow, attackCooldownRemaining, attackEnergyEnough)
+	HudController.setChargeGauge(isChargingNow, chargeRatio, chargeStage)
+	InputController.setAttackStatus(attackStateNow, attackCooldownRemaining, attackEnergyEnough, chargeRatio)
 end)
 
 log(
-	"3단계 초기화 완료 — "
-		.. (if InputController.isMobile() then "모바일 조이스틱·점프·대시·실드 버튼" else "PC WASD·Shift 달리기·Q 대시·E 실드·Space 점프")
+	"4단계 초기화 완료 — "
+		.. (if InputController.isMobile() then "모바일 조이스틱·점프·대시·실드·공격 버튼, 무기 칩" else "PC WASD·Shift 달리기·Q 대시·E 실드·좌클릭 공격·1/2/3 무기·Space 점프")
 		.. " · 실드 "
 		.. tostring(Config.Energy.ShieldCost)
 		.. " ("
 		.. tostring(Config.Energy.ShieldDurationSeconds)
 		.. "초 유지 + "
 		.. tostring(Config.Energy.ShieldCooldownSeconds)
-		.. "초 대기) · 충전 구역 A 30/s · B/C 20/s"
+		.. "초 대기) · 충전 구역 A 30/s · B/C 20/s · 무기 "
+		.. tostring(#Config.WeaponOrder)
+		.. "종(BLASTER 25 · RAPID 8 · CHARGER 20~60)"
 )

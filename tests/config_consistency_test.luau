@@ -312,9 +312,10 @@ for _, name in Constants.Remotes.Functions do
 	check(remoteNames[name] ~= true, "Remote 이름이 Events·Functions 통틀어 고유: " .. name)
 	remoteNames[name] = true
 end
-checkEqual(remoteCount, 8, "정의된 Remote 총 개수 (Event 6 + Function 2)")
+checkEqual(remoteCount, 9, "정의된 Remote 총 개수 (Event 7 + Function 2 — 4단계 KillFeed 추가)")
 check(remoteNames[Constants.Remotes.Events.ActionRequest] == true, "ActionRequest Remote 정의 있음")
 check(remoteNames[Constants.Remotes.Events.ActionResponse] == true, "ActionResponse Remote 정의 있음")
+check(remoteNames[Constants.Remotes.Events.KillFeed] == true, "4단계 KillFeed Remote 정의 있음")
 
 for _, phaseName in Constants.MatchPhase do
 	check(#phaseName > 0, "MatchPhase 값 비어 있지 않음: " .. phaseName)
@@ -327,10 +328,11 @@ for _, actionName in Constants.Actions do
 	actionCount += 1
 	check(#actionName > 0, "Action 값 비어 있지 않음: " .. actionName)
 end
-checkEqual(actionCount, 6, "Action 종류 수")
+checkEqual(actionCount, 8, "Action 종류 수 (4단계 ChargeStart · ChargeCancel 추가)")
 check(Constants.Actions.Dash == "Dash" and Constants.Actions.Shield == "Shield" and Constants.Actions.Fire == "Fire", "대시·실드·발사 Action 이름")
 check(Constants.Actions.SwitchWeapon == "SwitchWeapon" and Constants.Actions.RequestState == "RequestState", "무기 전환·상태 요청 Action 이름")
 check(Constants.Actions.Sprint == "Sprint", "2단계 달리기 Action 이름")
+check(Constants.Actions.ChargeStart == "ChargeStart" and Constants.Actions.ChargeCancel == "ChargeCancel", "4단계 CHARGER 충전 Action 이름")
 
 local errorCount = 0
 local errorCodes: { [string]: boolean } = {}
@@ -361,8 +363,8 @@ check(Constants.Limits.ActionBurstCapacity == Config.Input.MaxActionsPerSecond, 
 
 -- ────────────────────────────── 9) 2단계 이동 · 대시 ──────────────────────────────
 print("[9] 2단계 이동(Movement) · 펄스 대시(Dash)")
-checkEqual(Config.Phase, 3, "Config.Phase")
-checkEqual(Config.Version, "0.3.0-phase3", "Config.Version")
+checkEqual(Config.Phase, 4, "Config.Phase")
+checkEqual(Config.Version, "0.4.0-phase4", "Config.Version")
 checkEqual(Constants.Version, Config.Version, "Constants.Version = Config.Version")
 
 local movement = Config.Movement
@@ -528,7 +530,106 @@ check(Constants.Attributes.ShieldRemaining == "Pulse_ShieldRemaining" and Consta
 check(Constants.Attributes.ShieldVisual == "Pulse_ShieldVisual" and Constants.Tags.ShieldVisual == "Pulse_ShieldVisual", "실드 3D 구체 속성·태그 키")
 check(Constants.Attributes.PulseColor == "Pulse_PulseColor", "플레이어 펄스 색 속성 키")
 check(Constants.Tags.EnergyZone == "Pulse_EnergyZone", "충전 구역 태그 키")
-checkEqual(Constants.Version, "0.3.0-phase3", "Constants.Version (3단계)")
+checkEqual(Constants.Version, "0.4.0-phase4", "Constants.Version (4단계)")
+
+-- ──────────── 12) 4단계 무기 3종 · 전투 · 점수 · 조작/UI ────────────
+print("[12] 4단계 무기 3종 · 전투 규칙 · 점수 · 조작/UI")
+local b4 = Config.getWeapon("BLASTER")
+local r4 = Config.getWeapon("RAPID")
+local c4 = Config.getWeapon("CHARGER")
+check(b4 ~= nil and r4 ~= nil and c4 ~= nil, "무기 3종 설정 존재(4단계)")
+if b4 ~= nil and r4 ~= nil and c4 ~= nil then
+	-- BLASTER: 균형형
+	checkEqual(b4.Range, 120, "BLASTER Range 120 (중거리)")
+	checkEqual(b4.FireRate, 2.5, "BLASTER FireRate 2.5/s")
+	checkEqual(b4.CooldownSeconds, 0.4, "BLASTER CooldownSeconds 0.4s")
+	checkEqual(b4.Damage, 25, "BLASTER Damage 25")
+	checkEqual(b4.EnergyCost, 5, "BLASTER EnergyCost 5")
+	checkEqual(b4.MinDamage, 25, "BLASTER MinDamage = Damage")
+	-- RAPID: 연속 공격형
+	checkEqual(r4.Range, 55, "RAPID Range 55 (짧은 사거리)")
+	checkEqual(r4.FireRate, 10, "RAPID FireRate 10/s")
+	checkEqual(r4.CooldownSeconds, 0.1, "RAPID CooldownSeconds 0.1s")
+	checkEqual(r4.Damage, 8, "RAPID Damage 8")
+	checkEqual(r4.EnergyCost, 3, "RAPID EnergyCost 3")
+	check(r4.SpreadDegrees > b4.SpreadDegrees, "RAPID 확산이 BLASTER보다 큼 (확산 " .. tostring(r4.SpreadDegrees) .. "°)")
+	-- CHARGER: 충전형
+	checkEqual(c4.Range, 200, "CHARGER Range 200 (긴 사거리)")
+	checkEqual(c4.FireRate, 0.8, "CHARGER FireRate 0.8/s")
+	checkEqual(c4.CooldownSeconds, 1.25, "CHARGER CooldownSeconds 1.25s")
+	checkEqual(c4.Damage, 60, "CHARGER 풀 충전 Damage 60")
+	checkEqual(c4.MinDamage, 20, "CHARGER 최소 충전 MinDamage 20")
+	checkEqual(c4.EnergyCost, 15, "CHARGER EnergyCost 15")
+	checkEqual(c4.ChargeTimeSeconds, 1.2, "CHARGER ChargeTimeSeconds 1.2s")
+	checkEqual(c4.ChargeCurveExponent, 2, "CHARGER ChargeCurveExponent 2 (제곱 곡선)")
+	check(c4.ChargeMoveMultiplier >= 0.75 and c4.ChargeMoveMultiplier <= 0.85, "CHARGER 충전 중 이동 배율 0.75~0.85 (" .. tostring(c4.ChargeMoveMultiplier) .. ")")
+	-- 충전 피해 곡선 미리보기: 0.25 → 22.5 · 0.5 → 30 · 1.0 → 60
+	local function previewChargeDamage(ratio: number): number
+		local scaled = c4.MinDamage + (c4.Damage - c4.MinDamage) * (ratio ^ c4.ChargeCurveExponent)
+		return math.floor(scaled * 10 + 0.5) / 10
+	end
+	checkEqual(previewChargeDamage(0.25), 22.5, "CHARGER 충전 25% 피해 22.5")
+	checkEqual(previewChargeDamage(0.5), 30, "CHARGER 충전 50% 피해 30")
+	checkEqual(previewChargeDamage(1), 60, "CHARGER 충전 100% 피해 60")
+	-- 발사 빔 색·굵기 분리
+	check(isHex(b4.TracerColor) and isHex(r4.TracerColor) and isHex(c4.TracerColor), "무기별 발사 빔 색 #RRGGBB")
+	check(b4.TracerWidth ~= r4.TracerWidth and r4.TracerWidth ~= c4.TracerWidth, "무기별 발사 빔 굵기 구분")
+	check(b4.TracerLifetime > 0 and r4.TracerLifetime > 0 and c4.TracerLifetime > 0, "발사 빔 표시 시간 양수")
+end
+
+-- 전투 공통 규칙
+local combat4 = Config.Combat
+check(combat4 ~= nil, "Config.Combat 존재")
+if combat4 ~= nil then
+	check(combat4.MaxAimMagnitude > 1 and combat4.MaxAimMagnitude <= 4, "Combat.MaxAimMagnitude 1~4 (" .. tostring(combat4.MaxAimMagnitude) .. ")")
+	check(combat4.TargetHitRadius > 0 and combat4.TargetHitRadius <= 3, "Combat.TargetHitRadius 0~3 studs (" .. tostring(combat4.TargetHitRadius) .. ")")
+	check(combat4.ChargeStage1Ratio == 0.25 and combat4.ChargeStage2Ratio == 0.5, "충전 단계 경계 25% · 50%")
+	check(combat4.FullChargeRatio == 1, "완충 경계 100%")
+	check(combat4.SwitchCooldownSeconds >= 0, "무기 교체 재사용 대기 0 이상")
+	check(type(combat4.SpreadEnabled) == "boolean", "SpreadEnabled boolean")
+end
+-- 점수
+local scoring4 = Config.Scoring
+check(scoring4 ~= nil, "Config.Scoring 존재")
+if scoring4 ~= nil then
+	checkEqual(scoring4.KillScore, 100, "처치 점수 KillScore 100")
+end
+
+-- UI (4단계: 공격 버튼·충전 게이지·처치/방어 알림 색·무기 칩)
+check(isHex(Config.UI.FireButtonColor), "공격 버튼 색 #RRGGBB")
+check(isHex(Config.UI.ChargeGaugeColor) and isHex(Config.UI.ChargeFullColor), "충전 게이지 색 #RRGGBB")
+check(isHex(Config.UI.KillFeedColor) and isHex(Config.UI.DeathFeedColor), "처치·사망 알림 색 #RRGGBB")
+check(isHex(Config.UI.ShieldBlockedColor) and isHex(Config.UI.ShieldDefendColor), "실드 차단·방어 알림 색 #RRGGBB")
+check(isHex(Config.UI.ScoreColor) and isHex(Config.UI.HitMarkerColor), "점수·히트마커 색 #RRGGBB")
+check(isHex(Config.UI.WeaponChipActiveColor), "무기 칩 강조 색 #RRGGBB")
+check(Config.UI.ChargeGaugeWidth > 0 and Config.UI.ChargeGaugeHeight > 0, "충전 게이지 크기 양수")
+check(Config.UI.WeaponChipWidth > 0 and Config.UI.WeaponChipHeight > 0, "무기 칩 크기 양수")
+check(Config.UI.TouchButtonSize >= 72 and Config.UI.TouchButtonSize <= 90, "공격 버튼은 터치 버튼과 같은 72px 안팎 (" .. tostring(Config.UI.TouchButtonSize) .. ")")
+check(Config.UI.FireButtonColor ~= Config.UI.JumpButtonColor and Config.UI.FireButtonColor ~= Config.UI.DashButtonColor and Config.UI.FireButtonColor ~= Config.UI.ShieldButtonColor, "공격 버튼 색이 점프·대시·실드 버튼과 다름")
+check(Config.UI.ShieldBlockedColor ~= Config.UI.ShieldDefendColor, "공격자 '실드에 막힘' 색과 방어자 '공격 방어' 색 구분")
+
+-- 입력 (4단계: PC 마우스 좌클릭 공격 · 1/2/3 무기 교체 · 모바일 공격/무기 전환 버튼)
+check(#Config.Input.Desktop.Fire == 1 and Config.Input.Desktop.Fire[1] == "MouseButton1", "PC 공격 키는 마우스 좌클릭(MouseButton1)")
+check(#Config.Input.Desktop.SwitchWeapon == 3, "PC 무기 교체 키 3개")
+check(contains(Config.Input.Desktop.SwitchWeapon, "1") and contains(Config.Input.Desktop.SwitchWeapon, "2") and contains(Config.Input.Desktop.SwitchWeapon, "3"), "PC 무기 교체 키는 1·2·3")
+check(Config.Input.Mobile.FireButton == true, "모바일 공격 버튼 사용")
+check(Config.Input.Mobile.SwitchWeaponButton == true, "모바일 무기 전환 버튼 사용")
+-- 키 충돌 없음: 모든 PC 키(마우스 포함)가 서로 다른 행동에만 쓰임
+local function keyOwner(keys: { string }, key: string): boolean
+	return contains(keys, key)
+end
+check(keyOwner(Config.Input.Desktop.Dash, "Q") and keyOwner(Config.Input.Desktop.Shield, "E"), "Q 대시 · E 실드 유지")
+check(not keyOwner(Config.Input.Desktop.Fire, "Q") and not keyOwner(Config.Input.Desktop.Fire, "E") and not keyOwner(Config.Input.Desktop.Fire, "Space"), "공격 키가 대시·실드·점프와 겹치지 않음")
+check(not keyOwner(Config.Input.Desktop.SwitchWeapon, "Q") and not keyOwner(Config.Input.Desktop.SwitchWeapon, "E") and not keyOwner(Config.Input.Desktop.SwitchWeapon, "W"), "무기 교체 키(1·2·3)가 이동·대시·실드와 겹치지 않음")
+
+-- Constants (4단계 신규 오류 코드 유지 · 속성·태그 키)
+check(Constants.Attributes.WeaponId == "Pulse_WeaponId", "무기 속성 키")
+check(Constants.Attributes.Charging == "Pulse_Charging", "4단계 충전 속성 키")
+check(Constants.Attributes.Kills == "Pulse_Kills" and Constants.Attributes.Deaths == "Pulse_Deaths", "4단계 처치·사망 속성 키")
+check(Constants.Attributes.Score == "Pulse_Score" and Constants.Attributes.Streak == "Pulse_Streak", "4단계 점수·연속 처치 속성 키")
+check(Constants.Errors.InvalidWeapon == "INVALID_WEAPON" and Constants.Errors.InvalidPayload == "INVALID_PAYLOAD", "전투 거부 코드 존재")
+check(Constants.Errors.NotEnoughEnergy == "NOT_ENOUGH_ENERGY" and Constants.Errors.OnCooldown == "ON_COOLDOWN", "전투 에너지·쿨다운 코드 존재")
+check(Constants.Errors.RateLimited == "RATE_LIMITED" and Constants.Errors.NotInMatch == "NOT_IN_MATCH", "전투 속도 제한·매치 코드 존재")
 
 -- ────────────────────────────── 결과 ──────────────────────────────
 print("────────────────────────────────────────")

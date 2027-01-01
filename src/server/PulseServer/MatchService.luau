@@ -49,6 +49,10 @@ local state: Types.MatchState = {
 local participants: { [number]: boolean } = {}
 local listeners: { Listener } = {}
 
+-- 4단계: 경기 종료 통계 요약을 돌려주는 함수(ScoreService.getSummary) — ScoreService.init이 등록합니다.
+export type SummaryProvider = () -> { [number]: any }
+local summaryProvider: SummaryProvider? = nil
+
 -- ────────────────────────────────────────────────────────────────
 -- 내부 도우미
 -- ────────────────────────────────────────────────────────────────
@@ -104,6 +108,7 @@ function MatchService.init(): ()
 	}
 	participants = {}
 	listeners = {}
+	summaryProvider = nil
 	print(
 		"[PulseServer] MatchService 초기화 — 기본 모드 "
 			.. (if defaultMode ~= nil then defaultMode.DisplayName else Config.DefaultMode)
@@ -268,6 +273,25 @@ function MatchService.tick(deltaSeconds: number): ()
 	if state.RemainingSeconds <= 0 then
 		MatchService.endMatch("TimeUp")
 	end
+end
+
+-- 4단계: 경기 종료 통계 요약 제공자 등록(ScoreService가 연결). nil이면 해제합니다.
+function MatchService.setSummaryProvider(provider: SummaryProvider?): ()
+	summaryProvider = provider
+end
+
+-- 4단계: 플레이어별 경기 통계 요약(ScoreService.getSummary 결과). 제공자가 없으면 nil.
+function MatchService.getSummary(): { [number]: any }?
+	local provider = summaryProvider
+	if provider == nil then
+		return nil
+	end
+	local ok, result = pcall(provider)
+	if not ok then
+		warn("[PulseServer] MatchService 통계 요약 오류: " .. tostring(result))
+		return nil
+	end
+	return result :: { [number]: any }
 end
 
 -- 상태 변경 구독. 반환된 함수를 부르면 구독을 해제합니다.

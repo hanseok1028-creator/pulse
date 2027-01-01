@@ -25,12 +25,20 @@
 	  · 실드(40): 서버가 지속 3.5초 + 종료 후 재사용 대기 2.5초를 관리하고, 활성 중에는
 	    캐릭터에 3D 실드 구체(ShieldVisualService)를 붙이며 공격 차단 판정(CombatService.validateHit)이 피해 0 · blocked.
 	  · 충전 구역 A/B/C: Workspace.PulseEnergyZones 파트 3곳 + 매 프레임 좌표 판정 + 구역 안이면 추가 회복,
-	    구역 밖이면 즉시 중단. 점유 인원(OccupiedCount)에 따라 파트 밝기·투명도·라벨이 바뀝니다.
+	    구역 밖이면 즉시 중단. 점유 인원(OccupiedCount)에 따라 파트 밝기·투명도·라벨이 바뀜니다.
 	  · 이동·달리기·점프·대시는 실드 중에도 그대로 동작합니다(이동 속도를 바꾸지 않음).
 
+	4단계에서 붙은 것 (무기 3종 · 서버 전투 · 실드 연동 · 점수)
+	  · CombatService: Fire(토큰 버킷 · 무기별 쿨다운 · 방향 검증 · 벽 레이캐스트 · 대상 판정 · TakeDamage),
+	    CHARGER 서버 충전(ChargeStart → Fire), SwitchWeapon, 실드 차단 시 공격자·방어자 양쪽 피드백.
+	  · ScoreService: 플레이어별 처치·사망·점수·연속 처치·피해량·명중·실드 방어 기록,
+	    킬 피드(KillFeed RemoteEvent FireAllClients), 경기 종료 통계 요약(getSummary · MatchService 연동).
+	  · Heartbeat: 대시·사망 시 진행 중인 CHARGER 충전 자동 취소, 상태 변경 시 PlayerStateChanged에
+	    무기·공격 상태·충전 비율·점수 포함.
+
 	자식 ModuleScript:
-	    DataService · MapService · EnergyService · MovementService · MatchService · CombatService ·
-	    ShieldVisualService · ActionService
+	    DataService · MapService · EnergyService · MovementService · MatchService · ScoreService ·
+	    CombatService · ShieldVisualService · ActionService
 ]]--
 
 local Players = game:GetService("Players")
@@ -46,6 +54,7 @@ local MapService = require(script:WaitForChild("MapService"))
 local EnergyService = require(script:WaitForChild("EnergyService"))
 local MovementService = require(script:WaitForChild("MovementService"))
 local MatchService = require(script:WaitForChild("MatchService"))
+local ScoreService = require(script:WaitForChild("ScoreService"))
 local CombatService = require(script:WaitForChild("CombatService"))
 local ShieldVisualService = require(script:WaitForChild("ShieldVisualService"))
 local ActionService = require(script:WaitForChild("ActionService"))
@@ -71,15 +80,18 @@ local actionRequest = Net.ensureRemoteEvent(Constants.Remotes.Events.ActionReque
 local actionResponse = Net.ensureRemoteEvent(Constants.Remotes.Events.ActionResponse)
 local matchStateChanged = Net.ensureRemoteEvent(Constants.Remotes.Events.MatchStateChanged)
 local playerStateChanged = Net.ensureRemoteEvent(Constants.Remotes.Events.PlayerStateChanged)
+local combatFeedback = Net.ensureRemoteEvent(Constants.Remotes.Events.CombatFeedback)
+local killFeed = Net.ensureRemoteEvent(Constants.Remotes.Events.KillFeed)
 
 -- ────────────────────────────── 3) 서비스 초기화 ──────────────────────────────
--- 순서 중요: Data → Map → Energy → Movement → Match → Combat → ShieldVisual → Action
+-- 순서 중요: Data → Map → Energy → Movement → Match → Score → Combat → ShieldVisual → Action
 
 DataService.init()
 MapService.init()
 EnergyService.init()
 MovementService.init()
 MatchService.init()
+ScoreService.init()
 CombatService.init()
 ShieldVisualService.init()
 ActionService.init()
@@ -108,6 +120,15 @@ local function sendPlayerState(player: Player): ()
 	local chargingRate = if zoneLabel ~= nil then Config.Energy.AutoRegenPerSecond + zoneRegen else 0
 	local isCharging = zoneLabel ~= nil and entry.Current < entry.Max
 
+	-- 4단계: 무기·공격 상태·충전·점수
+	local weaponId = CombatService.getWeaponId(player)
+	local charging = CombatService.isCharging(player)
+	local chargeRatio = if charging then CombatService.getChargeRatio(player, time) else 0
+	local chargeStage = if charging then CombatService.getChargeStage(chargeRatio) else 0
+	local attackState = CombatService.getAttackState(player, time)
+	local attackCooldownRemaining = CombatService.getCooldownRemaining(player, time)
+	local stats = ScoreService.getStats(player)
+
 	-- 서버 값 확인용 속성 (Studio Explorer에서도 보임)
 	player:SetAttribute(Constants.Attributes.Energy, entry.Current)
 	player:SetAttribute(Constants.Attributes.MaxEnergy, entry.Max)
@@ -118,6 +139,12 @@ local function sendPlayerState(player: Player): ()
 	player:SetAttribute(Constants.Attributes.ChargingRate, zoneRegen)
 	player:SetAttribute(Constants.Attributes.Sprinting, snapshot.Sprinting)
 	player:SetAttribute(Constants.Attributes.Dashing, snapshot.Dashing)
+	player:SetAttribute(Constants.Attributes.WeaponId, weaponId)
+	player:SetAttribute(Constants.Attributes.Charging, charging)
+	player:SetAttribute(Constants.Attributes.Kills, stats.kills)
+	player:SetAttribute(Constants.Attributes.Deaths, stats.deaths)
+	player:SetAttribute(Constants.Attributes.Score, stats.score)
+	player:SetAttribute(Constants.Attributes.Streak, stats.streak)
 
 	playerStateChanged:FireClient(player, {
 		userId = player.UserId,
@@ -138,6 +165,17 @@ local function sendPlayerState(player: Player): ()
 		chargingRate = chargingRate,
 		zoneRegenPerSecond = zoneRegen,
 		isCharging = isCharging,
+		weaponId = weaponId,
+		charging = charging,
+		chargeRatio = chargeRatio,
+		chargeStage = chargeStage,
+		attackState = attackState,
+		attackCooldownRemaining = attackCooldownRemaining,
+		kills = stats.kills,
+		deaths = stats.deaths,
+		score = stats.score,
+		streak = stats.streak,
+		maxStreak = stats.maxStreak,
 	})
 end
 
@@ -160,6 +198,22 @@ end)
 
 MatchService.onChanged(function(matchState: any)
 	matchStateChanged:FireAllClients(matchState)
+end)
+
+-- 4단계: CombatService 피드백(공격자·방어자·피격자 개인) · 전체 방송(처치) · 상태 변경 알림
+CombatService.setFeedbackListener(function(player: Player, feedback: any)
+	combatFeedback:FireClient(player, feedback)
+end)
+CombatService.setBroadcastListener(function(feedback: any)
+	combatFeedback:FireAllClients(feedback)
+end)
+CombatService.setNotifier(function(player: Player)
+	sendPlayerState(player)
+end)
+
+-- 4단계: 처치 알림(킬 피드) — ScoreService가 처치를 기록하면 모든 클라이언트에 보냅니다.
+ScoreService.setKillFeedListener(function(entry: any)
+	killFeed:FireAllClients(entry)
 end)
 
 -- 3단계: RequestState 요청이 오면 ActionService가 이 함수로 현재 상태 스냅샷을 보냅니다.
@@ -209,6 +263,11 @@ RunService.Heartbeat:Connect(function(deltaSeconds: number)
 			EnergyService.deactivateShield(player)
 		end
 
+		-- 4단계: 대시·사망·캐릭터 제거 시 진행 중인 CHARGER 충전을 취소합니다.
+		if CombatService.isCharging(player) and (not alive or rootPart == nil or MovementService.isDashing(player)) then
+			CombatService.cancelCharge(player)
+		end
+
 		-- 충전 구역 판정: 매치 상태와 무관하게 매 프레임 HumanoidRootPart 위치로 검사합니다.
 		local zone: Types.EnergyZoneSpec? = nil
 		if alive and rootPart ~= nil then
@@ -253,6 +312,9 @@ local function onCharacterSpawned(player: Player): ()
 	ShieldVisualService.detach(player)
 	MovementService.onCharacterAdded(player)
 	EnergyService.resetForRespawn(player)
+	-- 4단계: 무기 충전·쿨다운 정리 + 사망 표시 해제(누적 점수는 유지)
+	CombatService.onCharacterAdded(player)
+	ScoreService.resetForRespawn(player)
 	log("캐릭터 스폰 준비 — " .. player.Name .. " (걷기 " .. tostring(Config.Movement.WalkSpeed) .. ", 점프 " .. tostring(Config.Movement.JumpPower) .. ")")
 end
 
@@ -265,6 +327,8 @@ local function onPlayerAdded(player: Player): ()
 	player:SetAttribute(Constants.Attributes.PulseColor, profile.PulseColor)
 	EnergyService.ensure(player)
 	MovementService.ensure(player)
+	CombatService.ensure(player)
+	ScoreService.ensure(player)
 	lastZoneLabel[player.UserId] = ""
 
 	if player.Character ~= nil then
@@ -300,10 +364,12 @@ local function onPlayerRemoving(player: Player): ()
 		playerConnections[player.UserId] = nil
 	end
 	MatchService.unregisterPlayer(player)
-	-- 3D 실드 구체 → 이동 → 에너지·실드 상태 순으로 정리합니다.
+	-- 3D 실드 구체 → 전투(충전·쿨다운, 이동 배율 원복) → 이동 → 에너지·실드 → 점수 순으로 정리합니다.
 	ShieldVisualService.detach(player)
+	CombatService.remove(player)
 	MovementService.remove(player)
 	EnergyService.remove(player)
+	ScoreService.remove(player)
 	lastZoneLabel[player.UserId] = nil
 	DataService.releaseProfile(player)
 	-- 퇴장한 플레이어가 쓰던 충전 구역 점유 표시를 즉시 정리합니다.
@@ -322,8 +388,8 @@ local function respond(player: Player, response: { [string]: any }): ()
 	actionResponse:FireClient(player, response)
 end
 
--- 3단계: 요청 검증·분배는 ActionService가 맡습니다(형식 검사 → 허용 Action → payload 키 검사 →
--- 속도 제한 → Dash/Sprint/Shield/RequestState 처리, Fire/SwitchWeapon은 4단계 예정).
+-- 3~4단계: 요청 검증·분배는 ActionService가 맡습니다(형식 검사 → 허용 Action → payload 키 검사 →
+-- 속도 제한 → Dash/Sprint/Shield/Fire/ChargeStart/ChargeCancel/SwitchWeapon/RequestState 처리).
 actionRequest.OnServerEvent:Connect(function(player: Player, request: any)
 	local ok, response = pcall(ActionService.handle, player, request)
 	if not ok then
@@ -348,8 +414,10 @@ game:BindToClose(function()
 		end
 		MatchService.unregisterPlayer(player)
 		ShieldVisualService.detach(player)
+		CombatService.remove(player)
 		MovementService.remove(player)
 		EnergyService.remove(player)
+		ScoreService.remove(player)
 		DataService.releaseProfile(player)
 	end
 	MapService.resetZoneOccupancy()
@@ -359,7 +427,7 @@ end)
 
 Net.setServerReady(true)
 log(
-	"3단계 초기화 완료 — PULSE v"
+	"4단계 초기화 완료 — PULSE v"
 		.. Config.Version
 		.. " / 걷기 "
 		.. tostring(Config.Movement.WalkSpeed)
@@ -383,6 +451,10 @@ log(
 		.. tostring(Config.Energy.ShieldCooldownSeconds)
 		.. "초) / 충전 구역 "
 		.. tostring(#Config.Maps.GRID.EnergyZones)
-		.. "곳(A 30/s · B/C 20/s) / 맵 "
+		.. "곳(A 30/s · B/C 20/s) / 무기 "
+		.. tostring(#Config.WeaponOrder)
+		.. "종(BLASTER 25 · RAPID 8 · CHARGER 20~60) · 처치 점수 "
+		.. tostring(Config.Scoring.KillScore)
+		.. " / 맵 "
 		.. tostring(MapService.getCurrentMapId())
 )

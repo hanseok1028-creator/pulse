@@ -14,7 +14,15 @@
 	     에너지 40 NOT_ENOUGH_ENERGY → 40 차감 + 실드 활성).
 	  · 요청마다 허용된 payload 키만 받습니다. 예를 들어 Shield에 { energy = 999 } 같은
 	    값을 끼워 넣으면 INVALID_PAYLOAD로 즉시 거부하고 에너지는 그대로 둡니다.
-	  · Fire · SwitchWeapon은 이번 단계 범위 밖(무기 전투는 4단계)이라 NOT_IMPLEMENTED_PHASE_3로 응답합니다.
+
+	4단계에서 바뀐 점 (무기 · 전투 · 점수)
+	  · Fire: payload 허용 키는 direction 하나뿐입니다. damage · hitPlayer · charge · energy 같은
+	    조작 필드가 하나라도 있으면 INVALID_PAYLOAD로 즉시 거부합니다(파싱조차 하지 않음).
+	    실제 판정은 CombatService.requestFire가 서버 시각·서버 충전 기록·레이캐스트로 다시 계산합니다.
+	  · ChargeStart / ChargeCancel: payload 없음. CHARGER 충전 시작·취소(서버가 시작 시각 기록).
+	  · SwitchWeapon: payload 허용 키는 weaponId 하나. "BLASTER" | "RAPID" | "CHARGER"만 통과.
+	  · 토큰 버킷은 Dash(무빙) · Shield(에너지) · Fire/ChargeStart/ChargeCancel/SwitchWeapon(전투)이
+	    각자의 버킷으로 검사하고, Sprint는 MovementService.checkRateLimit을 씁니다.
 
 	원칙
 	  · 클라이언트가 보낸 에너지·피해량·명중 여부를 믿지 않습니다. 여기서는 "의도"만 받고
@@ -42,6 +50,8 @@ local KNOWN_ACTIONS: { [string]: boolean } = {
 	[Constants.Actions.Shield] = true,
 	[Constants.Actions.Fire] = true,
 	[Constants.Actions.SwitchWeapon] = true,
+	[Constants.Actions.ChargeStart] = true,
+	[Constants.Actions.ChargeCancel] = true,
 }
 
 -- 액션별로 허용하는 payload 키. 이 목록에 없는 키가 하나라도 있으면 INVALID_PAYLOAD로 거부합니다.
@@ -49,6 +59,11 @@ local ALLOWED_PAYLOAD_KEYS: { [string]: { [string]: boolean } } = {
 	[Constants.Actions.Dash] = { direction = true },
 	[Constants.Actions.Sprint] = { sprinting = true },
 	[Constants.Actions.Shield] = {},
+	-- 4단계: 클라이언트는 방향·무기 id만 보낼 수 있습니다(damage·charge·hitPlayer·energy 등은 거부)
+	[Constants.Actions.Fire] = { direction = true },
+	[Constants.Actions.SwitchWeapon] = { weaponId = true },
+	[Constants.Actions.ChargeStart] = {},
+	[Constants.Actions.ChargeCancel] = {},
 }
 
 -- ────────────────────────────────────────────────────────────────
@@ -91,7 +106,9 @@ end
 
 function ActionService.init(): ()
 	stateNotifier = nil
-	print("[PulseServer] ActionService 초기화 — ActionRequest 검증·분배 준비(Dash · Sprint · Shield · RequestState)")
+	print(
+		"[PulseServer] ActionService 초기화 — ActionRequest 검증·분배 준비(Dash · Sprint · Shield · Fire · SwitchWeapon · ChargeStart · ChargeCancel · RequestState)"
+	)
 end
 
 function ActionService.setStateNotifier(notifier: StateNotifier?): ()
@@ -127,6 +144,7 @@ function ActionService.handle(player: Player, request: any, atTime: number?): { 
 			action = action,
 			energy = entry.Current,
 			maxEnergy = entry.Max,
+			weaponId = CombatService.getWeaponId(player),
 		}
 	end
 
@@ -143,8 +161,9 @@ function ActionService.handle(player: Player, request: any, atTime: number?): { 
 		end
 	end
 
-	-- 5) 요청 속도 제한 — Dash는 MovementService 내부 버킷, Shield는 EnergyService 내부 버킷에서 셉니다.
-	if action ~= Constants.Actions.Dash and action ~= Constants.Actions.Shield then
+	-- 5) 요청 속도 제한 — Dash·Shield·전투(Fire 등)는 각 서비스 내부 버킷에서 셉니다.
+	--    여기서는 Sprint만 MovementService 토큰 버킷으로 검사합니다.
+	if action == Constants.Actions.Sprint then
 		if not MovementService.checkRateLimit(player, atTime) then
 			return { ok = false, code = Constants.Errors.RateLimited, action = action }
 		end
@@ -189,8 +208,78 @@ function ActionService.handle(player: Player, request: any, atTime: number?): { 
 		}
 	end
 
-	-- 9) Fire · SwitchWeapon: 무기 전투는 4단계 — 이번 단계에서는 구현하지 않습니다.
-	return { ok = false, code = Constants.Errors.NotImplementedPhase3, action = action }
+	-- 9) Fire (4단계) — 클라이언트는 direction만 보낼 수 있습니다(그 외 키는 4)에서 이미 거부).
+	if action == Constants.Actions.Fire then
+		local direction: any = nil
+		if payload ~= nil then
+			local directionTable, directionOk = readDirection(payload)
+			if not directionOk then
+				return { ok = false, code = Constants.Errors.InvalidDirection, action = action }
+			end
+			direction = directionTable
+		end
+		local ok, code, info = CombatService.requestFire(player, direction, atTime)
+		local response: { [string]: any } = {
+			ok = ok,
+			code = code,
+			action = action,
+			weaponId = CombatService.getWeaponId(player),
+			energy = EnergyService.getCurrent(player),
+			cooldownRemaining = CombatService.getCooldownRemaining(player, atTime),
+		}
+		if info ~= nil then
+			response.hit = info.hit
+			response.blocked = info.blocked
+			response.killed = info.killed
+			response.damage = info.damage
+			response.targetUserId = info.targetUserId
+			response.chargeRatio = info.chargeRatio
+			response.chargeStage = info.chargeStage
+			response.distance = info.distance
+			response.direction = info.direction
+		end
+		return response
+	end
+
+	-- 10) ChargeStart / ChargeCancel (4단계 — CHARGER 충전 · payload 없음)
+	if action == Constants.Actions.ChargeStart then
+		local ok, code = CombatService.requestChargeStart(player, atTime)
+		return {
+			ok = ok,
+			code = code,
+			action = action,
+			weaponId = CombatService.getWeaponId(player),
+			charging = CombatService.isCharging(player),
+			chargeRatio = CombatService.getChargeRatio(player, atTime),
+		}
+	end
+	if action == Constants.Actions.ChargeCancel then
+		local ok, code = CombatService.requestChargeCancel(player, atTime)
+		return {
+			ok = ok,
+			code = code,
+			action = action,
+			charging = CombatService.isCharging(player),
+		}
+	end
+
+	-- 11) SwitchWeapon (4단계 — payload.weaponId만 허용)
+	if action == Constants.Actions.SwitchWeapon then
+		local weaponId: any = nil
+		if payload ~= nil then
+			weaponId = payload.weaponId
+		end
+		local ok, code = CombatService.requestSwitchWeapon(player, weaponId, atTime)
+		return {
+			ok = ok,
+			code = code,
+			action = action,
+			weaponId = CombatService.getWeaponId(player),
+			charging = CombatService.isCharging(player),
+		}
+	end
+
+	return { ok = false, code = Constants.Errors.UnknownAction, action = action }
 end
 
 return ActionService

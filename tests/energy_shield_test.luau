@@ -30,6 +30,7 @@ local Constants = __M.Constants
 local EnergyService = __M.EnergyService
 local MovementService = __M.MovementService
 local MatchService = __M.MatchService
+local ScoreService = __M.ScoreService
 local CombatService = __M.CombatService
 local MapService = __M.MapService
 local ShieldVisualService = __M.ShieldVisualService
@@ -84,6 +85,7 @@ end
 EnergyService.init()
 MovementService.init()
 MatchService.init()
+ScoreService.init()
 MapService.init()
 ShieldVisualService.init()
 ActionService.init()
@@ -170,8 +172,8 @@ end
 print("[0] 설정 검증 · 충전 구역 시각 파트 3곳 생성")
 local valid, issues = Config.validate()
 check("Config.validate() 통과", valid == true, #issues)
-checkEq("Config.Phase", Config.Phase, 3)
-checkEq("Config.Version", Config.Version, "0.3.0-phase3")
+checkEq("Config.Phase", Config.Phase, 4)
+checkEq("Config.Version", Config.Version, "0.4.0-phase4")
 checkEq("최대 에너지", Config.Energy.Max, 100)
 checkEq("기본 자동 회복", Config.Energy.AutoRegenPerSecond, 10)
 checkEq("자동 회복 지연", Config.Energy.AutoRegenDelaySeconds, 2.5)
@@ -591,9 +593,13 @@ local r9 = ActionService.handle(p11.player, { action = "Dash", payload = { direc
 check("Dash 방향 형식 오류 → INVALID_DIRECTION", r9.ok == false and r9.code == Constants.Errors.InvalidDirection, r9.code)
 checkEq("잘못된 Dash 후 에너지 100 유지", EnergyService.getCurrent(p11.player), 100)
 local r10 = ActionService.handle(p11.player, { action = "Fire" }, 8100.0)
-check("Fire → NOT_IMPLEMENTED_PHASE_3 (4단계 예정)", r10.ok == false and r10.code == Constants.Errors.NotImplementedPhase3, r10.code)
+check("매치 진행 전 Fire → NOT_IN_MATCH (4단계부터 Fire 처리)", r10.ok == false and r10.code == Constants.Errors.NotInMatch, r10.code)
 local r11 = ActionService.handle(p11.player, { action = "SwitchWeapon", payload = { weaponId = "CHARGER" } }, 8100.0)
-check("SwitchWeapon → NOT_IMPLEMENTED_PHASE_3", r11.ok == false and r11.code == Constants.Errors.NotImplementedPhase3, r11.code)
+check("SwitchWeapon(CHARGER) → ACCEPTED (4단계)", r11.ok == true and r11.code == Constants.Errors.Accepted and r11.weaponId == "CHARGER", r11.code)
+local r11b = ActionService.handle(p11.player, { action = "SwitchWeapon", payload = { weaponId = "NOPE" } }, 8100.01)
+check("잘못된 무기 id → INVALID_WEAPON", r11b.ok == false and r11b.code == Constants.Errors.InvalidWeapon, r11b.code)
+local r11c = ActionService.handle(p11.player, { action = "SwitchWeapon", payload = { weaponId = "BLASTER", damage = 999 } }, 8100.02)
+check("SwitchWeapon 조작 payload → INVALID_PAYLOAD", r11c.ok == false and r11c.code == Constants.Errors.InvalidPayload, r11c.code)
 
 -- Shield 토큰 버킷: 같은 시각 20회 버스트 → 승인 1 + ALREADY_SHIELDED 19, 21번째 RATE_LIMITED
 local p12 = makeTestPlayer(241)

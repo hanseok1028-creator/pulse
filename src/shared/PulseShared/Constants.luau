@@ -19,7 +19,7 @@
 
 local Constants = {}
 
-Constants.Version = "0.3.0-phase3"
+Constants.Version = "0.4.0-phase4"
 
 -- ────────────────────────────────────────────────────────────────
 -- Remote 이름
@@ -44,8 +44,11 @@ local Events: NameTable = {
 	-- 서버 → 클라이언트: 플레이어 상태 변경 알림 (에너지·실드·무기·점수)
 	PlayerStateChanged = "Pulse_PlayerStateChanged",
 
-	-- 서버 → 클라이언트: 전투 연출용 피드백 (피격, 제거, 부활 등)
+	-- 서버 → 클라이언트: 전투 연출용 피드백 (피격, 제거, 부활, 실드 차단 등)
 	CombatFeedback = "Pulse_CombatFeedback",
+
+	-- 4단계: 서버 → 모든 클라이언트: 처치 알림(킬피드 — 킬러/피해자/무기/연속 처치)
+	KillFeed = "Pulse_KillFeed",
 
 	-- 서버 → 클라이언트: 짧은 안내 문구 (알림)
 	Notification = "Pulse_Notification",
@@ -88,8 +91,10 @@ Constants.Actions = {
 	Dash = "Dash",
 	Sprint = "Sprint", -- 2단계: 달리기 시작/해제 (payload.sprinting = boolean)
 	Shield = "Shield",
-	Fire = "Fire",
-	SwitchWeapon = "SwitchWeapon",
+	Fire = "Fire", -- 4단계: 발사 (payload.direction = { X, Y, Z })
+	SwitchWeapon = "SwitchWeapon", -- 4단계: 무기 교체 (payload.weaponId = "BLASTER"|"RAPID"|"CHARGER")
+	ChargeStart = "ChargeStart", -- 4단계: CHARGER 충전 시작 (payload 없음 · 서버가 시작 시각을 기록)
+	ChargeCancel = "ChargeCancel", -- 4단계: CHARGER 충전 취소 (발사하지 않고 해제)
 	RequestState = "RequestState",
 }
 
@@ -114,6 +119,12 @@ Constants.Attributes = {
 	IsAlive = "Pulse_IsAlive",
 	Sprinting = "Pulse_Sprinting",
 	Dashing = "Pulse_Dashing",
+	-- 4단계: 전투·점수 상태
+	Charging = "Pulse_Charging", -- CHARGER 충전 중 여부(boolean)
+	Kills = "Pulse_Kills", -- 처치 수
+	Deaths = "Pulse_Deaths", -- 사망 수
+	Score = "Pulse_Score", -- 점수
+	Streak = "Pulse_Streak", -- 현재 연속 처치 수
 
 	-- 맵 파트에 붙는 값
 	ZoneId = "Pulse_ZoneId",

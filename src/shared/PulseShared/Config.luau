@@ -16,6 +16,10 @@
 
 	3단계(v0.3.0-phase3): 펄스 에너지·실드(지속시간/재사용 대기/3D 구체 크기)·
 	충전 구역 A/B/C(라벨·위치·회전 속도·색상)와 실드 버튼/충전 표시용 UI 색·크기를 정비했습니다.
+
+	4단계(v0.4.0-phase4): 무기 3종(BLASTER · RAPID · CHARGER)의 발사 쿨다운·최소/최대 피해·
+	충전(시간·곡선·이동 배율)·발사 빔 색/굵기, 전투 공통 규칙(확산·명중 반경·충전 단계),
+	점수(처치 점수), 공격 버튼·충전 게이지·처치/방어 알림 색을 추가했습니다.
 ]]
 
 local Config = {}
@@ -38,8 +42,8 @@ local Game: GameInfo = {
 	Platforms = { "Mobile", "PC" },
 }
 
-Config.Version = "0.3.0-phase3"
-Config.Phase = 3
+Config.Version = "0.4.0-phase4"
+Config.Phase = 4
 Config.Game = Game
 
 -- 모든 "행동 요청"(대시·달리기 등)의 1인당 초당 요청 상한.
@@ -189,10 +193,13 @@ Config.Appearance = Appearance
 
 -- ────────────────────────────────────────────────────────────────
 -- 3. 무기 3종 (BLASTER / RAPID / CHARGER) — 공정 밸런스, 특징 분리
---    · FireRate      : 초당 발사 수 (shots/sec)
---    · ProjectileSpeed / Range : studs, studs/sec
---    · EnergyCost    : 발사 1회 소모 에너지
---    · ChargeTimeSeconds : 0이면 즉시 발사, > 0이면 누른 뒤 이 시간만큼 충전 후 발사
+--    · FireRate / CooldownSeconds : 초당 발사 수 · 발사 간 최소 간격(서버가 강제)
+--    · ProjectileSpeed / Range    : studs/s, studs (참고·연출·사거리)
+--    · EnergyCost                 : 발사 1회 소모 에너지
+--    · ChargeTimeSeconds          : 0이면 즉시 발사, > 0이면 누른 뒤 이 시간만큼 충전해야 최대 피해
+--    · MinDamage → Damage         : 충전 비율(0~1)에 따라 ChargeCurveExponent 곡선으로 스케일
+--    · ChargeMoveMultiplier       : 충전 중 이동 속도 배율(1 = 변화 없음)
+--    · 전원 동일 성능 (현금·코인 강화 필드 없음)
 -- ────────────────────────────────────────────────────────────────
 
 type WeaponSpec = {
@@ -201,13 +208,20 @@ type WeaponSpec = {
 	Role: string,
 	Description: string,
 	Damage: number,
+	MinDamage: number,
 	FireRate: number,
+	CooldownSeconds: number,
 	ProjectileSpeed: number,
 	Range: number,
 	EnergyCost: number,
 	SpreadDegrees: number,
 	ProjectileRadius: number,
 	ChargeTimeSeconds: number,
+	ChargeCurveExponent: number,
+	ChargeMoveMultiplier: number,
+	TracerColor: string,
+	TracerWidth: number,
+	TracerLifetime: number,
 }
 
 local Weapons: { [string]: WeaponSpec } = {
@@ -217,13 +231,20 @@ local Weapons: { [string]: WeaponSpec } = {
 		Role = "균형형",
 		Description = "중거리에서 안정적으로 연사하는 기본 무기. 어떤 상황에서도 무난합니다.",
 		Damage = 25,
+		MinDamage = 25,
 		FireRate = 2.5,
+		CooldownSeconds = 0.4,
 		ProjectileSpeed = 120,
 		Range = 120,
 		EnergyCost = 5,
 		SpreadDegrees = 0.8,
 		ProjectileRadius = 0.6,
 		ChargeTimeSeconds = 0,
+		ChargeCurveExponent = 1,
+		ChargeMoveMultiplier = 1,
+		TracerColor = "#22D3EE",
+		TracerWidth = 0.35,
+		TracerLifetime = 0.12,
 	},
 	RAPID = {
 		Id = "RAPID",
@@ -231,13 +252,20 @@ local Weapons: { [string]: WeaponSpec } = {
 		Role = "근접 연사형",
 		Description = "짧은 사거리에서 빠르게 쏟아붓습니다. 대신 에너지 소모가 큽니다.",
 		Damage = 8,
+		MinDamage = 8,
 		FireRate = 10,
+		CooldownSeconds = 0.1,
 		ProjectileSpeed = 140,
 		Range = 55,
 		EnergyCost = 3,
 		SpreadDegrees = 3.5,
 		ProjectileRadius = 0.4,
 		ChargeTimeSeconds = 0,
+		ChargeCurveExponent = 1,
+		ChargeMoveMultiplier = 1,
+		TracerColor = "#F59E0B",
+		TracerWidth = 0.2,
+		TracerLifetime = 0.07,
 	},
 	CHARGER = {
 		Id = "CHARGER",
@@ -245,19 +273,67 @@ local Weapons: { [string]: WeaponSpec } = {
 		Role = "고위력 저격형",
 		Description = "잠시 충전한 뒤 강한 한 발을 쏩니다. 맞히면 큰 피해를 줍니다.",
 		Damage = 60,
+		MinDamage = 20,
 		FireRate = 0.8,
+		CooldownSeconds = 1.25,
 		ProjectileSpeed = 220,
 		Range = 200,
 		EnergyCost = 15,
 		SpreadDegrees = 0.2,
 		ProjectileRadius = 0.5,
 		ChargeTimeSeconds = 1.2,
+		ChargeCurveExponent = 2,
+		ChargeMoveMultiplier = 0.8,
+		TracerColor = "#A78BFA",
+		TracerWidth = 0.6,
+		TracerLifetime = 0.2,
 	},
 }
 
 Config.Weapons = Weapons
 Config.WeaponOrder = { "BLASTER", "RAPID", "CHARGER" }
 Config.DefaultWeapon = "BLASTER"
+
+-- ────────────────────────────────────────────────────────────────
+-- 3-1. 전투 공통 규칙 · 점수 (4단계 — 서버 권위 판정)
+--    · MaxAimMagnitude   : 클라이언트가 보낸 조준 방향 벡터 길이 상한(단위 벡터 1 + 여유)
+--    · TargetHitRadius   : 조준선(레이)에서 캐릭터 중심까지 이 거리 안이면 명중(studs)
+--    · ChargeStage1/2/FullRatio : CHARGER 충전 단계 경계(충전 비율 0~1)
+--    · SwitchCooldownSeconds    : 무기 교체 후 다시 교체할 때까지의 최소 간격(초)
+--    · SpreadEnabled     : 서버가 결정적 확산(SpreadDegrees)을 적용할지 여부
+-- ────────────────────────────────────────────────────────────────
+
+type CombatConfig = {
+	MaxAimMagnitude: number,
+	TargetHitRadius: number,
+	ChargeStage1Ratio: number,
+	ChargeStage2Ratio: number,
+	FullChargeRatio: number,
+	SwitchCooldownSeconds: number,
+	SpreadEnabled: boolean,
+}
+
+local Combat: CombatConfig = {
+	MaxAimMagnitude = 2,
+	TargetHitRadius = 2.4,
+	ChargeStage1Ratio = 0.25,
+	ChargeStage2Ratio = 0.5,
+	FullChargeRatio = 1.0,
+	SwitchCooldownSeconds = 0.2,
+	SpreadEnabled = true,
+}
+
+Config.Combat = Combat
+
+type ScoringConfig = {
+	KillScore: number,
+}
+
+local Scoring: ScoringConfig = {
+	KillScore = 100, -- 처치 1회 점수 (자해·자살에는 지급하지 않음)
+}
+
+Config.Scoring = Scoring
 
 -- ────────────────────────────────────────────────────────────────
 -- 4. 게임 모드 4종 (FFA / Duel / Duo / Practice)
@@ -591,6 +667,21 @@ type UIConfig = {
 	TouchButtonDisabledColor: string,
 	CooldownOverlayColor: string,
 	JoystickKnobSize: number,
+	-- 4단계: 공격 버튼·CHARGER 충전 게이지·처치/방어 알림·무기 칩
+	FireButtonColor: string,
+	ChargeGaugeWidth: number,
+	ChargeGaugeHeight: number,
+	ChargeGaugeColor: string,
+	ChargeFullColor: string,
+	KillFeedColor: string,
+	DeathFeedColor: string,
+	ShieldBlockedColor: string,
+	ShieldDefendColor: string,
+	ScoreColor: string,
+	HitMarkerColor: string,
+	WeaponChipWidth: number,
+	WeaponChipHeight: number,
+	WeaponChipActiveColor: string,
 }
 
 local UI: UIConfig = {
@@ -621,6 +712,22 @@ local UI: UIConfig = {
 	TouchButtonDisabledColor = "#475569",
 	CooldownOverlayColor = "#020617",
 	JoystickKnobSize = 48,
+
+	-- 4단계: 공격 버튼(대시 왼쪽 72px 자리) · CHARGER 충전 게이지 · 알림 색 · 무기 칩
+	FireButtonColor = "#EF4444", -- 공격 버튼 — 점프·대시·실드 버튼과 구분되는 붉은 색
+	ChargeGaugeWidth = 240, -- CHARGER 충전 게이지 너비(px)
+	ChargeGaugeHeight = 8, -- CHARGER 충전 게이지 높이(px)
+	ChargeGaugeColor = "#A78BFA", -- 충전 중 게이지 색
+	ChargeFullColor = "#FDE047", -- 완충 강조 색
+	KillFeedColor = "#FDE047", -- 처치/킬피드 글자 색
+	DeathFeedColor = "#F43F5E", -- 사망/피격 알림 색
+	ShieldBlockedColor = "#A78BFA", -- 공격자: "실드에 막힘!" 알림 색
+	ShieldDefendColor = "#34D399", -- 방어자: "공격 방어!" 알림 색
+	ScoreColor = "#F8FAFC", -- 처치·사망·점수 기록 글자 색
+	HitMarkerColor = "#FDE047", -- 명중(히트마커) 표시 색
+	WeaponChipWidth = 78, -- 모바일 무기 칩 너비(px)
+	WeaponChipHeight = 30, -- 모바일 무기 칩 높이(px)
+	WeaponChipActiveColor = "#22D3EE", -- 현재 장착 무기 칩 강조 색
 }
 
 Config.UI = UI
@@ -672,7 +779,8 @@ local Input: InputConfig = {
 	Mobile = {
 		UseVirtualJoystick = true,
 		UseTouchButtons = true,
-		-- 3단계: 조이스틱·점프·대시·실드 버튼을 만듭니다. 공격(발사)·무기 전환 버튼 자리는 비워 둡니다(4단계).
+		-- 3단계: 조이스틱·점프·대시·실드 버튼을 만듭니다.
+		-- 4단계: 비워 두었던 대시 왼쪽 자리에 공격 버튼, 오른쪽 위에 무기 전환 칩(BLASTER/RAPID/CHARGER)을 추가합니다.
 		FireButton = true,
 		DashButton = true,
 		ShieldButton = true,
@@ -853,8 +961,59 @@ function Config.validate(): (boolean, { string })
 		check(spec.SpreadDegrees >= 0, "무기 " .. weaponId .. ": SpreadDegrees는 0 이상이어야 합니다.")
 		check(isPositive(spec.ProjectileRadius), "무기 " .. weaponId .. ": ProjectileRadius는 양수여야 합니다.")
 		check(spec.ChargeTimeSeconds >= 0, "무기 " .. weaponId .. ": ChargeTimeSeconds는 0 이상이어야 합니다.")
+		-- 4단계: 발사 쿨다운·충전 피해 곡선·이동 배율·발사 빔
+		check(isPositive(spec.MinDamage), "무기 " .. weaponId .. ": MinDamage는 양수여야 합니다.")
+		check(spec.MinDamage <= spec.Damage, "무기 " .. weaponId .. ": MinDamage는 Damage 이하여야 합니다.")
+		check(isPositive(spec.CooldownSeconds), "무기 " .. weaponId .. ": CooldownSeconds는 양수여야 합니다.")
+		check(spec.CooldownSeconds >= 0.05, "무기 " .. weaponId .. ": CooldownSeconds가 너무 짧습니다(연사 남용 방지).")
+		check(math.abs(spec.CooldownSeconds * spec.FireRate - 1) <= 1e-3, "무기 " .. weaponId .. ": CooldownSeconds × FireRate = 1이어야 합니다.")
+		check(spec.ChargeCurveExponent >= 1, "무기 " .. weaponId .. ": ChargeCurveExponent는 1 이상이어야 합니다.")
+		check(spec.ChargeMoveMultiplier > 0 and spec.ChargeMoveMultiplier <= 1, "무기 " .. weaponId .. ": ChargeMoveMultiplier는 (0, 1] 범위여야 합니다.")
+		checkHexColor(issues, "무기 " .. weaponId .. " TracerColor", spec.TracerColor)
+		check(isPositive(spec.TracerWidth), "무기 " .. weaponId .. ": TracerWidth는 양수여야 합니다.")
+		check(isPositive(spec.TracerLifetime), "무기 " .. weaponId .. ": TracerLifetime은 양수여야 합니다.")
+		if spec.ChargeTimeSeconds > 0 then
+			check(spec.MinDamage < spec.Damage, "무기 " .. weaponId .. ": 충전 무기는 MinDamage < Damage여야 합니다.")
+			check(spec.ChargeCurveExponent > 1, "무기 " .. weaponId .. ": 충전 무기는 ChargeCurveExponent가 1보다 커야 합니다.")
+			check(spec.ChargeTimeSeconds >= 0.5 and spec.ChargeTimeSeconds <= 3, "무기 " .. weaponId .. ": ChargeTimeSeconds는 0.5~3초 범위여야 합니다.")
+			check(spec.ChargeMoveMultiplier >= 0.7 and spec.ChargeMoveMultiplier <= 0.9, "무기 " .. weaponId .. ": 충전 중 이동 배율은 0.7~0.9 범위여야 합니다.")
+		else
+			check(spec.MinDamage == spec.Damage, "무기 " .. weaponId .. ": 비충전 무기는 MinDamage = Damage여야 합니다.")
+			check(spec.ChargeCurveExponent == 1, "무기 " .. weaponId .. ": 비충전 무기는 ChargeCurveExponent = 1이어야 합니다.")
+			check(spec.ChargeMoveMultiplier == 1, "무기 " .. weaponId .. ": 비충전 무기는 ChargeMoveMultiplier = 1이어야 합니다.")
+		end
 	end
 	check(Weapons[Config.DefaultWeapon] ~= nil, "DefaultWeapon이 Weapons에 없습니다: " .. tostring(Config.DefaultWeapon))
+
+	-- 4단계: 무기 3종 밸런스 (특징 분리 · 공정 밸런스)
+	local blasterSpec = Weapons["BLASTER"]
+	local rapidSpec = Weapons["RAPID"]
+	local chargerSpec = Weapons["CHARGER"]
+	if blasterSpec ~= nil and rapidSpec ~= nil and chargerSpec ~= nil then
+		check(rapidSpec.FireRate > blasterSpec.FireRate and blasterSpec.FireRate > chargerSpec.FireRate, "연사율 순서는 RAPID > BLASTER > CHARGER여야 합니다.")
+		check(chargerSpec.Damage > blasterSpec.Damage and blasterSpec.Damage > rapidSpec.Damage, "피해량 순서는 CHARGER > BLASTER > RAPID여야 합니다.")
+		check(chargerSpec.Range > blasterSpec.Range and blasterSpec.Range > rapidSpec.Range, "사거리 순서는 CHARGER > BLASTER > RAPID여야 합니다.")
+		check(chargerSpec.ChargeTimeSeconds > 0 and blasterSpec.ChargeTimeSeconds == 0 and rapidSpec.ChargeTimeSeconds == 0, "CHARGER만 충전 시간이 있어야 합니다.")
+		check(chargerSpec.MinDamage >= 15 and chargerSpec.MinDamage <= 35, "CHARGER 최소 충전 피해는 15~35 사이여야 합니다.")
+		check(chargerSpec.Damage >= Character.BaseHealth * 0.5, "CHARGER 풀 충전 피해는 기본 체력의 50% 이상이어야 합니다.")
+		local blasterDps = blasterSpec.Damage * blasterSpec.FireRate
+		local rapidDps = rapidSpec.Damage * rapidSpec.FireRate
+		local chargerDps = chargerSpec.Damage * chargerSpec.FireRate
+		local maxWeaponDps = math.max(blasterDps, rapidDps, chargerDps)
+		local minWeaponDps = math.min(blasterDps, rapidDps, chargerDps)
+		check(minWeaponDps > 0 and maxWeaponDps / minWeaponDps <= 2, "무기 DPS 최대/최소 비율은 2배 이하여야 합니다.")
+		check(rapidSpec.EnergyCost * rapidSpec.FireRate > blasterSpec.EnergyCost * blasterSpec.FireRate, "RAPID 초당 에너지 소모가 BLASTER보다 커야 합니다.")
+		check(blasterSpec.TracerColor ~= rapidSpec.TracerColor and blasterSpec.TracerColor ~= chargerSpec.TracerColor and rapidSpec.TracerColor ~= chargerSpec.TracerColor, "무기별 발사 빔 색이 서로 달라야 합니다.")
+	end
+
+	-- 4단계: 전투 공통 규칙 · 점수
+	check(isPositive(Combat.MaxAimMagnitude) and Combat.MaxAimMagnitude > 1, "Combat.MaxAimMagnitude는 1보다 커야 합니다.")
+	check(isPositive(Combat.TargetHitRadius) and Combat.TargetHitRadius <= 4, "Combat.TargetHitRadius는 0보다 크고 4 이하여야 합니다.")
+	check(Combat.ChargeStage1Ratio > 0 and Combat.ChargeStage1Ratio < Combat.ChargeStage2Ratio, "Combat 충전 단계 비율 순서(1단계 < 2단계)가 맞아야 합니다.")
+	check(Combat.ChargeStage2Ratio < Combat.FullChargeRatio and Combat.FullChargeRatio <= 1, "Combat.FullChargeRatio는 2단계 비율보다 크고 1 이하여야 합니다.")
+	check(Combat.SwitchCooldownSeconds >= 0, "Combat.SwitchCooldownSeconds는 0 이상이어야 합니다.")
+	check(type(Combat.SpreadEnabled) == "boolean", "Combat.SpreadEnabled은 boolean이어야 합니다.")
+	check(isPositive(Scoring.KillScore), "Scoring.KillScore는 양수여야 합니다.")
 
 	-- 모드
 	check(#Config.ModeOrder == 4, "게임 모드는 정확히 4종이어야 합니다.")
@@ -999,11 +1158,30 @@ function Config.validate(): (boolean, { string })
 	check(UI.JoystickKnobSize > 0 and UI.JoystickKnobSize <= UI.JoystickRadius * 2, "UI.JoystickKnobSize가 조이스틱 크기 안에 있어야 합니다.")
 	check(UI.TouchButtonSize >= 64, "UI.TouchButtonSize는 손가락으로 누르기 쉽게 64 이상이어야 합니다.")
 	check(UI.TouchButtonGap >= 0 and UI.JoystickRadius > 0, "UI 터치 간격·조이스틱 반지름이 올바르지 않습니다.")
+	-- 4단계: 공격 버튼·충전 게이지·알림 색·무기 칩
+	checkHexColor(issues, "UI.FireButtonColor", UI.FireButtonColor)
+	checkHexColor(issues, "UI.ChargeGaugeColor", UI.ChargeGaugeColor)
+	checkHexColor(issues, "UI.ChargeFullColor", UI.ChargeFullColor)
+	checkHexColor(issues, "UI.KillFeedColor", UI.KillFeedColor)
+	checkHexColor(issues, "UI.DeathFeedColor", UI.DeathFeedColor)
+	checkHexColor(issues, "UI.ShieldBlockedColor", UI.ShieldBlockedColor)
+	checkHexColor(issues, "UI.ShieldDefendColor", UI.ShieldDefendColor)
+	checkHexColor(issues, "UI.ScoreColor", UI.ScoreColor)
+	checkHexColor(issues, "UI.HitMarkerColor", UI.HitMarkerColor)
+	checkHexColor(issues, "UI.WeaponChipActiveColor", UI.WeaponChipActiveColor)
+	check(isPositive(UI.ChargeGaugeWidth) and isPositive(UI.ChargeGaugeHeight), "UI 충전 게이지 크기는 양수여야 합니다.")
+	check(isPositive(UI.WeaponChipWidth) and isPositive(UI.WeaponChipHeight), "UI 무기 칩 크기는 양수여야 합니다.")
+	check(UI.FireButtonColor ~= UI.JumpButtonColor and UI.FireButtonColor ~= UI.DashButtonColor and UI.FireButtonColor ~= UI.ShieldButtonColor, "공격 버튼 색이 점프·대시·실드 버튼과 구분됩니다.")
+	check(UI.ShieldBlockedColor ~= UI.ShieldDefendColor, "공격자 실드 차단 알림 색과 방어자 방어 알림 색이 구분됩니다.")
+	check(UI.KillFeedColor ~= UI.DeathFeedColor, "처치 알림 색과 사망 알림 색이 구분됩니다.")
+	check(UI.TouchButtonSize >= 72, "공격 버튼을 포함한 터치 버튼은 72px 안팎이어야 합니다.")
 	check(isPositive(Config.Input.MaxActionsPerSecond), "Input.MaxActionsPerSecond는 양수여야 합니다.")
 	check(#Config.Input.Desktop.Sprint >= 1, "Input.Desktop.Sprint 키가 비어 있습니다.")
 	check(#Config.Input.Desktop.Dash >= 1, "Input.Desktop.Dash 키가 비어 있습니다.")
 	check(#Config.Input.Desktop.Shield >= 1, "Input.Desktop.Shield 키가 비어 있습니다.")
 	check(Config.Input.Mobile.ShieldButton == true, "Input.Mobile.ShieldButton은 true여야 합니다.")
+	check(Config.Input.Mobile.FireButton == true, "Input.Mobile.FireButton은 true여야 합니다.")
+	check(Config.Input.Mobile.SwitchWeaponButton == true, "Input.Mobile.SwitchWeaponButton은 true여야 합니다.")
 	for _, shieldKey in Config.Input.Desktop.Shield do
 		for _, dashKey in Config.Input.Desktop.Dash do
 			check(shieldKey ~= dashKey, "Input.Desktop.Shield와 Dash에 같은 키가 있습니다: " .. shieldKey)
@@ -1015,6 +1193,30 @@ function Config.validate(): (boolean, { string })
 	for _, key in Config.Input.Desktop.Fire do
 		check(#key > 0, "Input.Desktop.Fire에 빈 키 이름이 있습니다.")
 	end
+	check(#Config.Input.Desktop.SwitchWeapon == 3, "Input.Desktop.SwitchWeapon은 1·2·3 세 키여야 합니다.")
+	-- 4단계: PC 키 충돌 검증 — 행동별 키 목록이 서로 겹치면 안 됩니다(마우스 좌클릭·1/2/3 포함).
+	local desktopActions: { [string]: { string } } = {
+		MoveForward = Config.Input.Desktop.MoveForward,
+		MoveBackward = Config.Input.Desktop.MoveBackward,
+		MoveLeft = Config.Input.Desktop.MoveLeft,
+		MoveRight = Config.Input.Desktop.MoveRight,
+		Jump = Config.Input.Desktop.Jump,
+		Sprint = Config.Input.Desktop.Sprint,
+		Dash = Config.Input.Desktop.Dash,
+		Shield = Config.Input.Desktop.Shield,
+		Fire = Config.Input.Desktop.Fire,
+		SwitchWeapon = Config.Input.Desktop.SwitchWeapon,
+	}
+	local usedKeys: { [string]: string } = {}
+	for actionName, keys in desktopActions do
+		for _, key in keys do
+			check(#key > 0, "Input.Desktop." .. actionName .. "에 빈 키 이름이 있습니다.")
+			check(usedKeys[key] == nil, "Input.Desktop 키가 겹칩니다: " .. key .. " (" .. tostring(usedKeys[key]) .. " · " .. actionName .. ")")
+			usedKeys[key] = actionName
+		end
+	end
+	check(usedKeys["MouseButton1"] == "Fire", "PC 공격 키는 마우스 좌클릭(MouseButton1)이어야 합니다.")
+	check(usedKeys["1"] == "SwitchWeapon" and usedKeys["2"] == "SwitchWeapon" and usedKeys["3"] == "SwitchWeapon", "PC 무기 교체 키는 1·2·3이어야 합니다.")
 	-- Sprint와 Dash에 같은 키가 들어가면 Shift를 눌렀을 때 대시까지 나가므로 막습니다.
 	for _, sprintKey in Config.Input.Desktop.Sprint do
 		for _, dashKey in Config.Input.Desktop.Dash do

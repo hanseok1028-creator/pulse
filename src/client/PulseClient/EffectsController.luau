@@ -22,6 +22,16 @@
 	  · playShieldDenied(reason?) — 실드 요청 거부(에너지 부족 · 쿨다운 · 이미 활성 등): 붉은 Highlight
 	  · playShieldBlocked(position?) — 실드에 막힌 공격 피드백: 위치에 실드 색 소구가 잠깐 번쩍
 
+	4단계에서 붙인 것 (무기 발사 · 피격 · 제거 — 모두 Roblox 기본 Part, 외부 에셋 ID 없음)
+	  · playShot(weaponId, origin?, direction?, distance?) — 무기별 색(TracerColor)·굵기(TracerWidth)가
+	    다른 빔(Part 페이드) + 총구 섬광. 유지 시간은 TracerLifetime, 거리는 서버 판정 거리(최대 Range).
+	  · playHit(position?, damage?) — 타격 지점에 피해량에 비례하는 짧은 히트 스파크(Neon 구).
+	  · playElimination(position?) — 제거 지점에 펄스 색 폭발(큰 Neon 구).
+	  · playShieldBlocked(position?) — 실드 차단 피드백(기존 함수를 init.client가 실제로 호출).
+
+	아직 하지 않는 것
+	  · 카메라 흔들림(shakeCamera — 카메라 스크립트와 충돌을 피하려고 비워 둠), 사운드
+
 	원칙
 	  · 연출은 "보이는 것"만 담당합니다. 피해량·에너지·점수 같은 게임 값은 절대 바꾸지 않습니다.
 	  · 연출이 실패해도 게임 진행에는 영향이 없어야 합니다(pcall + nil 확인).
@@ -105,7 +115,7 @@ function EffectsController.init(): ()
 	print(
 		"[PulseClient] EffectsController 초기화 — 펄스 색상 "
 			.. EffectsController.getPulseColorHex()
-			.. " (대시 Highlight·Trail, 실드 강조 훅 준비 완료)"
+			.. " (대시 Highlight·Trail, 실드 강조 훅, 발사 빔·히트 스파크·제거 연출 준비 완료)"
 	)
 end
 
@@ -316,24 +326,112 @@ function EffectsController.playShieldBlocked(position: Vector3?): ()
 	end
 end
 
--- 무기 발사 연출
-function EffectsController.playShot(_weaponId: string, _origin: Vector3?, _direction: Vector3?): ()
-	-- 3단계: 무기별 총구 섬광·빔(블래스터/래피드/차저 느낌 구분)을 그립니다.
+-- 4단계: 위치에 짧게 번지는 Neon 구를 만듭니다(히트 스파크·제거 연출·실드 차단 공용).
+local function spawnBurst(name: string, position: Vector3, size: number, color: Color3, transparency: number, duration: number): ()
+	local ok, err = pcall(function()
+		local burst = Instance.new("Part")
+		burst.Name = name
+		burst.Shape = Enum.PartType.Ball
+		burst.Size = Vector3.new(size, size, size)
+		burst.Position = position
+		burst.Anchored = true
+		burst.CanCollide = false
+		burst.CanTouch = false
+		burst.CanQuery = false
+		burst.CastShadow = false
+		burst.Material = Enum.Material.Neon
+		burst.Color = color
+		burst.Transparency = transparency
+		burst.Parent = Workspace
+		track(burst)
+		fadeOutAndDestroy(burst, duration, { Transparency = 1 })
+	end)
+	if not ok then
+		warn("[PulseClient] EffectsController: 버스트 연출 실패 — " .. tostring(err))
+	end
 end
 
--- 피격 연출
-function EffectsController.playHit(_position: Vector3?, _damage: number?): ()
-	-- 3단계: 피격 지점 파문·화면 가장자리 표시를 보여 줍니다.
+-- 4단계: 무기 발사 연출 — 무기별 색·굵기의 빔(Part) + 총구 섬광.
+-- origin/direction은 서버 응답의 판정 방향, distance는 서버가 계산한 명중/벽 거리(최대 Range).
+function EffectsController.playShot(weaponId: string, origin: Vector3?, direction: Vector3?, distance: number?): ()
+	if not initialized then
+		return
+	end
+	local spec = Config.getWeapon(weaponId)
+	if spec == nil then
+		return
+	end
+
+	local startPos = origin
+	if startPos == nil then
+		local character = getLocalCharacter()
+		local root = if character ~= nil then character:FindFirstChild("HumanoidRootPart") else nil
+		if root ~= nil and root:IsA("BasePart") then
+			startPos = (root :: BasePart).Position
+		end
+	end
+	if startPos == nil then
+		return
+	end
+	local start: Vector3 = startPos :: Vector3
+
+	local dir = direction
+	if dir == nil or dir.Magnitude < 0.01 then
+		local camera = Workspace.CurrentCamera
+		dir = if camera ~= nil then camera.CFrame.LookVector else Vector3.new(0, 0, -1)
+	end
+	local unit = (dir :: Vector3).Unit
+	local rawLength = if distance ~= nil then distance else spec.Range
+	local length = math.clamp(rawLength, 1, spec.Range)
+	local endPos = start + unit * length
+	local color = Color3.fromHex(spec.TracerColor)
+
+	local ok, err = pcall(function()
+		local tracer = Instance.new("Part")
+		tracer.Name = "PulseTracer_" .. weaponId
+		tracer.Anchored = true
+		tracer.CanCollide = false
+		tracer.CanTouch = false
+		tracer.CanQuery = false
+		tracer.CastShadow = false
+		tracer.Material = Enum.Material.Neon
+		tracer.Color = color
+		tracer.Transparency = 0.1
+		tracer.Size = Vector3.new(spec.TracerWidth, spec.TracerWidth, length)
+		tracer.CFrame = CFrame.new((start + endPos) / 2, endPos)
+		tracer.Parent = Workspace
+		track(tracer)
+		fadeOutAndDestroy(tracer, spec.TracerLifetime, { Transparency = 1 })
+	end)
+	if not ok then
+		warn("[PulseClient] EffectsController: 발사 빔 생성 실패 — " .. tostring(err))
+	end
+	spawnBurst("PulseMuzzleFlash", start, spec.TracerWidth * 3, color, 0.2, spec.TracerLifetime * 0.8)
 end
 
--- 제거(킬) 연출
-function EffectsController.playElimination(_position: Vector3?): ()
-	-- 3단계: 펄스 색상 폭발 파티클을 재생합니다.
+-- 4단계: 피격 연출 — 타격 위치에 피해량에 비례하는 짧은 스파크.
+function EffectsController.playHit(position: Vector3?, damage: number?): ()
+	if not initialized or position == nil then
+		return
+	end
+	local damageValue = if type(damage) == "number" then damage else 0
+	local size = 1.2 + math.clamp(damageValue / 60, 0, 1) * 1.8
+	spawnBurst("PulseHitSpark", position, size, Color3.fromHex(Config.UI.HitMarkerColor), 0.15, 0.18)
 end
 
--- 카메라 흔들림 (피격·대시·제거 시)
+-- 4단계: 제거(킬) 연출 — 펄스 색 폭발.
+function EffectsController.playElimination(position: Vector3?): ()
+	if not initialized or position == nil then
+		return
+	end
+	spawnBurst("PulseEliminationBurst", position, 4.2, pulseColor, 0.2, 0.4)
+	spawnBurst("PulseEliminationCore", position, 2.0, Color3.fromHex(Config.UI.KillFeedColor), 0.05, 0.25)
+end
+
+-- 카메라 흔들림 (아직 구현하지 않음 — Roblox CameraModule과 충돌을 피하려고 비워 둡니다)
 function EffectsController.shakeCamera(_intensity: number, _duration: number): ()
-	-- 3단계: 카메라 오프셋을 짧게 흔듭니다.
+	-- 카메라 CFrame을 직접 흔드는 방식은 기본 카메라 스크립트와 충돌할 수 있어 보류합니다.
+	-- 피격·처치 연출은 playHit · playElimination의 스파크/폭발로 대신합니다.
 end
 
 -- 진행 중인 연출을 모두 정리합니다.

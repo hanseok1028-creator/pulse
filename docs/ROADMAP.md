@@ -1,7 +1,7 @@
 # PULSE 개발 로드맵
 
-> 현재 상태: **3단계 완료 (v0.3.0-phase3 · 2027-01-02)**
-> 1단계: 프로젝트 뼈대·설정·문서·환경 검증 → 2단계: 캐릭터 이동·달리기·점프·펄스 대시·모바일/PC 조작·2단계 테스트용 구역 → **3단계: 펄스 에너지·실드·충전 구역 A/B/C·HUD·시각 효과·요청 검증**
+> 현재 상태: **4단계 완료 (v0.4.0-phase4 · 2027-01-02)**
+> 1단계: 프로젝트 뼈대·설정·문서·환경 검증 → 2단계: 캐릭터 이동·달리기·점프·펄스 대시·모바일/PC 조작·2단계 테스트용 구역 → 3단계: 펄스 에너지·실드·충전 구역 A/B/C·HUD·시각 효과·요청 검증 → **4단계: 무기 3종(BLASTER·RAPID·CHARGER)·서버 전투 판정·실드 연동·처치/점수·킬 피드·공격 버튼/HUD**
 
 ---
 
@@ -70,31 +70,46 @@
 
 ### 3단계에서 일부러 하지 않은 것 (다음 단계)
 
-- 무기 3종 발사·투사체·피해/사망/부활 (`Fire`·`SwitchWeapon`은 `NOT_IMPLEMENTED_PHASE_3`) — 4단계
+- 무기 3종 발사·피해/처치 (`Fire`·`SwitchWeapon`은 4단계에서 구현 완료 — 아래 4단계 참고)
 - GRID 3D 맵 본구현(중앙 광장·좌우 통로·2층·계단·엄폐물)과 매치 시작 UI/대기열 — 5단계
 - 데이터 저장 실연동·꾸미기·상점 — 6단계
 - 매치메이킹, 사운드, 최적화 — 7단계
 
 ---
 
-## 4단계 — 무기 3종과 전투
+## 4단계 — 무기 3종 · 서버 전투 · 실드 연동 · 점수 ✅ 완료 (v0.4.0-phase4)
 
-**목표:** BLASTER · RAPID · CHARGER가 각자 다른 느낌으로 동작하고, 피해가 서버에서만 확정됩니다. 3단계의 실드 차단(`validateHit` · `tryBlockHit`)과 `resetForRespawn`을 그대로 활용합니다.
+**4단계 범위:** 무기 3종(BLASTER·RAPID·CHARGER)의 서버 권위 발사 판정, CHARGER 서버 충전, 실드 연동(공격자/방어자 피드백), 처치·사망·점수·연속 처치·경기 종료 통계, 킬 피드, 공격/무기 전환 버튼·HUD·발사 연출.
+(상점·스킨·랭크·매치메이킹·DataStore 실연동은 포함하지 않음)
 
-### 할 일
-1. 무기 발사 요청: `FireIntent`(weaponId·origin·direction)를 서버가 검증(무기 존재·생존·에너지·연사 간격 `FireRate`·충전 시간 `ChargeTimeSeconds`)
-2. `EnergyService.spend(player, EnergyCost)`로 발사당 에너지 소모 (4단계에서는 매치 진행 중 검사도 연결)
-3. 투사체(또는 히트스캔) 생성과 이동, `ProjectileSpeed`·`Range`·`ProjectileRadius` 적용
-4. 명중 판정: `CombatService.validateHit` 확장 — 3단계의 실드 차단(피해 0 · `SHIELD_BLOCKED` · `blocked = true`)에 이어 엄폐물 가림·팀 구분(FriendlyFire) 확인
-5. 서버가 `Humanoid.Health` 감소 → 0이면 제거·부활 대기(`Mode.RespawnSeconds`)·`EnergyService.resetForRespawn`·`ShieldVisualService.detach`
-6. `CombatFeedback` 전송 + 연출: `EffectsController.playShot` / `playHit` / `playElimination` / `playShieldBlocked` / `shakeCamera` 연결
-7. 연사 간격·충전 UI(차저 충전 바), 모바일 발사·무기 전환 버튼(비워 둔 공격 버튼 자리 사용), `ActionService`에서 Fire·SwitchWeapon 분기
+### 한 일
 
-### 완료 기준
-- 세 무기의 연사 속도·피해량·사거리·에너지 소모 차이가 체감된다.
-- 클라이언트가 피해량을 조작해도 서버는 `Config.Weapons[...].Damage`만 사용한다.
-- 실드가 켜진 대상에게는 피해 0 · 차단 연출이 모든 클라이언트에서 같게 보인다.
-- 에너지가 떨어지면 발사가 막히고 자동 충전·충전 구역으로 다시 싸운다.
+| 영역 | 결과 |
+|---|---|
+| 버전·설정 | `Config.Version 0.4.0-phase4` · `Phase 4` · `Constants.Version` 동기화. 무기 3종에 `MinDamage`·`CooldownSeconds`·`ChargeCurveExponent`·`ChargeMoveMultiplier`·`TracerColor/Width/Lifetime` 추가(현금·코인 강화 필드 없음, 전원 동일 성능), `Config.Combat`(확산·명중 반경 2.4 studs·충전 단계 25%/50%/100%·무기 교체 대기 0.2초), `Config.Scoring.KillScore 100`, `Config.UI` 공격 버튼 색·충전 게이지(240×8)·처치/방어/점수/히트마커 색·무기 칩(78×30) 추가. `validate()`가 무기 밸런스(연사율·피해량·사거리 순서, DPS 2배 이하, CHARGER 최소/최대 피해)·전투 규칙·PC 키 충돌(마우스 좌클릭·1/2/3 포함)까지 검증 |
+| BLASTER (균형형) | 사거리 **120** · 연사 **2.5/s**(쿨다운 **0.4s**) · 피해 **25** · 에너지 **5** · 확산 0.8° · 발사 빔 `#22D3EE` |
+| RAPID (연속 공격형) | 사거리 **55** · 연사 **10/s**(쿨다운 **0.1s**) · 피해 **8** · 에너지 **3** · 결정적 확산 3.5° · 빔 `#F59E0B` |
+| CHARGER (충전형) | 사거리 **200** · 연사 **0.8/s**(쿨다운 **1.25s**) · 에너지 **15** · 충전 **1.2s** · 최소 피해 **20** → 풀 충전 **60**(제곱 곡선: 25%→22.5 · 50%→30 · 100%→60) · 충전 중 이동 배율 **0.8** · 빔 `#A78BFA` |
+| 서버 전투 판정 (`CombatService`) | `requestFire`: 토큰 버킷 → 캐릭터·생존 → 매치 진행 → 무기별 쿨다운(무기별로 기억해 교체 우회 불가) → 방향 검증(NaN/Inf/0/과대 거부·단위 벡터 정규화) → 에너지 확인·차감 → 서버 충전 비율 → 결정적 확산 → 벡터 레이캐스트(캐릭터 제외·`RespectCanCollide`) → 대상 탐색(조준선 2.4 studs 이내 가장 가까운 다른 생존 플레이어) → `validateHit` → `Humanoid:TakeDamage` → 처치·점수 기록 → `CombatFeedback` |
+| CHARGER 서버 충전 | `ChargeStart`에서 서버가 `ChargeStartedAt`을 기록 + `MovementService.setMoveSpeedMultiplier(0.8)`(걷기 16→12.8, 달리기 22→17.6). `Fire` 시 `(now − ChargeStartedAt) / 1.2`를 0~1로 클램프해 피해량·단계(0~3)를 계산. 충전 중 재요청은 시작 시각 유지, 무기 교체·취소·대시·사망·퇴장 시 정리 + 속도 원복 |
+| 무기 교체 (`SwitchWeapon`) | `BLASTER`/`RAPID`/`CHARGER`만 허용(그 외 `INVALID_WEAPON`), 교체 대기 0.2초, 충전 정리, 무기별 쿨다운 유지 |
+| 요청 검증 (`ActionService`) | `Fire` payload 허용 키는 `direction` 하나 — `damage`·`hitPlayer`·`charge`·`energy` 등 조작 필드는 즉시 `INVALID_PAYLOAD`(에너지·상태 변화 없음). `ChargeStart`/`ChargeCancel`은 빈 payload, `SwitchWeapon`은 `weaponId`만. `ChargeStart`/`ChargeCancel` Action 추가(총 8종) |
+| 실드 연동 | 대상 실드 활성 중 → 피해 0 · `blocked = true` · `SHIELD_BLOCKED`, `ScoreService.recordShieldBlock`. **공격자**에게 `ShieldBlocked(role="attacker", "실드에 막힘!")`, **방어자**에게 `ShieldBlocked(role="defender", "공격 방어!")` 피드백. 실드 종료 후에는 정상 피해(25 등) |
+| 처치·점수 (`ScoreService`, 신규) | 플레이어별 `kills`·`deaths`·`score`(처치 100)·`streak`·`maxStreak`·`damageDealt`·`shotsFired`·`shotsHit`·`shieldBlocks`. `recordKill`은 `IsDead`로 **1회만** 기록(중복 처치 방지), 자해·자살은 처치/점수/연속 미지급. 킬 피드(`KillFeed` RemoteEvent FireAllClients) + `Eliminated` 방송. 경기 종료(`MatchService` Ended) 시 `snapshotSummary()` → `getLastSummary()` / `MatchService.getSummary()` |
+| 상태 동기화 | `PlayerStateChanged`에 `weaponId`·`charging`·`chargeRatio`·`chargeStage`·`attackState`·`attackCooldownRemaining`·`kills`·`deaths`·`score`·`streak`·`maxStreak` 추가. 플레이어 속성 `Pulse_Charging`·`Pulse_Kills`·`Pulse_Deaths`·`Pulse_Score`·`Pulse_Streak` |
+| PC·모바일 조작 (`InputController`) | PC: 마우스 좌클릭(누르기=발사 시작, BLASTER 1발·RAPID 누르는 동안 0.1초마다 연속·CHARGER 충전 후 떼면 발사), `1`/`2`/`3` 무기 교체. 모바일: 대시 왼쪽에 **공격 버튼(72px, `#EF4444`)** + 오른쪽 위 **무기 칩 3개**(현재 무기 강조). 공격 방향은 카메라 3D 방향 |
+| HUD (`HudController`) | `무기: 차저 (고위력 저격형) · 충전 중 62%` 형태의 무기+공격 상태, CHARGER 충전 게이지(퍼센트·단계·완충 강조), `처치 N · 사망 N · 점수 N · 연속 N`, 킬 피드 3줄 자동 페이드, 알림 문구(실드에 막힘!/공격 방어!/피격!), 히트마커(명중/처치!). 새 라벨은 `TextScaled`로 모바일 잘림 방지 |
+| 연출 (`EffectsController`) | `playShot`(무기별 색·굵기 빔 + 총구 섬광), `playHit`(피해량 비례 스파크), `playElimination`(펄스 색 폭발), `playShieldBlocked` 실제 호출. 외부 에셋 ID 없음. `shakeCamera`는 보류 |
+| 퇴장 정리 | `onPlayerRemoving`: ShieldVisual detach → `CombatService.remove`(충전·쿨다운·토큰 정리 + 이동 배율 원복) → `MovementService.remove` → `EnergyService.remove` → `ScoreService.remove`(최종 기록 스냅샷 유지) |
+| 테스트 | 설정 정합성 **556항목**(+ project.json 4) · 이동·대시 **177항목** · 에너지·실드 **277항목** · **신규 `combat_weapons_test.luau` 279항목**(13개 요구사항) — 합계 **1,289 통과 / 0 실패** · `luau-compile` 전체 `.luau` 통과 · `luau-lsp analyze` strict 진단 0건 · `rojo build` 성공 · `PULSE-phase4.zip` |
+| 아직 못 한 검증 | Roblox Studio 실실행(4단계 로그·HUD·킬 피드·발사 연출·모바일 버튼 배치), 실제 다중 클라이언트에서의 전투 감각·밸런스 실측 (README 6장) |
+
+### 4단계에서 일부러 하지 않은 것 (다음 단계)
+
+- GRID 3D 맵 본구현(중앙 광장·좌우 통로·2층·계단·엄폐물)과 매치 시작 UI/대기열·팀 배정 — 5단계
+- 데이터 저장 실연동·꾸미기·상점 — 6단계
+- 매치메이킹, 사운드, 최적화 — 7단계
+- 카메라 흔들림(`shakeCamera`), 투사체 비행 연출(현재는 히트스캔 + 서버 레이캐스트)
 
 ---
 
@@ -133,7 +148,7 @@
 
 - 사운드(발사·대시·실드·피격·UI), 배경 음악 토글(`ProfileData.Settings`)
 - 실드 구체·충전 구역 원판의 페이드/펄스 연출 다듬기, 모바일 성능 최적화(파티클 수·해상도·그림자)
-- 밸런스 점검: `tests/config_consistency_test.luau` · `tests/movement_dash_test.luau` · `tests/energy_shield_test.luau` 수치를 실제 플레이 데이터로 조정
+- 밸런스 점검: `tests/config_consistency_test.luau` · `tests/movement_dash_test.luau` · `tests/energy_shield_test.luau` · `tests/combat_weapons_test.luau` 수치를 실제 플레이 데이터로 조정
 - 보안 점검: 아키텍처 문서 5장 체크리스트 전체 재확인, 요청 속도 제한 실측
 - Roblox 공개(비공개 → 공개) 전 심사용 설명·아이콘·썸네일 준비
 
@@ -146,4 +161,4 @@
 3. **이름은 `Constants`에**: 새 Remote·태그·속성·오류 코드는 문자열을 직접 쓰지 않음.
 4. **타입은 `Types`에**: 새 상태 구조는 `--!strict` 타입으로 정의.
 5. **문서 갱신**: 구조가 바뀌면 `ARCHITECTURE.md`, 진행은 이 `ROADMAP.md`, 사용법은 `README.md` 갱신.
-6. **검증 기록**: `luau-compile` · `luau-lsp analyze` · `rojo build` · 테스트 세 종을 실제로 돌리고 결과를 정직하게 기록.
+6. **검증 기록**: `luau-compile` · `luau-lsp analyze` · `rojo build` · 테스트 네 종을 실제로 돌리고 결과를 정직하게 기록.

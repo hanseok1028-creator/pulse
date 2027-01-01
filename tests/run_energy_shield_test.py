@@ -338,6 +338,8 @@ end
 -- 가짜 Workspace: 폴더·파트의 Parent로 쓰이고, FindFirstChild로 찾을 수 있습니다.
 -- Raycast 기본값은 nil(맞는 벽 없음).
 __workspace = { ClassName = "Workspace", Name = "Workspace", _children = {}, _attributes = {} }
+-- 4단계: 가짜 Players 서비스 (CombatService가 접속 중인 플레이어 목록을 읽습니다)
+__players = { _list = {}, GetPlayers = function(self) return self._list end }
 function __workspace:FindFirstChild(name)
 	for _, child in ipairs(rawget(self, "_children")) do
 		if child.Name == name then
@@ -366,6 +368,8 @@ game = {
 			return __workspace
 		elseif serviceName == "CollectionService" then
 			return __collectionService
+		elseif serviceName == "Players" then
+			return __players
 		end
 		error("테스트 스텁에 없는 서비스: " .. tostring(serviceName))
 	end,
@@ -379,6 +383,7 @@ REQUIRE_REPLACEMENTS = [
     ("require(script.Parent.EnergyService)", "__M.EnergyService"),
     ("require(script.Parent.MovementService)", "__M.MovementService"),
     ("require(script.Parent.MatchService)", "__M.MatchService"),
+    ("require(script.Parent.ScoreService)", "__M.ScoreService"),
     ("require(script.Parent.CombatService)", "__M.CombatService"),
 ]
 
@@ -389,6 +394,7 @@ MODULES = [
     ("EnergyService", SERVER / "EnergyService.luau", True),
     ("MovementService", SERVER / "MovementService.luau", True),
     ("MatchService", SERVER / "MatchService.luau", True),
+    ("ScoreService", SERVER / "ScoreService.luau", True),
     ("CombatService", SERVER / "CombatService.luau", True),
     ("MapService", SERVER / "MapService.luau", True),
     ("ShieldVisualService", SERVER / "ShieldVisualService.luau", True),

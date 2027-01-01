@@ -20,12 +20,21 @@
 	  · PC: E 키 → 서버에 Shield 요청(Config.Input.Desktop.Shield = { "E" })
 	  · 모바일: 점프 버튼 바로 위에 실드 버튼(72px, Config.UI.ShieldButtonColor) 추가.
 	      쿨다운 중에는 남은 초 + 어두운 오버레이, 활성 중에는 강조 테두리(UIStroke) + 남은 유지 시간,
-	      에너지 부족(<40)이면 "부족" + 비활성 색. 공격(발사) 버튼 자리(대시 버튼 왼쪽)는 비워 둡니다(4단계).
+	      에너지 부족(<40)이면 "부족" + 비활성 색.
 	  · 기본 Roblox 모바일 TouchGui(썸네일 스틱·점프 버튼)와 겹치지 않도록
 	    PlayerScripts의 PlayerModule:GetControls():Disable()로 기본 모바일 컨트롤을 끕니다.
 	    (카메라 터치 회전은 Roblox 기본 CameraModule이 그대로 담당합니다. 실패하면 경고만 남기고 계속 진행)
 	  · PC 화면(TouchEnabled=false)에서는 조이스틱·터치 버튼을 아예 만들지 않습니다.
 	  · Studio의 기기 에뮬레이터에서 TouchEnabled=true이면 모바일 UI가 보입니다.
+
+	4단계에서 추가한 것 (공격 · 무기 교체)
+	  · PC: 마우스 왼쪽 버튼(Config.Input.Desktop.Fire = { "MouseButton1" }) — 누르기=발사 시작,
+	      BLASTER는 한 번 누를 때 1발 · RAPID는 누르고 있는 동안 쿨다운(0.1초)마다 연속 발사 ·
+	      CHARGER는 누르면 ChargeStart, 떼면 Fire(서버가 누른 시간으로 충전을 계산).
+	  · PC: 1/2/3 키(Config.Input.Desktop.SwitchWeapon) → SwitchWeapon(BLASTER/RAPID/CHARGER).
+	  · 모바일: 대시 버튼 왼쪽(비워 두었던 자리)에 공격 버튼(72px, Config.UI.FireButtonColor),
+	      오른쪽 위에 무기 전환 칩 3개(BLASTER/RAPID/CHARGER — 현재 무기 강조).
+	  · 공격 방향은 카메라가 보는 3D 방향(단위 벡터)을 보냅니다. 판정·피해는 서버가 계산합니다.
 
 	원칙
 	  · 이 모듈은 "무엇을 누르고 있는지"만 읽어 의도(ActionRequest)를 보냅니다.
@@ -63,6 +72,14 @@ local activeTouch: InputObject? = nil
 local wasMoving = false
 local lastDashRequestAt = 0
 local lastShieldRequestAt = 0
+local lastSwitchRequestAt = 0
+local lastFireRequestAt = 0
+
+-- 4단계: 공격 · 무기 상태
+local currentWeaponId: string = Config.DefaultWeapon
+local fireHeld = false
+local localCharging = false
+local localChargeStartedAt = 0
 
 local dashStatusCooldown = 0
 
@@ -80,6 +97,11 @@ local shieldButton: TextButton? = nil
 local shieldOverlay: Frame? = nil
 local shieldLabel: TextLabel? = nil
 local shieldStroke: UIStroke? = nil
+-- 4단계: 공격 버튼 · 무기 칩
+local fireButton: TextButton? = nil
+local fireOverlay: Frame? = nil
+local fireLabel: TextLabel? = nil
+local weaponChips: { [string]: TextButton } = {}
 
 local connections: { RBXScriptConnection } = {}
 
@@ -103,7 +125,19 @@ local KEY_CODES: { [string]: Enum.KeyCode } = {
 	RightShift = Enum.KeyCode.RightShift,
 	Q = Enum.KeyCode.Q,
 	E = Enum.KeyCode.E,
+	["1"] = Enum.KeyCode.One,
+	["2"] = Enum.KeyCode.Two,
+	["3"] = Enum.KeyCode.Three,
 }
+
+-- Config.Input.Desktop.SwitchWeapon의 키 이름("1"·"2"·"3") → 같은 순서의 무기(Config.WeaponOrder)
+local KEY_TO_WEAPON: { [string]: string } = {}
+for index, keyName in Config.Input.Desktop.SwitchWeapon do
+	local weaponId = Config.WeaponOrder[index]
+	if weaponId ~= nil then
+		KEY_TO_WEAPON[keyName] = weaponId
+	end
+end
 
 -- ────────────────────────────────────────────────────────────────
 -- 내부 도우미
@@ -125,6 +159,23 @@ local function matchesBinding(input: InputObject, keys: { string }): boolean
 		local code = KEY_CODES[keyName]
 		if code ~= nil and input.KeyCode == code then
 			return true
+		end
+	end
+	return false
+end
+
+-- 공격 바인딩(마우스 좌클릭 — UserInputType.MouseButton1)을 검사합니다.
+local function matchesFireBinding(input: InputObject): boolean
+	for _, keyName in Config.Input.Desktop.Fire do
+		if keyName == "MouseButton1" then
+			if input.UserInputType == Enum.UserInputType.MouseButton1 then
+				return true
+			end
+		else
+			local code = KEY_CODES[keyName]
+			if code ~= nil and input.KeyCode == code then
+				return true
+			end
 		end
 	end
 	return false
@@ -172,6 +223,31 @@ local function computeDashDirection(): Vector3
 	return Vector3.new(0, 0, -1)
 end
 
+-- 4단계: 공격 방향 — 카메라가 보는 3D 방향(단위 벡터). 없으면 캐릭터 정면 → -Z.
+local function computeAimDirection(): Vector3
+	local camera = Workspace.CurrentCamera
+	if camera ~= nil then
+		local look = camera.CFrame.LookVector
+		if look.Magnitude > 0.01 then
+			return look.Unit
+		end
+	end
+	local humanoid = getLocalHumanoid()
+	if humanoid ~= nil then
+		local character = humanoid.Parent
+		if character ~= nil then
+			local root = character:FindFirstChild("HumanoidRootPart")
+			if root ~= nil and root:IsA("BasePart") then
+				local look = (root :: BasePart).CFrame.LookVector
+				if look.Magnitude > 0.01 then
+					return look.Unit
+				end
+			end
+		end
+	end
+	return Vector3.new(0, 0, -1)
+end
+
 local function makeCorner(parent: Instance, radius: number): UICorner
 	local corner = Instance.new("UICorner")
 	corner.CornerRadius = UDim.new(0, radius)
@@ -204,6 +280,37 @@ local function doJump(): ()
 	humanoid.Jump = true
 end
 
+-- 4단계: Fire 요청 1회 전송 — 방향은 카메라가 보는 3D 단위 벡터(서버가 판정·피해를 계산)
+local function sendFireRequest(): ()
+	if not enabled then
+		return
+	end
+	local send = sendAction
+	if send == nil then
+		return
+	end
+	local direction = computeAimDirection()
+	lastFireRequestAt = os.clock()
+	aimDirection = direction
+	send(Constants.Actions.Fire, {
+		direction = { X = direction.X, Y = direction.Y, Z = direction.Z },
+	})
+end
+
+-- 4단계: 모바일 무기 칩 강조 (현재 장착 무기 = WeaponChipActiveColor)
+local function refreshWeaponChips(): ()
+	local ui = Config.UI
+	for weaponId, chip in weaponChips do
+		if weaponId == currentWeaponId then
+			chip.BackgroundColor3 = Color3.fromHex(ui.WeaponChipActiveColor)
+			chip.TextColor3 = Color3.fromHex(ui.PanelColor)
+		else
+			chip.BackgroundColor3 = Color3.fromHex(ui.TouchButtonColor)
+			chip.TextColor3 = Color3.fromHex(ui.TextColor)
+		end
+	end
+end
+
 -- ────────────────────────────────────────────────────────────────
 -- PC 입력
 -- ────────────────────────────────────────────────────────────────
@@ -219,18 +326,35 @@ local function connectPCInput(): ()
 			InputController.requestDash()
 		elseif matchesBinding(input, Config.Input.Desktop.Shield) then
 			InputController.requestShield()
+		elseif matchesFireBinding(input) then
+			InputController.onFirePressed()
+		elseif matchesBinding(input, Config.Input.Desktop.SwitchWeapon) then
+			-- 4단계: 1/2/3 키 → 같은 순서의 무기(BLASTER/RAPID/CHARGER)로 교체
+			for _, keyName in Config.Input.Desktop.SwitchWeapon do
+				local code = KEY_CODES[keyName]
+				if code ~= nil and input.KeyCode == code then
+					local weaponId = KEY_TO_WEAPON[keyName]
+					if weaponId ~= nil then
+						InputController.requestSwitchWeapon(weaponId)
+					end
+					break
+				end
+			end
 		end
 	end))
 
 	track(UserInputService.InputEnded:Connect(function(input: InputObject, _gameProcessedEvent: boolean)
 		if matchesBinding(input, Config.Input.Desktop.Sprint) then
 			setSprint(false)
+		elseif matchesFireBinding(input) then
+			InputController.onFireReleased()
 		end
 	end))
 
-	-- 창 포커스를 잃으면 Shift를 누른 채로 나간 것으로 남지 않게 풉니다.
+	-- 창 포커스를 잃으면 Shift·공격 버튼을 누른 채로 나간 것으로 남지 않게 풉니다.
 	track(UserInputService.WindowFocusReleased:Connect(function()
 		setSprint(false)
+		InputController.onFireReleased()
 		if platform == "Mobile" then
 			resetJoystick()
 		end
@@ -404,6 +528,71 @@ local function buildTouchControls(): ()
 	stroke.Transparency = 1
 	stroke.Parent = shield
 	shieldStroke = stroke
+
+	-- ── 4단계: 대시 버튼 왼쪽(비워 두었던 자리): 공격 버튼 (+ 오버레이 · 라벨) ──
+	local fire = Instance.new("TextButton")
+	fire.Name = "FireButton"
+	fire.AnchorPoint = Vector2.new(1, 1)
+	fire.Position = UDim2.new(1, -(safe + 2 * (buttonSize + gap)), 1, -safe)
+	fire.Size = UDim2.fromOffset(buttonSize, buttonSize)
+	fire.BackgroundColor3 = Color3.fromHex(ui.FireButtonColor)
+	fire.BackgroundTransparency = 0.05
+	fire.BorderSizePixel = 0
+	fire.AutoButtonColor = true
+	fire.Text = ""
+	fire.Parent = gui
+	makeCorner(fire, buttonSize / 2)
+	fireButton = fire
+
+	local fireOverlayFrame = Instance.new("Frame")
+	fireOverlayFrame.Name = "FireCooldownOverlay"
+	fireOverlayFrame.Size = UDim2.fromScale(1, 1)
+	fireOverlayFrame.BackgroundColor3 = Color3.fromHex(ui.CooldownOverlayColor)
+	fireOverlayFrame.BackgroundTransparency = 1
+	fireOverlayFrame.BorderSizePixel = 0
+	fireOverlayFrame.ZIndex = 1
+	fireOverlayFrame.Parent = fire
+	makeCorner(fireOverlayFrame, buttonSize / 2)
+	fireOverlay = fireOverlayFrame
+
+	local fireText = Instance.new("TextLabel")
+	fireText.Name = "FireLabel"
+	fireText.Size = UDim2.fromScale(1, 1)
+	fireText.BackgroundTransparency = 1
+	fireText.Font = Enum.Font.GothamBold
+	fireText.TextSize = 17
+	fireText.TextScaled = true
+	fireText.TextColor3 = Color3.fromHex(ui.TextColor)
+	fireText.Text = "공격"
+	fireText.ZIndex = 2
+	fireText.Parent = fire
+	fireLabel = fireText
+
+	-- ── 4단계: 오른쪽 위: 무기 전환 칩 3개 (BLASTER / RAPID / CHARGER) ──
+	local chipWidth = ui.WeaponChipWidth
+	local chipHeight = ui.WeaponChipHeight
+	local chipGap = 6
+	local weaponCount = #Config.WeaponOrder
+	for index, weaponId in Config.WeaponOrder do
+		local chip = Instance.new("TextButton")
+		chip.Name = "WeaponChip_" .. weaponId
+		chip.AnchorPoint = Vector2.new(1, 0)
+		chip.Position = UDim2.new(1, -(safe + (weaponCount - index) * (chipWidth + chipGap)), 0, safe)
+		chip.Size = UDim2.fromOffset(chipWidth, chipHeight)
+		chip.BackgroundColor3 = Color3.fromHex(ui.TouchButtonColor)
+		chip.BackgroundTransparency = 0.1
+		chip.BorderSizePixel = 0
+		chip.AutoButtonColor = true
+		chip.Font = Enum.Font.GothamBold
+		chip.TextScaled = true
+		chip.TextColor3 = Color3.fromHex(ui.TextColor)
+		local spec = Config.getWeapon(weaponId)
+		chip.Text = if spec ~= nil then spec.DisplayName else weaponId
+		chip.Parent = gui
+		makeCorner(chip, 8)
+		weaponChips[weaponId] = chip
+	end
+	refreshWeaponChips()
 end
 
 local function updateJoystick(touchPosition: Vector3): ()
@@ -498,6 +687,33 @@ local function connectMobileInput(): ()
 			InputController.requestShield()
 		end))
 	end
+
+	-- 4단계: 공격 버튼 — 누르면 발사 시작(또는 CHARGER 충전 시작), 떼면 CHARGER 발사
+	local fire = fireButton
+	if fire ~= nil then
+		track(fire.InputBegan:Connect(function(input: InputObject)
+			if not enabled or not isPressInput(input) then
+				return
+			end
+			InputController.onFirePressed()
+		end))
+		track(fire.InputEnded:Connect(function(input: InputObject)
+			if input.UserInputType ~= Enum.UserInputType.Touch and input.UserInputType ~= Enum.UserInputType.MouseButton1 then
+				return
+			end
+			InputController.onFireReleased()
+		end))
+	end
+
+	-- 4단계: 무기 전환 칩 (BLASTER / RAPID / CHARGER)
+	for weaponId, chip in weaponChips do
+		track(chip.InputBegan:Connect(function(input: InputObject)
+			if not enabled or not isPressInput(input) then
+				return
+			end
+			InputController.requestSwitchWeapon(weaponId)
+		end))
+	end
 end
 
 -- Roblox 기본 모바일 컨트롤(썸네일 스틱·점프 버튼)을 끕니다.
@@ -533,6 +749,17 @@ end
 local function onFrame(_deltaSeconds: number): ()
 	if not enabled then
 		return
+	end
+	-- 4단계: 조준 방향 갱신 + RAPID 누르고 있는 동안 연속 발사(쿨다운마다 Fire 요청)
+	aimDirection = computeAimDirection()
+	if fireHeld and currentWeaponId == "RAPID" then
+		local rapidSpec = Config.getWeapon("RAPID")
+		if rapidSpec ~= nil then
+			local now = os.clock()
+			if now - lastFireRequestAt >= rapidSpec.CooldownSeconds * 0.95 then
+				sendFireRequest()
+			end
+		end
 	end
 	local humanoid = getLocalHumanoid()
 	if platform == "Mobile" then
@@ -611,6 +838,10 @@ function InputController.init(options: InitOptions?): ()
 	shieldOverlay = nil
 	shieldLabel = nil
 	shieldStroke = nil
+	fireButton = nil
+	fireOverlay = nil
+	fireLabel = nil
+	weaponChips = {}
 
 	platform = InputController.detectPlatform()
 	enabled = true
@@ -622,6 +853,12 @@ function InputController.init(options: InitOptions?): ()
 	wasMoving = false
 	lastDashRequestAt = 0
 	lastShieldRequestAt = 0
+	lastSwitchRequestAt = 0
+	lastFireRequestAt = 0
+	currentWeaponId = Config.DefaultWeapon
+	fireHeld = false
+	localCharging = false
+	localChargeStartedAt = 0
 	dashStatusCooldown = 0
 	sendAction = if options ~= nil then options.sendAction else nil
 
@@ -642,7 +879,7 @@ function InputController.init(options: InitOptions?): ()
 	print(
 		"[PulseClient] InputController 초기화 — 플랫폼 "
 			.. platform
-			.. (if platform == "Mobile" then " (가상 조이스틱·점프·대시·실드 버튼 생성)" else " (WASD·Space 기본, Shift 달리기, Q 대시, E 실드)")
+			.. (if platform == "Mobile" then " (가상 조이스틱·점프·대시·실드·공격 버튼, 무기 칩 3개)" else " (WASD·Space 기본, Shift 달리기, Q 대시, E 실드, 좌클릭 공격, 1/2/3 무기)")
 			.. ", 1인당 초당 요청 상한 "
 			.. tostring(Config.Input.MaxActionsPerSecond)
 			.. "회"
@@ -673,6 +910,14 @@ function InputController.setEnabled(value: boolean): ()
 		aimDirection = Vector3.zero
 		resetJoystick()
 		sprintHeld = false
+		fireHeld = false
+		if localCharging then
+			localCharging = false
+			local send = sendAction
+			if send ~= nil then
+				send(Constants.Actions.ChargeCancel, nil)
+			end
+		end
 		local humanoid = getLocalHumanoid()
 		if humanoid ~= nil then
 			humanoid:Move(Vector3.zero, false)
@@ -688,7 +933,7 @@ function InputController.getMoveVector(): Vector3
 	return moveVector
 end
 
--- 2단계: 조준 방향은 아직 "카메라가 보는 방향(수평)"을 가리킵니다(무기 조준은 3단계).
+-- 2단계: 조준 방향 — 카메라가 보는 3D 방향(4단계부터 매 프레임 갱신 · 공격 방향과 동일)
 function InputController.getAimDirection(): Vector3
 	if not enabled then
 		return Vector3.zero
@@ -835,6 +1080,146 @@ function InputController.setShieldStatus(active: boolean, remaining: number, coo
 	end
 end
 
+function InputController.getCurrentWeapon(): string
+	return currentWeaponId
+end
+
+-- 서버가 확정한 현재 무기를 반영합니다(PlayerStateChanged · SwitchWeapon 응답에서 호출).
+function InputController.setWeapon(weaponId: string): ()
+	if Config.getWeapon(weaponId) == nil then
+		return
+	end
+	if currentWeaponId ~= weaponId then
+		currentWeaponId = weaponId
+		if weaponId ~= "CHARGER" then
+			localCharging = false
+		end
+	end
+	refreshWeaponChips()
+end
+
+-- 4단계: 공격 버튼 누름 (PC 마우스 좌클릭 · 모바일 공격 버튼 공용)
+--   BLASTER → 1발 발사 / RAPID → 누르고 있는 동안 연속 발사 시작 / CHARGER → ChargeStart
+function InputController.onFirePressed(): ()
+	if not enabled then
+		return
+	end
+	local send = sendAction
+	if send == nil then
+		return
+	end
+	fireHeld = true
+	local spec = Config.getWeapon(currentWeaponId)
+	if spec == nil then
+		return
+	end
+	if spec.ChargeTimeSeconds > 0 then
+		localCharging = true
+		localChargeStartedAt = os.clock()
+		send(Constants.Actions.ChargeStart, nil)
+	else
+		localCharging = false
+		sendFireRequest()
+	end
+end
+
+-- 4단계: 공격 버튼 뗌 — CHARGER는 떼는 순간 Fire(실제 충전 비율은 서버가 ChargeStart 시각으로 계산)
+function InputController.onFireReleased(): ()
+	if not fireHeld and not localCharging then
+		return
+	end
+	fireHeld = false
+	if localCharging then
+		localCharging = false
+		local send = sendAction
+		if send ~= nil then
+			local spec = Config.getWeapon(currentWeaponId)
+			if spec ~= nil and spec.ChargeTimeSeconds > 0 then
+				sendFireRequest()
+			else
+				send(Constants.Actions.ChargeCancel, nil)
+			end
+		end
+	end
+end
+
+-- 4단계: 무기 교체 요청 (PC 1/2/3 · 모바일 무기 칩 공용)
+function InputController.requestSwitchWeapon(weaponId: string): boolean
+	if not enabled then
+		return false
+	end
+	local send = sendAction
+	if send == nil then
+		return false
+	end
+	if Config.getWeapon(weaponId) == nil then
+		return false
+	end
+	if weaponId == currentWeaponId then
+		return false
+	end
+	local now = os.clock()
+	if now - lastSwitchRequestAt < 0.1 then
+		return false
+	end
+	lastSwitchRequestAt = now
+	send(Constants.Actions.SwitchWeapon, { weaponId = weaponId })
+	return true
+end
+
+-- 4단계: 화면 표시용 로컬 충전 비율(0~1). 피해 계산은 서버가 합니다.
+function InputController.getLocalChargeRatio(): number
+	if not localCharging then
+		return 0
+	end
+	local spec = Config.getWeapon(currentWeaponId)
+	if spec == nil or spec.ChargeTimeSeconds <= 0 then
+		return 0
+	end
+	return math.clamp((os.clock() - localChargeStartedAt) / spec.ChargeTimeSeconds, 0, 1)
+end
+
+function InputController.isLocalCharging(): boolean
+	return localCharging
+end
+
+-- 서버가 ChargeStart를 거부했을 때(쿨다운·에너지 부족 등) 로컬 충전 표시를 끕니다.
+function InputController.cancelLocalCharge(): ()
+	localCharging = false
+end
+
+-- 4단계: 공격 버튼(모바일) 상태 표시 — 충전 중 % · 쿨다운 숫자 · 부족 · 공격
+function InputController.setAttackStatus(attackState: string, cooldownRemaining: number, energyEnough: boolean, chargeRatio: number): ()
+	local button = fireButton
+	local overlay = fireOverlay
+	local label = fireLabel
+	if button == nil or overlay == nil or label == nil then
+		return
+	end
+	local ui = Config.UI
+	if attackState == "charging" then
+		label.Text = string.format("%d%%", math.floor(math.clamp(chargeRatio, 0, 1) * 100 + 0.5))
+		label.TextColor3 = Color3.fromHex(ui.TextColor)
+		button.BackgroundColor3 = Color3.fromHex(ui.ChargeGaugeColor)
+		overlay.BackgroundTransparency = 1
+	elseif attackState == "cooldown" or cooldownRemaining > 0.05 then
+		label.Text = string.format("%.1f", math.max(0, cooldownRemaining))
+		label.TextColor3 = Color3.fromHex(ui.TextColor)
+		button.BackgroundColor3 = Color3.fromHex(ui.TouchButtonDisabledColor)
+		overlay.BackgroundTransparency = 0.35
+	elseif not energyEnough then
+		label.Text = "부족"
+		label.TextColor3 = Color3.fromHex(ui.EnergyLowColor)
+		button.BackgroundColor3 = Color3.fromHex(ui.TouchButtonDisabledColor)
+		overlay.BackgroundTransparency = 0.45
+	else
+		label.Text = "공격"
+		label.TextColor3 = Color3.fromHex(ui.TextColor)
+		button.BackgroundColor3 = Color3.fromHex(ui.FireButtonColor)
+		overlay.BackgroundTransparency = 1
+	end
+end
+
 function InputController.destroy(): ()
 	disconnectAll()
 	local gui = touchGui
@@ -853,12 +1238,18 @@ function InputController.destroy(): ()
 	shieldOverlay = nil
 	shieldLabel = nil
 	shieldStroke = nil
+	fireButton = nil
+	fireOverlay = nil
+	fireLabel = nil
+	weaponChips = {}
 	enabled = false
 	moveVector = Vector3.zero
 	aimDirection = Vector3.zero
 	joystickInput = Vector2.zero
 	activeTouch = nil
 	sprintHeld = false
+	fireHeld = false
+	localCharging = false
 end
 
 return InputController

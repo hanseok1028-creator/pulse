@@ -48,6 +48,10 @@
 
 	3단계(v0.3.0-phase3): 펄스 에너지·실드(지속시간/재사용 대기/3D 구체 크기)·
 	충전 구역 A/B/C(라벨·위치·회전 속도·색상)와 실드 버튼/충전 표시용 UI 색·크기를 정비했습니다.
+
+	4단계(v0.4.0-phase4): 무기 3종(BLASTER · RAPID · CHARGER)의 발사 쿨다운·최소/최대 피해·
+	충전(시간·곡선·이동 배율)·발사 빔 색/굵기, 전투 공통 규칙(확산·명중 반경·충전 단계),
+	점수(처치 점수), 공격 버튼·충전 게이지·처치/방어 알림 색을 추가했습니다.
 ]]
 
 local Config = {}
@@ -70,8 +74,8 @@ local Game: GameInfo = {
 	Platforms = { "Mobile", "PC" },
 }
 
-Config.Version = "0.3.0-phase3"
-Config.Phase = 3
+Config.Version = "0.4.0-phase4"
+Config.Phase = 4
 Config.Game = Game
 
 -- 모든 "행동 요청"(대시·달리기 등)의 1인당 초당 요청 상한.
@@ -221,10 +225,13 @@ Config.Appearance = Appearance
 
 -- ────────────────────────────────────────────────────────────────
 -- 3. 무기 3종 (BLASTER / RAPID / CHARGER) — 공정 밸런스, 특징 분리
---    · FireRate      : 초당 발사 수 (shots/sec)
---    · ProjectileSpeed / Range : studs, studs/sec
---    · EnergyCost    : 발사 1회 소모 에너지
---    · ChargeTimeSeconds : 0이면 즉시 발사, > 0이면 누른 뒤 이 시간만큼 충전 후 발사
+--    · FireRate / CooldownSeconds : 초당 발사 수 · 발사 간 최소 간격(서버가 강제)
+--    · ProjectileSpeed / Range    : studs/s, studs (참고·연출·사거리)
+--    · EnergyCost                 : 발사 1회 소모 에너지
+--    · ChargeTimeSeconds          : 0이면 즉시 발사, > 0이면 누른 뒤 이 시간만큼 충전해야 최대 피해
+--    · MinDamage → Damage         : 충전 비율(0~1)에 따라 ChargeCurveExponent 곡선으로 스케일
+--    · ChargeMoveMultiplier       : 충전 중 이동 속도 배율(1 = 변화 없음)
+--    · 전원 동일 성능 (현금·코인 강화 필드 없음)
 -- ────────────────────────────────────────────────────────────────
 
 type WeaponSpec = {
@@ -233,13 +240,20 @@ type WeaponSpec = {
 	Role: string,
 	Description: string,
 	Damage: number,
+	MinDamage: number,
 	FireRate: number,
+	CooldownSeconds: number,
 	ProjectileSpeed: number,
 	Range: number,
 	EnergyCost: number,
 	SpreadDegrees: number,
 	ProjectileRadius: number,
 	ChargeTimeSeconds: number,
+	ChargeCurveExponent: number,
+	ChargeMoveMultiplier: number,
+	TracerColor: string,
+	TracerWidth: number,
+	TracerLifetime: number,
 }
 
 local Weapons: { [string]: WeaponSpec } = {
@@ -249,13 +263,20 @@ local Weapons: { [string]: WeaponSpec } = {
 		Role = "균형형",
 		Description = "중거리에서 안정적으로 연사하는 기본 무기. 어떤 상황에서도 무난합니다.",
 		Damage = 25,
+		MinDamage = 25,
 		FireRate = 2.5,
+		CooldownSeconds = 0.4,
 		ProjectileSpeed = 120,
 		Range = 120,
 		EnergyCost = 5,
 		SpreadDegrees = 0.8,
 		ProjectileRadius = 0.6,
 		ChargeTimeSeconds = 0,
+		ChargeCurveExponent = 1,
+		ChargeMoveMultiplier = 1,
+		TracerColor = "#22D3EE",
+		TracerWidth = 0.35,
+		TracerLifetime = 0.12,
 	},
 	RAPID = {
 		Id = "RAPID",
@@ -263,13 +284,20 @@ local Weapons: { [string]: WeaponSpec } = {
 		Role = "근접 연사형",
 		Description = "짧은 사거리에서 빠르게 쏟아붓습니다. 대신 에너지 소모가 큽니다.",
 		Damage = 8,
+		MinDamage = 8,
 		FireRate = 10,
+		CooldownSeconds = 0.1,
 		ProjectileSpeed = 140,
 		Range = 55,
 		EnergyCost = 3,
 		SpreadDegrees = 3.5,
 		ProjectileRadius = 0.4,
 		ChargeTimeSeconds = 0,
+		ChargeCurveExponent = 1,
+		ChargeMoveMultiplier = 1,
+		TracerColor = "#F59E0B",
+		TracerWidth = 0.2,
+		TracerLifetime = 0.07,
 	},
 	CHARGER = {
 		Id = "CHARGER",
@@ -277,19 +305,67 @@ local Weapons: { [string]: WeaponSpec } = {
 		Role = "고위력 저격형",
 		Description = "잠시 충전한 뒤 강한 한 발을 쏩니다. 맞히면 큰 피해를 줍니다.",
 		Damage = 60,
+		MinDamage = 20,
 		FireRate = 0.8,
+		CooldownSeconds = 1.25,
 		ProjectileSpeed = 220,
 		Range = 200,
 		EnergyCost = 15,
 		SpreadDegrees = 0.2,
 		ProjectileRadius = 0.5,
 		ChargeTimeSeconds = 1.2,
+		ChargeCurveExponent = 2,
+		ChargeMoveMultiplier = 0.8,
+		TracerColor = "#A78BFA",
+		TracerWidth = 0.6,
+		TracerLifetime = 0.2,
 	},
 }
 
 Config.Weapons = Weapons
 Config.WeaponOrder = { "BLASTER", "RAPID", "CHARGER" }
 Config.DefaultWeapon = "BLASTER"
+
+-- ────────────────────────────────────────────────────────────────
+-- 3-1. 전투 공통 규칙 · 점수 (4단계 — 서버 권위 판정)
+--    · MaxAimMagnitude   : 클라이언트가 보낸 조준 방향 벡터 길이 상한(단위 벡터 1 + 여유)
+--    · TargetHitRadius   : 조준선(레이)에서 캐릭터 중심까지 이 거리 안이면 명중(studs)
+--    · ChargeStage1/2/FullRatio : CHARGER 충전 단계 경계(충전 비율 0~1)
+--    · SwitchCooldownSeconds    : 무기 교체 후 다시 교체할 때까지의 최소 간격(초)
+--    · SpreadEnabled     : 서버가 결정적 확산(SpreadDegrees)을 적용할지 여부
+-- ────────────────────────────────────────────────────────────────
+
+type CombatConfig = {
+	MaxAimMagnitude: number,
+	TargetHitRadius: number,
+	ChargeStage1Ratio: number,
+	ChargeStage2Ratio: number,
+	FullChargeRatio: number,
+	SwitchCooldownSeconds: number,
+	SpreadEnabled: boolean,
+}
+
+local Combat: CombatConfig = {
+	MaxAimMagnitude = 2,
+	TargetHitRadius = 2.4,
+	ChargeStage1Ratio = 0.25,
+	ChargeStage2Ratio = 0.5,
+	FullChargeRatio = 1.0,
+	SwitchCooldownSeconds = 0.2,
+	SpreadEnabled = true,
+}
+
+Config.Combat = Combat
+
+type ScoringConfig = {
+	KillScore: number,
+}
+
+local Scoring: ScoringConfig = {
+	KillScore = 100, -- 처치 1회 점수 (자해·자살에는 지급하지 않음)
+}
+
+Config.Scoring = Scoring
 
 -- ────────────────────────────────────────────────────────────────
 -- 4. 게임 모드 4종 (FFA / Duel / Duo / Practice)
@@ -623,6 +699,21 @@ type UIConfig = {
 	TouchButtonDisabledColor: string,
 	CooldownOverlayColor: string,
 	JoystickKnobSize: number,
+	-- 4단계: 공격 버튼·CHARGER 충전 게이지·처치/방어 알림·무기 칩
+	FireButtonColor: string,
+	ChargeGaugeWidth: number,
+	ChargeGaugeHeight: number,
+	ChargeGaugeColor: string,
+	ChargeFullColor: string,
+	KillFeedColor: string,
+	DeathFeedColor: string,
+	ShieldBlockedColor: string,
+	ShieldDefendColor: string,
+	ScoreColor: string,
+	HitMarkerColor: string,
+	WeaponChipWidth: number,
+	WeaponChipHeight: number,
+	WeaponChipActiveColor: string,
 }
 
 local UI: UIConfig = {
@@ -653,6 +744,22 @@ local UI: UIConfig = {
 	TouchButtonDisabledColor = "#475569",
 	CooldownOverlayColor = "#020617",
 	JoystickKnobSize = 48,
+
+	-- 4단계: 공격 버튼(대시 왼쪽 72px 자리) · CHARGER 충전 게이지 · 알림 색 · 무기 칩
+	FireButtonColor = "#EF4444", -- 공격 버튼 — 점프·대시·실드 버튼과 구분되는 붉은 색
+	ChargeGaugeWidth = 240, -- CHARGER 충전 게이지 너비(px)
+	ChargeGaugeHeight = 8, -- CHARGER 충전 게이지 높이(px)
+	ChargeGaugeColor = "#A78BFA", -- 충전 중 게이지 색
+	ChargeFullColor = "#FDE047", -- 완충 강조 색
+	KillFeedColor = "#FDE047", -- 처치/킬피드 글자 색
+	DeathFeedColor = "#F43F5E", -- 사망/피격 알림 색
+	ShieldBlockedColor = "#A78BFA", -- 공격자: "실드에 막힘!" 알림 색
+	ShieldDefendColor = "#34D399", -- 방어자: "공격 방어!" 알림 색
+	ScoreColor = "#F8FAFC", -- 처치·사망·점수 기록 글자 색
+	HitMarkerColor = "#FDE047", -- 명중(히트마커) 표시 색
+	WeaponChipWidth = 78, -- 모바일 무기 칩 너비(px)
+	WeaponChipHeight = 30, -- 모바일 무기 칩 높이(px)
+	WeaponChipActiveColor = "#22D3EE", -- 현재 장착 무기 칩 강조 색
 }
 
 Config.UI = UI
@@ -704,7 +811,8 @@ local Input: InputConfig = {
 	Mobile = {
 		UseVirtualJoystick = true,
 		UseTouchButtons = true,
-		-- 3단계: 조이스틱·점프·대시·실드 버튼을 만듭니다. 공격(발사)·무기 전환 버튼 자리는 비워 둡니다(4단계).
+		-- 3단계: 조이스틱·점프·대시·실드 버튼을 만듭니다.
+		-- 4단계: 비워 두었던 대시 왼쪽 자리에 공격 버튼, 오른쪽 위에 무기 전환 칩(BLASTER/RAPID/CHARGER)을 추가합니다.
 		FireButton = true,
 		DashButton = true,
 		ShieldButton = true,
@@ -885,8 +993,59 @@ function Config.validate(): (boolean, { string })
 		check(spec.SpreadDegrees >= 0, "무기 " .. weaponId .. ": SpreadDegrees는 0 이상이어야 합니다.")
 		check(isPositive(spec.ProjectileRadius), "무기 " .. weaponId .. ": ProjectileRadius는 양수여야 합니다.")
 		check(spec.ChargeTimeSeconds >= 0, "무기 " .. weaponId .. ": ChargeTimeSeconds는 0 이상이어야 합니다.")
+		-- 4단계: 발사 쿨다운·충전 피해 곡선·이동 배율·발사 빔
+		check(isPositive(spec.MinDamage), "무기 " .. weaponId .. ": MinDamage는 양수여야 합니다.")
+		check(spec.MinDamage <= spec.Damage, "무기 " .. weaponId .. ": MinDamage는 Damage 이하여야 합니다.")
+		check(isPositive(spec.CooldownSeconds), "무기 " .. weaponId .. ": CooldownSeconds는 양수여야 합니다.")
+		check(spec.CooldownSeconds >= 0.05, "무기 " .. weaponId .. ": CooldownSeconds가 너무 짧습니다(연사 남용 방지).")
+		check(math.abs(spec.CooldownSeconds * spec.FireRate - 1) <= 1e-3, "무기 " .. weaponId .. ": CooldownSeconds × FireRate = 1이어야 합니다.")
+		check(spec.ChargeCurveExponent >= 1, "무기 " .. weaponId .. ": ChargeCurveExponent는 1 이상이어야 합니다.")
+		check(spec.ChargeMoveMultiplier > 0 and spec.ChargeMoveMultiplier <= 1, "무기 " .. weaponId .. ": ChargeMoveMultiplier는 (0, 1] 범위여야 합니다.")
+		checkHexColor(issues, "무기 " .. weaponId .. " TracerColor", spec.TracerColor)
+		check(isPositive(spec.TracerWidth), "무기 " .. weaponId .. ": TracerWidth는 양수여야 합니다.")
+		check(isPositive(spec.TracerLifetime), "무기 " .. weaponId .. ": TracerLifetime은 양수여야 합니다.")
+		if spec.ChargeTimeSeconds > 0 then
+			check(spec.MinDamage < spec.Damage, "무기 " .. weaponId .. ": 충전 무기는 MinDamage < Damage여야 합니다.")
+			check(spec.ChargeCurveExponent > 1, "무기 " .. weaponId .. ": 충전 무기는 ChargeCurveExponent가 1보다 커야 합니다.")
+			check(spec.ChargeTimeSeconds >= 0.5 and spec.ChargeTimeSeconds <= 3, "무기 " .. weaponId .. ": ChargeTimeSeconds는 0.5~3초 범위여야 합니다.")
+			check(spec.ChargeMoveMultiplier >= 0.7 and spec.ChargeMoveMultiplier <= 0.9, "무기 " .. weaponId .. ": 충전 중 이동 배율은 0.7~0.9 범위여야 합니다.")
+		else
+			check(spec.MinDamage == spec.Damage, "무기 " .. weaponId .. ": 비충전 무기는 MinDamage = Damage여야 합니다.")
+			check(spec.ChargeCurveExponent == 1, "무기 " .. weaponId .. ": 비충전 무기는 ChargeCurveExponent = 1이어야 합니다.")
+			check(spec.ChargeMoveMultiplier == 1, "무기 " .. weaponId .. ": 비충전 무기는 ChargeMoveMultiplier = 1이어야 합니다.")
+		end
 	end
 	check(Weapons[Config.DefaultWeapon] ~= nil, "DefaultWeapon이 Weapons에 없습니다: " .. tostring(Config.DefaultWeapon))
+
+	-- 4단계: 무기 3종 밸런스 (특징 분리 · 공정 밸런스)
+	local blasterSpec = Weapons["BLASTER"]
+	local rapidSpec = Weapons["RAPID"]
+	local chargerSpec = Weapons["CHARGER"]
+	if blasterSpec ~= nil and rapidSpec ~= nil and chargerSpec ~= nil then
+		check(rapidSpec.FireRate > blasterSpec.FireRate and blasterSpec.FireRate > chargerSpec.FireRate, "연사율 순서는 RAPID > BLASTER > CHARGER여야 합니다.")
+		check(chargerSpec.Damage > blasterSpec.Damage and blasterSpec.Damage > rapidSpec.Damage, "피해량 순서는 CHARGER > BLASTER > RAPID여야 합니다.")
+		check(chargerSpec.Range > blasterSpec.Range and blasterSpec.Range > rapidSpec.Range, "사거리 순서는 CHARGER > BLASTER > RAPID여야 합니다.")
+		check(chargerSpec.ChargeTimeSeconds > 0 and blasterSpec.ChargeTimeSeconds == 0 and rapidSpec.ChargeTimeSeconds == 0, "CHARGER만 충전 시간이 있어야 합니다.")
+		check(chargerSpec.MinDamage >= 15 and chargerSpec.MinDamage <= 35, "CHARGER 최소 충전 피해는 15~35 사이여야 합니다.")
+		check(chargerSpec.Damage >= Character.BaseHealth * 0.5, "CHARGER 풀 충전 피해는 기본 체력의 50% 이상이어야 합니다.")
+		local blasterDps = blasterSpec.Damage * blasterSpec.FireRate
+		local rapidDps = rapidSpec.Damage * rapidSpec.FireRate
+		local chargerDps = chargerSpec.Damage * chargerSpec.FireRate
+		local maxWeaponDps = math.max(blasterDps, rapidDps, chargerDps)
+		local minWeaponDps = math.min(blasterDps, rapidDps, chargerDps)
+		check(minWeaponDps > 0 and maxWeaponDps / minWeaponDps <= 2, "무기 DPS 최대/최소 비율은 2배 이하여야 합니다.")
+		check(rapidSpec.EnergyCost * rapidSpec.FireRate > blasterSpec.EnergyCost * blasterSpec.FireRate, "RAPID 초당 에너지 소모가 BLASTER보다 커야 합니다.")
+		check(blasterSpec.TracerColor ~= rapidSpec.TracerColor and blasterSpec.TracerColor ~= chargerSpec.TracerColor and rapidSpec.TracerColor ~= chargerSpec.TracerColor, "무기별 발사 빔 색이 서로 달라야 합니다.")
+	end
+
+	-- 4단계: 전투 공통 규칙 · 점수
+	check(isPositive(Combat.MaxAimMagnitude) and Combat.MaxAimMagnitude > 1, "Combat.MaxAimMagnitude는 1보다 커야 합니다.")
+	check(isPositive(Combat.TargetHitRadius) and Combat.TargetHitRadius <= 4, "Combat.TargetHitRadius는 0보다 크고 4 이하여야 합니다.")
+	check(Combat.ChargeStage1Ratio > 0 and Combat.ChargeStage1Ratio < Combat.ChargeStage2Ratio, "Combat 충전 단계 비율 순서(1단계 < 2단계)가 맞아야 합니다.")
+	check(Combat.ChargeStage2Ratio < Combat.FullChargeRatio and Combat.FullChargeRatio <= 1, "Combat.FullChargeRatio는 2단계 비율보다 크고 1 이하여야 합니다.")
+	check(Combat.SwitchCooldownSeconds >= 0, "Combat.SwitchCooldownSeconds는 0 이상이어야 합니다.")
+	check(type(Combat.SpreadEnabled) == "boolean", "Combat.SpreadEnabled은 boolean이어야 합니다.")
+	check(isPositive(Scoring.KillScore), "Scoring.KillScore는 양수여야 합니다.")
 
 	-- 모드
 	check(#Config.ModeOrder == 4, "게임 모드는 정확히 4종이어야 합니다.")
@@ -1031,11 +1190,30 @@ function Config.validate(): (boolean, { string })
 	check(UI.JoystickKnobSize > 0 and UI.JoystickKnobSize <= UI.JoystickRadius * 2, "UI.JoystickKnobSize가 조이스틱 크기 안에 있어야 합니다.")
 	check(UI.TouchButtonSize >= 64, "UI.TouchButtonSize는 손가락으로 누르기 쉽게 64 이상이어야 합니다.")
 	check(UI.TouchButtonGap >= 0 and UI.JoystickRadius > 0, "UI 터치 간격·조이스틱 반지름이 올바르지 않습니다.")
+	-- 4단계: 공격 버튼·충전 게이지·알림 색·무기 칩
+	checkHexColor(issues, "UI.FireButtonColor", UI.FireButtonColor)
+	checkHexColor(issues, "UI.ChargeGaugeColor", UI.ChargeGaugeColor)
+	checkHexColor(issues, "UI.ChargeFullColor", UI.ChargeFullColor)
+	checkHexColor(issues, "UI.KillFeedColor", UI.KillFeedColor)
+	checkHexColor(issues, "UI.DeathFeedColor", UI.DeathFeedColor)
+	checkHexColor(issues, "UI.ShieldBlockedColor", UI.ShieldBlockedColor)
+	checkHexColor(issues, "UI.ShieldDefendColor", UI.ShieldDefendColor)
+	checkHexColor(issues, "UI.ScoreColor", UI.ScoreColor)
+	checkHexColor(issues, "UI.HitMarkerColor", UI.HitMarkerColor)
+	checkHexColor(issues, "UI.WeaponChipActiveColor", UI.WeaponChipActiveColor)
+	check(isPositive(UI.ChargeGaugeWidth) and isPositive(UI.ChargeGaugeHeight), "UI 충전 게이지 크기는 양수여야 합니다.")
+	check(isPositive(UI.WeaponChipWidth) and isPositive(UI.WeaponChipHeight), "UI 무기 칩 크기는 양수여야 합니다.")
+	check(UI.FireButtonColor ~= UI.JumpButtonColor and UI.FireButtonColor ~= UI.DashButtonColor and UI.FireButtonColor ~= UI.ShieldButtonColor, "공격 버튼 색이 점프·대시·실드 버튼과 구분됩니다.")
+	check(UI.ShieldBlockedColor ~= UI.ShieldDefendColor, "공격자 실드 차단 알림 색과 방어자 방어 알림 색이 구분됩니다.")
+	check(UI.KillFeedColor ~= UI.DeathFeedColor, "처치 알림 색과 사망 알림 색이 구분됩니다.")
+	check(UI.TouchButtonSize >= 72, "공격 버튼을 포함한 터치 버튼은 72px 안팎이어야 합니다.")
 	check(isPositive(Config.Input.MaxActionsPerSecond), "Input.MaxActionsPerSecond는 양수여야 합니다.")
 	check(#Config.Input.Desktop.Sprint >= 1, "Input.Desktop.Sprint 키가 비어 있습니다.")
 	check(#Config.Input.Desktop.Dash >= 1, "Input.Desktop.Dash 키가 비어 있습니다.")
 	check(#Config.Input.Desktop.Shield >= 1, "Input.Desktop.Shield 키가 비어 있습니다.")
 	check(Config.Input.Mobile.ShieldButton == true, "Input.Mobile.ShieldButton은 true여야 합니다.")
+	check(Config.Input.Mobile.FireButton == true, "Input.Mobile.FireButton은 true여야 합니다.")
+	check(Config.Input.Mobile.SwitchWeaponButton == true, "Input.Mobile.SwitchWeaponButton은 true여야 합니다.")
 	for _, shieldKey in Config.Input.Desktop.Shield do
 		for _, dashKey in Config.Input.Desktop.Dash do
 			check(shieldKey ~= dashKey, "Input.Desktop.Shield와 Dash에 같은 키가 있습니다: " .. shieldKey)
@@ -1047,6 +1225,30 @@ function Config.validate(): (boolean, { string })
 	for _, key in Config.Input.Desktop.Fire do
 		check(#key > 0, "Input.Desktop.Fire에 빈 키 이름이 있습니다.")
 	end
+	check(#Config.Input.Desktop.SwitchWeapon == 3, "Input.Desktop.SwitchWeapon은 1·2·3 세 키여야 합니다.")
+	-- 4단계: PC 키 충돌 검증 — 행동별 키 목록이 서로 겹치면 안 됩니다(마우스 좌클릭·1/2/3 포함).
+	local desktopActions: { [string]: { string } } = {
+		MoveForward = Config.Input.Desktop.MoveForward,
+		MoveBackward = Config.Input.Desktop.MoveBackward,
+		MoveLeft = Config.Input.Desktop.MoveLeft,
+		MoveRight = Config.Input.Desktop.MoveRight,
+		Jump = Config.Input.Desktop.Jump,
+		Sprint = Config.Input.Desktop.Sprint,
+		Dash = Config.Input.Desktop.Dash,
+		Shield = Config.Input.Desktop.Shield,
+		Fire = Config.Input.Desktop.Fire,
+		SwitchWeapon = Config.Input.Desktop.SwitchWeapon,
+	}
+	local usedKeys: { [string]: string } = {}
+	for actionName, keys in desktopActions do
+		for _, key in keys do
+			check(#key > 0, "Input.Desktop." .. actionName .. "에 빈 키 이름이 있습니다.")
+			check(usedKeys[key] == nil, "Input.Desktop 키가 겹칩니다: " .. key .. " (" .. tostring(usedKeys[key]) .. " · " .. actionName .. ")")
+			usedKeys[key] = actionName
+		end
+	end
+	check(usedKeys["MouseButton1"] == "Fire", "PC 공격 키는 마우스 좌클릭(MouseButton1)이어야 합니다.")
+	check(usedKeys["1"] == "SwitchWeapon" and usedKeys["2"] == "SwitchWeapon" and usedKeys["3"] == "SwitchWeapon", "PC 무기 교체 키는 1·2·3이어야 합니다.")
 	-- Sprint와 Dash에 같은 키가 들어가면 Shift를 눌렀을 때 대시까지 나가므로 막습니다.
 	for _, sprintKey in Config.Input.Desktop.Sprint do
 		for _, dashKey in Config.Input.Desktop.Dash do
@@ -1091,7 +1293,7 @@ return Config
 
 local Constants = {}
 
-Constants.Version = "0.3.0-phase3"
+Constants.Version = "0.4.0-phase4"
 
 -- ────────────────────────────────────────────────────────────────
 -- Remote 이름
@@ -1116,8 +1318,11 @@ local Events: NameTable = {
 	-- 서버 → 클라이언트: 플레이어 상태 변경 알림 (에너지·실드·무기·점수)
 	PlayerStateChanged = "Pulse_PlayerStateChanged",
 
-	-- 서버 → 클라이언트: 전투 연출용 피드백 (피격, 제거, 부활 등)
+	-- 서버 → 클라이언트: 전투 연출용 피드백 (피격, 제거, 부활, 실드 차단 등)
 	CombatFeedback = "Pulse_CombatFeedback",
+
+	-- 4단계: 서버 → 모든 클라이언트: 처치 알림(킬피드 — 킬러/피해자/무기/연속 처치)
+	KillFeed = "Pulse_KillFeed",
 
 	-- 서버 → 클라이언트: 짧은 안내 문구 (알림)
 	Notification = "Pulse_Notification",
@@ -1160,8 +1365,10 @@ Constants.Actions = {
 	Dash = "Dash",
 	Sprint = "Sprint", -- 2단계: 달리기 시작/해제 (payload.sprinting = boolean)
 	Shield = "Shield",
-	Fire = "Fire",
-	SwitchWeapon = "SwitchWeapon",
+	Fire = "Fire", -- 4단계: 발사 (payload.direction = { X, Y, Z })
+	SwitchWeapon = "SwitchWeapon", -- 4단계: 무기 교체 (payload.weaponId = "BLASTER"|"RAPID"|"CHARGER")
+	ChargeStart = "ChargeStart", -- 4단계: CHARGER 충전 시작 (payload 없음 · 서버가 시작 시각을 기록)
+	ChargeCancel = "ChargeCancel", -- 4단계: CHARGER 충전 취소 (발사하지 않고 해제)
 	RequestState = "RequestState",
 }
 
@@ -1186,6 +1393,12 @@ Constants.Attributes = {
 	IsAlive = "Pulse_IsAlive",
 	Sprinting = "Pulse_Sprinting",
 	Dashing = "Pulse_Dashing",
+	-- 4단계: 전투·점수 상태
+	Charging = "Pulse_Charging", -- CHARGER 충전 중 여부(boolean)
+	Kills = "Pulse_Kills", -- 처치 수
+	Deaths = "Pulse_Deaths", -- 사망 수
+	Score = "Pulse_Score", -- 점수
+	Streak = "Pulse_Streak", -- 현재 연속 처치 수
 
 	-- 맵 파트에 붙는 값
 	ZoneId = "Pulse_ZoneId",
@@ -1499,6 +1712,8 @@ export type ActionName =
 	| "Shield"
 	| "Fire"
 	| "SwitchWeapon"
+	| "ChargeStart"
+	| "ChargeCancel"
 	| "RequestState"
 
 -- 서버 → 클라이언트 알림 종류
@@ -1533,13 +1748,20 @@ export type WeaponSpec = {
 	Role: string,
 	Description: string,
 	Damage: number,
+	MinDamage: number,
 	FireRate: number,
+	CooldownSeconds: number,
 	ProjectileSpeed: number,
 	Range: number,
 	EnergyCost: number,
 	SpreadDegrees: number,
 	ProjectileRadius: number,
 	ChargeTimeSeconds: number,
+	ChargeCurveExponent: number,
+	ChargeMoveMultiplier: number,
+	TracerColor: string,
+	TracerWidth: number,
+	TracerLifetime: number,
 }
 
 export type ModeSpec = {
@@ -1659,6 +1881,16 @@ export type ActionResponse = {
 	shieldCooldownRemaining: number?,
 	blocked: boolean?,
 	damage: number?,
+	-- 4단계: 발사·무기 교체·충전 응답
+	weaponId: string?,
+	hit: boolean?,
+	killed: boolean?,
+	targetUserId: number?,
+	chargeRatio: number?,
+	chargeStage: number?,
+	charging: boolean?,
+	direction: Vector3?,
+	cooldownRemaining: number?,
 }
 
 -- 클라이언트가 보내는 "의도" — 서버가 반드시 검증한 뒤에만 처리합니다.
@@ -1692,6 +1924,18 @@ export type PlayerStateUpdate = {
 	shieldCooldownRemaining: number?, -- 3단계: 실드 재사용 대기 남은 시간(초), 활성 중이면 0
 	dashAvailable: boolean?, -- 3단계: 지금 대시를 쓸 수 있는가(쿨다운 종료 + 에너지 ≥ 25)
 	shieldAvailable: boolean?, -- 3단계: 지금 실드를 켤 수 있는가(비활성 + 쿨다운 종료 + 에너지 ≥ 40)
+	-- 4단계: 무기·공격 상태·점수
+	weaponId: string?, -- 현재 장착 무기 id
+	charging: boolean?, -- CHARGER 충전 중인가
+	chargeRatio: number?, -- 서버 기준 충전 비율(0~1)
+	chargeStage: number?, -- 충전 단계(0~3 · 3 = 완충)
+	attackState: string?, -- "ready" | "cooldown" | "charging" | "noEnergy"
+	attackCooldownRemaining: number?, -- 현재 무기 쿨다운 남은 시간(초)
+	kills: number?,
+	deaths: number?,
+	score: number?,
+	streak: number?,
+	maxStreak: number?,
 	chargingZoneId: string?, -- 3단계: "A"|"B"|"C"|nil
 	chargingZoneName: string?, -- 3단계: 구역 표시 이름 또는 nil
 	chargingRate: number?, -- 3단계: 구역 안에서 적용되는 초당 총 회복량(기본 10 + 구역 회복량), 밖이면 0
@@ -1719,6 +1963,39 @@ export type CombatFeedback = {
 	weaponId: WeaponId?,
 	damage: number?,
 	position: Vector3?,
+	-- 4단계: 누구에게 보내는 알림인지(attacker·defender·victim), 실드 차단 여부, 연속 처치·이름
+	role: string?,
+	blocked: boolean?,
+	streak: number?,
+	killerName: string?,
+	victimName: string?,
+	message: string?,
+}
+
+-- 4단계: 플레이어별 전투 기록 (ScoreService가 서버에서 관리)
+export type ScoreStats = {
+	UserId: number,
+	DisplayName: string,
+	kills: number,
+	deaths: number,
+	score: number,
+	streak: number,
+	maxStreak: number,
+	damageDealt: number,
+	shotsFired: number,
+	shotsHit: number,
+	shieldBlocks: number,
+}
+
+-- 4단계: 처치 알림(킬피드) 1건
+export type KillFeedEntry = {
+	killerUserId: number?,
+	killerName: string,
+	victimUserId: number?,
+	victimName: string,
+	weaponId: string?,
+	streak: number,
+	scoreAwarded: number,
 }
 
 -- ────────────────────────────────────────────────────────────────
@@ -1785,12 +2062,20 @@ return Types
 	  · 실드(40): 서버가 지속 3.5초 + 종료 후 재사용 대기 2.5초를 관리하고, 활성 중에는
 	    캐릭터에 3D 실드 구체(ShieldVisualService)를 붙이며 공격 차단 판정(CombatService.validateHit)이 피해 0 · blocked.
 	  · 충전 구역 A/B/C: Workspace.PulseEnergyZones 파트 3곳 + 매 프레임 좌표 판정 + 구역 안이면 추가 회복,
-	    구역 밖이면 즉시 중단. 점유 인원(OccupiedCount)에 따라 파트 밝기·투명도·라벨이 바뀝니다.
+	    구역 밖이면 즉시 중단. 점유 인원(OccupiedCount)에 따라 파트 밝기·투명도·라벨이 바뀜니다.
 	  · 이동·달리기·점프·대시는 실드 중에도 그대로 동작합니다(이동 속도를 바꾸지 않음).
 
+	4단계에서 붙은 것 (무기 3종 · 서버 전투 · 실드 연동 · 점수)
+	  · CombatService: Fire(토큰 버킷 · 무기별 쿨다운 · 방향 검증 · 벽 레이캐스트 · 대상 판정 · TakeDamage),
+	    CHARGER 서버 충전(ChargeStart → Fire), SwitchWeapon, 실드 차단 시 공격자·방어자 양쪽 피드백.
+	  · ScoreService: 플레이어별 처치·사망·점수·연속 처치·피해량·명중·실드 방어 기록,
+	    킬 피드(KillFeed RemoteEvent FireAllClients), 경기 종료 통계 요약(getSummary · MatchService 연동).
+	  · Heartbeat: 대시·사망 시 진행 중인 CHARGER 충전 자동 취소, 상태 변경 시 PlayerStateChanged에
+	    무기·공격 상태·충전 비율·점수 포함.
+
 	자식 ModuleScript:
-	    DataService · MapService · EnergyService · MovementService · MatchService · CombatService ·
-	    ShieldVisualService · ActionService
+	    DataService · MapService · EnergyService · MovementService · MatchService · ScoreService ·
+	    CombatService · ShieldVisualService · ActionService
 ]]--
 
 local Players = game:GetService("Players")
@@ -1806,6 +2091,7 @@ local MapService = require(script:WaitForChild("MapService"))
 local EnergyService = require(script:WaitForChild("EnergyService"))
 local MovementService = require(script:WaitForChild("MovementService"))
 local MatchService = require(script:WaitForChild("MatchService"))
+local ScoreService = require(script:WaitForChild("ScoreService"))
 local CombatService = require(script:WaitForChild("CombatService"))
 local ShieldVisualService = require(script:WaitForChild("ShieldVisualService"))
 local ActionService = require(script:WaitForChild("ActionService"))
@@ -1831,15 +2117,18 @@ local actionRequest = Net.ensureRemoteEvent(Constants.Remotes.Events.ActionReque
 local actionResponse = Net.ensureRemoteEvent(Constants.Remotes.Events.ActionResponse)
 local matchStateChanged = Net.ensureRemoteEvent(Constants.Remotes.Events.MatchStateChanged)
 local playerStateChanged = Net.ensureRemoteEvent(Constants.Remotes.Events.PlayerStateChanged)
+local combatFeedback = Net.ensureRemoteEvent(Constants.Remotes.Events.CombatFeedback)
+local killFeed = Net.ensureRemoteEvent(Constants.Remotes.Events.KillFeed)
 
 -- ────────────────────────────── 3) 서비스 초기화 ──────────────────────────────
--- 순서 중요: Data → Map → Energy → Movement → Match → Combat → ShieldVisual → Action
+-- 순서 중요: Data → Map → Energy → Movement → Match → Score → Combat → ShieldVisual → Action
 
 DataService.init()
 MapService.init()
 EnergyService.init()
 MovementService.init()
 MatchService.init()
+ScoreService.init()
 CombatService.init()
 ShieldVisualService.init()
 ActionService.init()
@@ -1868,6 +2157,15 @@ local function sendPlayerState(player: Player): ()
 	local chargingRate = if zoneLabel ~= nil then Config.Energy.AutoRegenPerSecond + zoneRegen else 0
 	local isCharging = zoneLabel ~= nil and entry.Current < entry.Max
 
+	-- 4단계: 무기·공격 상태·충전·점수
+	local weaponId = CombatService.getWeaponId(player)
+	local charging = CombatService.isCharging(player)
+	local chargeRatio = if charging then CombatService.getChargeRatio(player, time) else 0
+	local chargeStage = if charging then CombatService.getChargeStage(chargeRatio) else 0
+	local attackState = CombatService.getAttackState(player, time)
+	local attackCooldownRemaining = CombatService.getCooldownRemaining(player, time)
+	local stats = ScoreService.getStats(player)
+
 	-- 서버 값 확인용 속성 (Studio Explorer에서도 보임)
 	player:SetAttribute(Constants.Attributes.Energy, entry.Current)
 	player:SetAttribute(Constants.Attributes.MaxEnergy, entry.Max)
@@ -1878,6 +2176,12 @@ local function sendPlayerState(player: Player): ()
 	player:SetAttribute(Constants.Attributes.ChargingRate, zoneRegen)
 	player:SetAttribute(Constants.Attributes.Sprinting, snapshot.Sprinting)
 	player:SetAttribute(Constants.Attributes.Dashing, snapshot.Dashing)
+	player:SetAttribute(Constants.Attributes.WeaponId, weaponId)
+	player:SetAttribute(Constants.Attributes.Charging, charging)
+	player:SetAttribute(Constants.Attributes.Kills, stats.kills)
+	player:SetAttribute(Constants.Attributes.Deaths, stats.deaths)
+	player:SetAttribute(Constants.Attributes.Score, stats.score)
+	player:SetAttribute(Constants.Attributes.Streak, stats.streak)
 
 	playerStateChanged:FireClient(player, {
 		userId = player.UserId,
@@ -1898,6 +2202,17 @@ local function sendPlayerState(player: Player): ()
 		chargingRate = chargingRate,
 		zoneRegenPerSecond = zoneRegen,
 		isCharging = isCharging,
+		weaponId = weaponId,
+		charging = charging,
+		chargeRatio = chargeRatio,
+		chargeStage = chargeStage,
+		attackState = attackState,
+		attackCooldownRemaining = attackCooldownRemaining,
+		kills = stats.kills,
+		deaths = stats.deaths,
+		score = stats.score,
+		streak = stats.streak,
+		maxStreak = stats.maxStreak,
 	})
 end
 
@@ -1920,6 +2235,22 @@ end)
 
 MatchService.onChanged(function(matchState: any)
 	matchStateChanged:FireAllClients(matchState)
+end)
+
+-- 4단계: CombatService 피드백(공격자·방어자·피격자 개인) · 전체 방송(처치) · 상태 변경 알림
+CombatService.setFeedbackListener(function(player: Player, feedback: any)
+	combatFeedback:FireClient(player, feedback)
+end)
+CombatService.setBroadcastListener(function(feedback: any)
+	combatFeedback:FireAllClients(feedback)
+end)
+CombatService.setNotifier(function(player: Player)
+	sendPlayerState(player)
+end)
+
+-- 4단계: 처치 알림(킬 피드) — ScoreService가 처치를 기록하면 모든 클라이언트에 보냅니다.
+ScoreService.setKillFeedListener(function(entry: any)
+	killFeed:FireAllClients(entry)
 end)
 
 -- 3단계: RequestState 요청이 오면 ActionService가 이 함수로 현재 상태 스냅샷을 보냅니다.
@@ -1969,6 +2300,11 @@ RunService.Heartbeat:Connect(function(deltaSeconds: number)
 			EnergyService.deactivateShield(player)
 		end
 
+		-- 4단계: 대시·사망·캐릭터 제거 시 진행 중인 CHARGER 충전을 취소합니다.
+		if CombatService.isCharging(player) and (not alive or rootPart == nil or MovementService.isDashing(player)) then
+			CombatService.cancelCharge(player)
+		end
+
 		-- 충전 구역 판정: 매치 상태와 무관하게 매 프레임 HumanoidRootPart 위치로 검사합니다.
 		local zone: Types.EnergyZoneSpec? = nil
 		if alive and rootPart ~= nil then
@@ -2013,6 +2349,9 @@ local function onCharacterSpawned(player: Player): ()
 	ShieldVisualService.detach(player)
 	MovementService.onCharacterAdded(player)
 	EnergyService.resetForRespawn(player)
+	-- 4단계: 무기 충전·쿨다운 정리 + 사망 표시 해제(누적 점수는 유지)
+	CombatService.onCharacterAdded(player)
+	ScoreService.resetForRespawn(player)
 	log("캐릭터 스폰 준비 — " .. player.Name .. " (걷기 " .. tostring(Config.Movement.WalkSpeed) .. ", 점프 " .. tostring(Config.Movement.JumpPower) .. ")")
 end
 
@@ -2025,6 +2364,8 @@ local function onPlayerAdded(player: Player): ()
 	player:SetAttribute(Constants.Attributes.PulseColor, profile.PulseColor)
 	EnergyService.ensure(player)
 	MovementService.ensure(player)
+	CombatService.ensure(player)
+	ScoreService.ensure(player)
 	lastZoneLabel[player.UserId] = ""
 
 	if player.Character ~= nil then
@@ -2060,10 +2401,12 @@ local function onPlayerRemoving(player: Player): ()
 		playerConnections[player.UserId] = nil
 	end
 	MatchService.unregisterPlayer(player)
-	-- 3D 실드 구체 → 이동 → 에너지·실드 상태 순으로 정리합니다.
+	-- 3D 실드 구체 → 전투(충전·쿨다운, 이동 배율 원복) → 이동 → 에너지·실드 → 점수 순으로 정리합니다.
 	ShieldVisualService.detach(player)
+	CombatService.remove(player)
 	MovementService.remove(player)
 	EnergyService.remove(player)
+	ScoreService.remove(player)
 	lastZoneLabel[player.UserId] = nil
 	DataService.releaseProfile(player)
 	-- 퇴장한 플레이어가 쓰던 충전 구역 점유 표시를 즉시 정리합니다.
@@ -2082,8 +2425,8 @@ local function respond(player: Player, response: { [string]: any }): ()
 	actionResponse:FireClient(player, response)
 end
 
--- 3단계: 요청 검증·분배는 ActionService가 맡습니다(형식 검사 → 허용 Action → payload 키 검사 →
--- 속도 제한 → Dash/Sprint/Shield/RequestState 처리, Fire/SwitchWeapon은 4단계 예정).
+-- 3~4단계: 요청 검증·분배는 ActionService가 맡습니다(형식 검사 → 허용 Action → payload 키 검사 →
+-- 속도 제한 → Dash/Sprint/Shield/Fire/ChargeStart/ChargeCancel/SwitchWeapon/RequestState 처리).
 actionRequest.OnServerEvent:Connect(function(player: Player, request: any)
 	local ok, response = pcall(ActionService.handle, player, request)
 	if not ok then
@@ -2108,8 +2451,10 @@ game:BindToClose(function()
 		end
 		MatchService.unregisterPlayer(player)
 		ShieldVisualService.detach(player)
+		CombatService.remove(player)
 		MovementService.remove(player)
 		EnergyService.remove(player)
+		ScoreService.remove(player)
 		DataService.releaseProfile(player)
 	end
 	MapService.resetZoneOccupancy()
@@ -2119,7 +2464,7 @@ end)
 
 Net.setServerReady(true)
 log(
-	"3단계 초기화 완료 — PULSE v"
+	"4단계 초기화 완료 — PULSE v"
 		.. Config.Version
 		.. " / 걷기 "
 		.. tostring(Config.Movement.WalkSpeed)
@@ -2143,7 +2488,11 @@ log(
 		.. tostring(Config.Energy.ShieldCooldownSeconds)
 		.. "초) / 충전 구역 "
 		.. tostring(#Config.Maps.GRID.EnergyZones)
-		.. "곳(A 30/s · B/C 20/s) / 맵 "
+		.. "곳(A 30/s · B/C 20/s) / 무기 "
+		.. tostring(#Config.WeaponOrder)
+		.. "종(BLASTER 25 · RAPID 8 · CHARGER 20~60) · 처치 점수 "
+		.. tostring(Config.Scoring.KillScore)
+		.. " / 맵 "
 		.. tostring(MapService.getCurrentMapId())
 )
 ]]></string>
@@ -2167,7 +2516,15 @@ log(
 	     에너지 40 NOT_ENOUGH_ENERGY → 40 차감 + 실드 활성).
 	  · 요청마다 허용된 payload 키만 받습니다. 예를 들어 Shield에 { energy = 999 } 같은
 	    값을 끼워 넣으면 INVALID_PAYLOAD로 즉시 거부하고 에너지는 그대로 둡니다.
-	  · Fire · SwitchWeapon은 이번 단계 범위 밖(무기 전투는 4단계)이라 NOT_IMPLEMENTED_PHASE_3로 응답합니다.
+
+	4단계에서 바뀐 점 (무기 · 전투 · 점수)
+	  · Fire: payload 허용 키는 direction 하나뿐입니다. damage · hitPlayer · charge · energy 같은
+	    조작 필드가 하나라도 있으면 INVALID_PAYLOAD로 즉시 거부합니다(파싱조차 하지 않음).
+	    실제 판정은 CombatService.requestFire가 서버 시각·서버 충전 기록·레이캐스트로 다시 계산합니다.
+	  · ChargeStart / ChargeCancel: payload 없음. CHARGER 충전 시작·취소(서버가 시작 시각 기록).
+	  · SwitchWeapon: payload 허용 키는 weaponId 하나. "BLASTER" | "RAPID" | "CHARGER"만 통과.
+	  · 토큰 버킷은 Dash(무빙) · Shield(에너지) · Fire/ChargeStart/ChargeCancel/SwitchWeapon(전투)이
+	    각자의 버킷으로 검사하고, Sprint는 MovementService.checkRateLimit을 씁니다.
 
 	원칙
 	  · 클라이언트가 보낸 에너지·피해량·명중 여부를 믿지 않습니다. 여기서는 "의도"만 받고
@@ -2195,6 +2552,8 @@ local KNOWN_ACTIONS: { [string]: boolean } = {
 	[Constants.Actions.Shield] = true,
 	[Constants.Actions.Fire] = true,
 	[Constants.Actions.SwitchWeapon] = true,
+	[Constants.Actions.ChargeStart] = true,
+	[Constants.Actions.ChargeCancel] = true,
 }
 
 -- 액션별로 허용하는 payload 키. 이 목록에 없는 키가 하나라도 있으면 INVALID_PAYLOAD로 거부합니다.
@@ -2202,6 +2561,11 @@ local ALLOWED_PAYLOAD_KEYS: { [string]: { [string]: boolean } } = {
 	[Constants.Actions.Dash] = { direction = true },
 	[Constants.Actions.Sprint] = { sprinting = true },
 	[Constants.Actions.Shield] = {},
+	-- 4단계: 클라이언트는 방향·무기 id만 보낼 수 있습니다(damage·charge·hitPlayer·energy 등은 거부)
+	[Constants.Actions.Fire] = { direction = true },
+	[Constants.Actions.SwitchWeapon] = { weaponId = true },
+	[Constants.Actions.ChargeStart] = {},
+	[Constants.Actions.ChargeCancel] = {},
 }
 
 -- ────────────────────────────────────────────────────────────────
@@ -2244,7 +2608,9 @@ end
 
 function ActionService.init(): ()
 	stateNotifier = nil
-	print("[PulseServer] ActionService 초기화 — ActionRequest 검증·분배 준비(Dash · Sprint · Shield · RequestState)")
+	print(
+		"[PulseServer] ActionService 초기화 — ActionRequest 검증·분배 준비(Dash · Sprint · Shield · Fire · SwitchWeapon · ChargeStart · ChargeCancel · RequestState)"
+	)
 end
 
 function ActionService.setStateNotifier(notifier: StateNotifier?): ()
@@ -2280,6 +2646,7 @@ function ActionService.handle(player: Player, request: any, atTime: number?): { 
 			action = action,
 			energy = entry.Current,
 			maxEnergy = entry.Max,
+			weaponId = CombatService.getWeaponId(player),
 		}
 	end
 
@@ -2296,8 +2663,9 @@ function ActionService.handle(player: Player, request: any, atTime: number?): { 
 		end
 	end
 
-	-- 5) 요청 속도 제한 — Dash는 MovementService 내부 버킷, Shield는 EnergyService 내부 버킷에서 셉니다.
-	if action ~= Constants.Actions.Dash and action ~= Constants.Actions.Shield then
+	-- 5) 요청 속도 제한 — Dash·Shield·전투(Fire 등)는 각 서비스 내부 버킷에서 셉니다.
+	--    여기서는 Sprint만 MovementService 토큰 버킷으로 검사합니다.
+	if action == Constants.Actions.Sprint then
 		if not MovementService.checkRateLimit(player, atTime) then
 			return { ok = false, code = Constants.Errors.RateLimited, action = action }
 		end
@@ -2342,8 +2710,78 @@ function ActionService.handle(player: Player, request: any, atTime: number?): { 
 		}
 	end
 
-	-- 9) Fire · SwitchWeapon: 무기 전투는 4단계 — 이번 단계에서는 구현하지 않습니다.
-	return { ok = false, code = Constants.Errors.NotImplementedPhase3, action = action }
+	-- 9) Fire (4단계) — 클라이언트는 direction만 보낼 수 있습니다(그 외 키는 4)에서 이미 거부).
+	if action == Constants.Actions.Fire then
+		local direction: any = nil
+		if payload ~= nil then
+			local directionTable, directionOk = readDirection(payload)
+			if not directionOk then
+				return { ok = false, code = Constants.Errors.InvalidDirection, action = action }
+			end
+			direction = directionTable
+		end
+		local ok, code, info = CombatService.requestFire(player, direction, atTime)
+		local response: { [string]: any } = {
+			ok = ok,
+			code = code,
+			action = action,
+			weaponId = CombatService.getWeaponId(player),
+			energy = EnergyService.getCurrent(player),
+			cooldownRemaining = CombatService.getCooldownRemaining(player, atTime),
+		}
+		if info ~= nil then
+			response.hit = info.hit
+			response.blocked = info.blocked
+			response.killed = info.killed
+			response.damage = info.damage
+			response.targetUserId = info.targetUserId
+			response.chargeRatio = info.chargeRatio
+			response.chargeStage = info.chargeStage
+			response.distance = info.distance
+			response.direction = info.direction
+		end
+		return response
+	end
+
+	-- 10) ChargeStart / ChargeCancel (4단계 — CHARGER 충전 · payload 없음)
+	if action == Constants.Actions.ChargeStart then
+		local ok, code = CombatService.requestChargeStart(player, atTime)
+		return {
+			ok = ok,
+			code = code,
+			action = action,
+			weaponId = CombatService.getWeaponId(player),
+			charging = CombatService.isCharging(player),
+			chargeRatio = CombatService.getChargeRatio(player, atTime),
+		}
+	end
+	if action == Constants.Actions.ChargeCancel then
+		local ok, code = CombatService.requestChargeCancel(player, atTime)
+		return {
+			ok = ok,
+			code = code,
+			action = action,
+			charging = CombatService.isCharging(player),
+		}
+	end
+
+	-- 11) SwitchWeapon (4단계 — payload.weaponId만 허용)
+	if action == Constants.Actions.SwitchWeapon then
+		local weaponId: any = nil
+		if payload ~= nil then
+			weaponId = payload.weaponId
+		end
+		local ok, code = CombatService.requestSwitchWeapon(player, weaponId, atTime)
+		return {
+			ok = ok,
+			code = code,
+			action = action,
+			weaponId = CombatService.getWeaponId(player),
+			charging = CombatService.isCharging(player),
+		}
+	end
+
+	return { ok = false, code = Constants.Errors.UnknownAction, action = action }
 end
 
 return ActionService
@@ -2357,34 +2795,53 @@ return ActionService
 --[[
 	PULSE · CombatService (Server / ServerScriptService.PulseServer.CombatService)
 	────────────────────────────────────────────────────────────────────────
-	무기 3종(BLASTER · RAPID · CHARGER)과 대시·실드 요청을 "서버에서 검증"하는 뼈대입니다.
+	4단계: 무기 3종(BLASTER · RAPID · CHARGER)의 "서버 권위" 발사·명중·피해·처치 판정과
+	무기 교체(SwitchWeapon) · CHARGER 서버 충전(ChargeStart/ChargeEnd)을 담당합니다.
 
-	1단계에서 하는 일
-	  · 무기 설정(Config.Weapons) 조회, 피해량 조회.
-	  · 요청 자격 검사: 매치 진행 중인가 · 살아 있는가 · 에너지가 충분한가.
-	  · 통과한 요청은 에너지를 소모하고 "접수(ACCEPTED)" 응답을 돌려줍니다.
-	  · 피격 검증 함수(validateHit)의 최소 규칙: 무기 존재 · 서로 다른 사람 · 생존 · 사거리 이내.
+	발사(Fire) 검증 순서 (requestFire)
+	  1) 토큰 버킷 속도 제한(초당 Constants.Limits.ActionRefillPerSecond) — 연속 요청 폭주 차단
+	  2) 캐릭터 · Humanoid · HumanoidRootPart 존재 여부 (NO_CHARACTER)
+	  3) 생존(Humanoid.Health > 0) (DEAD)
+	  4) 매치 진행 중(MatchService Phase = InProgress) (NOT_IN_MATCH)
+	  5) 무기별 쿨다운(Config.Weapons[weapon].CooldownSeconds — 서버 시각) (ON_COOLDOWN)
+	  6) 방향 벡터 검증: NaN/Inf/0/과대 길이 거부, 단위 벡터로 정규화 (INVALID_DIRECTION)
+	  7) 에너지 검증(무기별 EnergyCost — 부족 시 NOT_ENOUGH_ENERGY, 차감 없음)
+	  8) CHARGER 충전 비율: 서버가 ChargeStart 때 기록한 시각과 지금 시각의 차이로만 계산
+	     → 클라이언트가 charge=1.0 같은 값을 보내도 무시(그런 payload 키는 ActionService가 먼저 거부)
+	  9) 에너지 차감 + 쿨다운 시작 + 충전 상태 정리(이동 배율 원복)
+	 10) 서버 결정적 확산(computeSpreadDirection — 무기 SpreadDegrees 만큼 좌우/상하 오프셋)
+	 11) 벽/장애물 레이캐스트: 발사 원점 → 조준 방향으로 무기 Range만큼 Workspace:Raycast
+	     (자기 캐릭터를 포함한 모든 캐릭터는 제외 · RespectCanCollide=true로 충전 구역 파트·
+	      CanCollide=false 실드 구체 등은 비충돌). 벽이 플레이어보다 먼저 맞으면 피해 없음!
+	 12) 대상 탐색: 조준선에서 Config.Combat.TargetHitRadius 안에 있는 다른 생존 플레이어 중
+	     가장 가까운 사람 1명 (본인 UserId 제외 · 사망·캐릭터 없음 제외)
+	 13) validateHit: 실드 활성 중이면 피해 0 · blocked = true · SHIELD_BLOCKED,
+	     아니면 TakeDamage(damage) + ScoreService 기록(명중·피해량·처치·사망·점수·연속 처치)
+	 14) CombatFeedback 전송: 공격자 히트마커/차단(role="attacker") · 피격자 피해(role="victim") ·
+	     실드 방어 성공(role="defender") · 처치 방송(Eliminated)
 
-	3단계에서 붙인 것 (실드)
-	  · requestShield(player, atTime?) → EnergyService.requestShield로 위임(서버 검증 전체 수행).
-	    대시처럼 매치 진행 중이 아니어도 테스트·연습장에서 바로 쓸 수 있습니다.
-	  · validateHit(attacker, target, weaponId, distanceStuds, atTime?)가 서버에서 대상의 실드 활성 여부를
-	    확인합니다. 실드가 활성 중이면 피해 0 · blocked = true · 코드 SHIELD_BLOCKED로 판정하고,
-	    실드가 없거나 종료된 뒤에는 원래 무기 피해량을 그대로 돌려줍니다.
-	  · tryBlockHit(target, atTime?) — 실드가 이 공격을 막는지 한 줄로 확인하는 도우미.
+	CHARGER 충전 (ChargeStart → Fire)
+	  · requestChargeStart: 서버가 ChargeStartedAt = 지금 시각을 기록하고, 충전 중 이동 속도를
+	    MovementService.setMoveSpeedMultiplier(player, ChargeMoveMultiplier)로 낮춥니다.
+	  · requestFire: (지금 시각 - ChargeStartedAt) / ChargeTimeSeconds 를 0~1로 클램프해
+	    MinDamage → Damage 곡선(ChargeCurveExponent)으로 실제 피해량과 충전 단계(0~3)를 계산합니다.
+	  · 무기 교체(SwitchWeapon) · 사망 · 퇴장 · 대시 · 충전 취소(ChargeCancel) 시 충전 상태를 정리합니다.
 
-	3단계에서도 하지 않는 일 (4단계 이후)
-	  · 투사체 생성·이동, 레이저/히트스캔 판정, 장애물(엄폐물) 가림 검사
-	  · 실제 대미지 적용(Humanoid.Health 감소), 사망·부활·점수 처리, 연사 간격·요청 속도 제한
-	  · 무기 발사(Fire)·무기 전환(SwitchWeapon) 요청 처리
+	무기 교체 (SwitchWeapon)
+	  · Config.WeaponOrder에 있는 "BLASTER" | "RAPID" | "CHARGER"만 허용(그 외 INVALID_WEAPON).
+	  · 무기별 쿨다운을 따로 기억해 교체로 쿨다운을 우회할 수 없고, 교체 자체에도
+	    Config.Combat.SwitchCooldownSeconds(0.2초) 재사용 대기를 둡니다.
 
-	보안 원칙 (서버 권위)
-	  · 클라이언트는 "무엇을 하겠다"는 의도만 보냅니다. 여기서 모든 조건을 다시 계산합니다.
-	  · 클라이언트가 보낸 피해량·에너지·명중 여부는 절대 그대로 믿지 않습니다.
-	  · 검증 실패는 조용히 거부하지 말고, 항상 정해진 응답 코드(Constants.Errors)로 돌려줍니다.
-]]
+	보안 원칙
+	  · 클라이언트는 "어느 방향으로 쏘겠다"는 의도만 보냅니다. 피해량·명중·충전 비율·에너지는
+	    서버가 설정(Config)과 서버 시각으로만 계산합니다.
+	  · 검증 실패는 항상 Constants.Errors 코드로 돌려줍니다.
+]]--
 
+local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Workspace = game:GetService("Workspace")
+
 local Config = require(ReplicatedStorage.PulseShared.Config)
 local Constants = require(ReplicatedStorage.PulseShared.Constants)
 local Types = require(ReplicatedStorage.PulseShared.Types)
@@ -2392,63 +2849,522 @@ local Types = require(ReplicatedStorage.PulseShared.Types)
 local EnergyService = require(script.Parent.EnergyService)
 local MatchService = require(script.Parent.MatchService)
 local MovementService = require(script.Parent.MovementService)
+local ScoreService = require(script.Parent.ScoreService)
 
 local CombatService = {}
+
+export type RaycastHit = {
+	Distance: number,
+	Position: Vector3?,
+	Normal: Vector3?,
+	Instance: Instance?,
+}
+
+-- (origin, 단위 방향, 최대 거리, 제외할 인스턴스 목록) → 맞은 곳 또는 nil
+export type RaycastProvider = (origin: Vector3, direction: Vector3, maxDistance: number, exclude: { Instance }) -> RaycastHit?
+
+-- 서버 → 클라이언트 피드백 전달 함수(init.server가 RemoteEvent 전송을 연결)
+export type FeedbackListener = (player: Player, feedback: Types.CombatFeedback) -> ()
+export type BroadcastListener = (feedback: Types.CombatFeedback) -> ()
+export type Notifier = (player: Player) -> ()
+
+-- requestFire가 돌려주는 판정 결과(성공 시)
+export type FireInfo = {
+	weaponId: string,
+	hit: boolean,
+	targetUserId: number?,
+	damage: number,
+	blocked: boolean,
+	killed: boolean,
+	chargeRatio: number,
+	chargeStage: number,
+	direction: Vector3,
+	distance: number,
+}
+
+type Entry = {
+	Player: Player,
+	WeaponId: string,
+	NextFireAt: { [string]: number }, -- 무기별 발사 쿨다운 종료 시각(교체로 우회 불가)
+	NextSwitchAt: number,
+	Charging: boolean,
+	ChargeStartedAt: number,
+	ChargeWeaponId: string?,
+	Tokens: number,
+	LastRefillAt: number,
+	ShotCount: number,
+}
+
+local entries: { [number]: Entry } = {}
+local feedbackListener: FeedbackListener? = nil
+local broadcastListener: BroadcastListener? = nil
+local notifier: Notifier? = nil
+local raycastProvider: RaycastProvider? = nil
+local spreadEnabled: boolean = Config.Combat.SpreadEnabled
+
+-- 이보다 짧은 방향 벡터는 "0 벡터"로 보고 거부합니다(대시와 동일한 기준).
+local MIN_AIM_LENGTH = 0.05
+-- 확산 오프셋을 대각(좌우+상하)으로 적용할 때 각 축의 크기를 1/√2로 줄여 전체 각을 SpreadDegrees 안에 둡니다.
+local SPREAD_DIAGONAL_SCALE = 0.7071067811865476
 
 -- ────────────────────────────────────────────────────────────────
 -- 내부 도우미
 -- ────────────────────────────────────────────────────────────────
 
-local function isAlive(player: Player): boolean
-	local character = player.Character
+local function now(): number
+	return os.clock()
+end
+
+local function isFiniteNumber(value: any): boolean
+	return type(value) == "number" and value == value and value ~= math.huge and value ~= -math.huge
+end
+
+local function getCharacterParts(player: Player): (Model?, Humanoid?, BasePart?)
+	local character: Model? = player.Character
 	if character == nil then
-		return false
+		return nil, nil, nil
 	end
 	local humanoid = character:FindFirstChildOfClass("Humanoid")
-	if humanoid == nil or not humanoid:IsA("Humanoid") then
-		return false
+	local root = character:FindFirstChild("HumanoidRootPart")
+	local rootPart: BasePart? = nil
+	if root ~= nil and root:IsA("BasePart") then
+		rootPart = root :: BasePart
 	end
-	return humanoid.Health > 0
+	return character, humanoid, rootPart
+end
+
+local function isAlive(player: Player): boolean
+	local _, humanoid = getCharacterParts(player)
+	return humanoid ~= nil and humanoid.Health > 0
 end
 
 local function isMatchInProgress(): boolean
 	return MatchService.getPhase() == Constants.MatchPhase.InProgress
 end
 
-local function rejectIfCannotAct(player: Player): (boolean, string)
-	if not isMatchInProgress() then
-		return false, Constants.Errors.NotInMatch
+local function notify(player: Player): ()
+	local current = notifier
+	if current == nil then
+		return
 	end
-	if not isAlive(player) then
-		return false, Constants.Errors.Dead
+	local ok, err = pcall(current, player)
+	if not ok then
+		warn("[PulseServer] CombatService 알림 오류: " .. tostring(err))
 	end
-	return true, Constants.Errors.Ok
+end
+
+local function sendFeedback(player: Player, feedback: Types.CombatFeedback): ()
+	local listener = feedbackListener
+	if listener == nil then
+		return
+	end
+	local ok, err = pcall(listener, player, feedback)
+	if not ok then
+		warn("[PulseServer] CombatService 피드백 오류: " .. tostring(err))
+	end
+end
+
+local function broadcastFeedback(feedback: Types.CombatFeedback): ()
+	local listener = broadcastListener
+	if listener == nil then
+		return
+	end
+	local ok, err = pcall(listener, feedback)
+	if not ok then
+		warn("[PulseServer] CombatService 방송 피드백 오류: " .. tostring(err))
+	end
+end
+
+local function ensureEntry(player: Player, time: number): Entry
+	local existing: Entry? = entries[player.UserId]
+	if existing ~= nil then
+		existing.Player = player
+		return existing
+	end
+	local entry: Entry = {
+		Player = player,
+		WeaponId = Config.DefaultWeapon,
+		NextFireAt = {},
+		NextSwitchAt = 0,
+		Charging = false,
+		ChargeStartedAt = 0,
+		ChargeWeaponId = nil,
+		Tokens = Constants.Limits.ActionBurstCapacity,
+		LastRefillAt = time,
+		ShotCount = 0,
+	}
+	entries[player.UserId] = entry
+	return entry
+end
+
+-- 토큰 버킷: 1초에 ActionRefillPerSecond개가 차오르고 최대 ActionBurstCapacity개까지 쌓입니다.
+local function consumeToken(entry: Entry, time: number): boolean
+	local capacity = Constants.Limits.ActionBurstCapacity
+	local refillPerSecond = Constants.Limits.ActionRefillPerSecond
+	local elapsed = time - entry.LastRefillAt
+	if elapsed > 0 then
+		entry.Tokens = math.min(capacity, entry.Tokens + elapsed * refillPerSecond)
+		entry.LastRefillAt = time
+	elseif elapsed < 0 then
+		entry.LastRefillAt = time
+	end
+	if entry.Tokens < 1 then
+		return false
+	end
+	entry.Tokens -= 1
+	return true
+end
+
+-- 충전 상태를 지우고 이동 속도 배율을 1로 되돌립니다(알림은 호출부에서).
+local function clearChargeState(player: Player, entry: Entry): boolean
+	if not entry.Charging then
+		return false
+	end
+	entry.Charging = false
+	entry.ChargeStartedAt = 0
+	entry.ChargeWeaponId = nil
+	MovementService.setMoveSpeedMultiplier(player, 1)
+	return true
+end
+
+-- 결정적 확산용 -1~1 값 (같은 seed → 항상 같은 값 → 서버·테스트 검증 가능)
+local function spreadUnit(seed: number): number
+	local x = math.sin(seed * 12.9898 + 78.233) * 43758.5453
+	local fraction = x - math.floor(x)
+	return fraction * 2 - 1
+end
+
+local function defaultRaycast(origin: Vector3, direction: Vector3, maxDistance: number, exclude: { Instance }): RaycastHit?
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	params.FilterDescendantsInstances = exclude
+	params.RespectCanCollide = true
+	local result = Workspace:Raycast(origin, direction * maxDistance, params)
+	if result == nil then
+		return nil
+	end
+	return {
+		Distance = result.Distance,
+		Position = result.Position,
+		Normal = result.Normal,
+		Instance = result.Instance,
+	}
+end
+
+-- 벽/장애물 레이캐스트. 실패(오류)하면 벽에 막힌 것으로 보고 피해를 막습니다(안전 우선).
+local function castObstacle(origin: Vector3, direction: Vector3, maxDistance: number, exclude: { Instance }): RaycastHit?
+	local provider = raycastProvider
+	local ok, result = pcall(function()
+		if provider ~= nil then
+			return provider(origin, direction, maxDistance, exclude)
+		end
+		return defaultRaycast(origin, direction, maxDistance, exclude)
+	end)
+	if not ok then
+		warn("[PulseServer] CombatService 레이캐스트 실패 — 피해를 막습니다: " .. tostring(result))
+		return { Distance = 0 }
+	end
+	return result :: RaycastHit?
+end
+
+-- 레이캐스트에서 제외할 캐릭터들(공격자 포함 — 플레이어 판정은 findTarget이 기하학적으로 따로 합니다)
+local function collectCharacterExclude(): { Instance }
+	local list: { Instance } = {}
+	for _, other in Players:GetPlayers() do
+		local character = other.Character
+		if character ~= nil then
+			table.insert(list, character)
+		end
+	end
+	return list
+end
+
+-- 조준선에서 가장 가까운 "다른 생존 플레이어" 1명 찾기.
+-- 반환: (대상, 조준선 위 거리, 대상 루트 위치)
+local function findTarget(origin: Vector3, direction: Vector3, maxDistance: number, attackerUserId: number): (Player?, number?, Vector3?)
+	local bestPlayer: Player? = nil
+	local bestAlong = math.huge
+	local bestPosition: Vector3? = nil
+	local hitRadius = Config.Combat.TargetHitRadius
+
+	for _, other in Players:GetPlayers() do
+		if other.UserId ~= attackerUserId then
+			local character = other.Character
+			if character ~= nil then
+				local otherHumanoid = character:FindFirstChildOfClass("Humanoid")
+				local otherRoot = character:FindFirstChild("HumanoidRootPart")
+				if
+					otherHumanoid ~= nil
+					and otherHumanoid.Health > 0
+					and otherRoot ~= nil
+					and otherRoot:IsA("BasePart")
+				then
+					local rootPosition = (otherRoot :: BasePart).Position
+					local toTarget = rootPosition - origin
+					local along = toTarget:Dot(direction)
+					if along >= 0 and along <= maxDistance then
+						local perpendicular = (toTarget - direction * along).Magnitude
+						if perpendicular <= hitRadius and along < bestAlong then
+							bestPlayer = other
+							bestAlong = along
+							bestPosition = rootPosition
+						end
+					end
+				end
+			end
+		end
+	end
+
+	if bestPlayer == nil then
+		return nil, nil, nil
+	end
+	return bestPlayer, bestAlong, bestPosition
 end
 
 -- ────────────────────────────────────────────────────────────────
--- 공개 API
+-- 공개 API: 초기화 · 리스너 · 테스트용 주입
 -- ────────────────────────────────────────────────────────────────
 
 function CombatService.init(): ()
+	entries = {}
+	feedbackListener = nil
+	broadcastListener = nil
+	notifier = nil
+	raycastProvider = nil
+	spreadEnabled = Config.Combat.SpreadEnabled
 	print(
 		"[PulseServer] CombatService 초기화 — 무기 "
 			.. tostring(#Config.WeaponOrder)
 			.. "종("
 			.. table.concat(Config.WeaponOrder, ", ")
-			.. "), 실드 차단 판정 준비 완료(실드 "
-			.. tostring(Config.Energy.ShieldCost)
-			.. " · "
-			.. tostring(Config.Energy.ShieldDurationSeconds)
-			.. "초 유지). 무기 발사·피해 본구현은 4단계입니다(대시는 MovementService, 실드는 EnergyService가 담당)."
+			.. "), 서버 발사 판정(토큰 버킷 · 무기별 쿨다운 · 방향 검증 · 벡터 레이캐스트 · 실드 연동 · "
+			.. "CHARGER 서버 충전 · 처치/점수 연동) 준비 완료"
 	)
 end
+
+-- 피드백(공격자·방어자·피격자 개인 알림) 전달 함수 등록
+function CombatService.setFeedbackListener(listener: FeedbackListener?): ()
+	feedbackListener = listener
+end
+
+-- 전체 방송(처치 알림 등) 전달 함수 등록
+function CombatService.setBroadcastListener(listener: BroadcastListener?): ()
+	broadcastListener = listener
+end
+
+-- 무기 교체·충전 상태가 바뀔 때 클라이언트 상태 갱신을 부르는 알림 함수 등록
+function CombatService.setNotifier(newNotifier: Notifier?): ()
+	notifier = newNotifier
+end
+
+-- 테스트용: 벽 검사에 쓸 Raycast 함수 주입. nil이면 기본 Workspace:Raycast.
+function CombatService.setRaycastProvider(provider: RaycastProvider?): ()
+	raycastProvider = provider
+end
+
+-- 테스트용: 확산 적용 여부. 실제 게임에서는 Config.Combat.SpreadEnabled(true).
+function CombatService.setSpreadEnabled(enabled: boolean): ()
+	spreadEnabled = enabled
+end
+
+function CombatService.isSpreadEnabled(): boolean
+	return spreadEnabled
+end
+
+-- ────────────────────────────────────────────────────────────────
+-- 순수 계산 함수 (테스트·검증용)
+-- ────────────────────────────────────────────────────────────────
+
+function CombatService.clampChargeRatio(ratio: number): number
+	if type(ratio) ~= "number" or ratio ~= ratio then
+		return 0
+	end
+	return math.clamp(ratio, 0, 1)
+end
+
+-- CHARGER 충전 피해량: MinDamage + (Damage - MinDamage) × ratio^ChargeCurveExponent (소수 첫째 자리)
+function CombatService.computeChargeDamage(spec: Types.WeaponSpec, ratio: number): number
+	if spec.ChargeTimeSeconds <= 0 then
+		return spec.Damage
+	end
+	local clamped = CombatService.clampChargeRatio(ratio)
+	local scaled = spec.MinDamage + (spec.Damage - spec.MinDamage) * (clamped ^ spec.ChargeCurveExponent)
+	return math.floor(scaled * 10 + 0.5) / 10
+end
+
+-- 충전 단계: 0(미충전) · 1(1단계) · 2(2단계) · 3(완충)
+function CombatService.getChargeStage(ratio: number): number
+	local clamped = CombatService.clampChargeRatio(ratio)
+	if clamped >= Config.Combat.FullChargeRatio then
+		return 3
+	end
+	if clamped >= Config.Combat.ChargeStage2Ratio then
+		return 2
+	end
+	if clamped >= Config.Combat.ChargeStage1Ratio then
+		return 1
+	end
+	return 0
+end
+
+-- 방향 표({X,Y,Z} 또는 nil)를 검증해 단위 벡터로 정규화합니다.
+-- nil이면 fallbackLook(캐릭터 정면)을 사용합니다.
+-- 반환: (단위 방향 또는 nil, 응답 코드)
+function CombatService.sanitizeDirection(direction: any, fallbackLook: Vector3?): (Vector3?, string)
+	local x: any, y: any, z: any
+	if direction == nil then
+		if fallbackLook == nil then
+			return nil, Constants.Errors.InvalidDirection
+		end
+		x, y, z = fallbackLook.X, fallbackLook.Y, fallbackLook.Z
+	elseif type(direction) == "table" then
+		x, y, z = direction.X, direction.Y, direction.Z
+	else
+		return nil, Constants.Errors.InvalidDirection
+	end
+
+	if not (isFiniteNumber(x) and isFiniteNumber(y) and isFiniteNumber(z)) then
+		return nil, Constants.Errors.InvalidDirection
+	end
+
+	local maxLength = Config.Combat.MaxAimMagnitude
+	local magnitudeSq = x * x + y * y + z * z
+	if magnitudeSq < MIN_AIM_LENGTH * MIN_AIM_LENGTH then
+		return nil, Constants.Errors.InvalidDirection -- 0에 가까운 벡터
+	end
+	if magnitudeSq > maxLength * maxLength then
+		return nil, Constants.Errors.InvalidDirection -- 과대 길이
+	end
+	local magnitude = math.sqrt(magnitudeSq)
+	return Vector3.new(x / magnitude, y / magnitude, z / magnitude), Constants.Errors.Ok
+end
+
+-- 서버 결정적 확산: 단위 방향을 SpreadDegrees 안에서 좌우(seedA)·상하(seedB)로 살짝 기울입니다.
+function CombatService.computeSpreadDirection(direction: Vector3, spreadDegrees: number, seedA: number, seedB: number): Vector3
+	if type(spreadDegrees) ~= "number" or spreadDegrees <= 0 then
+		return direction
+	end
+	local maxRadians = math.rad(spreadDegrees)
+	local yaw = maxRadians * SPREAD_DIAGONAL_SCALE * spreadUnit(seedA)
+	local pitch = maxRadians * SPREAD_DIAGONAL_SCALE * spreadUnit(seedB)
+	local upRef = if math.abs(direction.Y) > 0.99 then Vector3.xAxis else Vector3.yAxis
+	local right = direction:Cross(upRef).Unit
+	local up = right:Cross(direction).Unit
+	local tilted = direction + right * math.tan(yaw) + up * math.tan(pitch)
+	return tilted.Unit
+end
+
+-- ────────────────────────────────────────────────────────────────
+-- 상태 조회
+-- ────────────────────────────────────────────────────────────────
+
+function CombatService.ensure(player: Player): ()
+	ensureEntry(player, now())
+end
+
+-- (조회·검증용) 플레이어의 전투 상태 표. 없으면 nil.
+function CombatService.get(player: Player): Entry?
+	local entry: Entry? = entries[player.UserId]
+	return entry
+end
+
+function CombatService.onCharacterAdded(player: Player): ()
+	local entry = ensureEntry(player, now())
+	entry.Charging = false
+	entry.ChargeStartedAt = 0
+	entry.ChargeWeaponId = nil
+	entry.NextFireAt = {}
+	entry.NextSwitchAt = 0
+	MovementService.setMoveSpeedMultiplier(player, 1)
+	notify(player)
+end
+
+-- 퇴장 정리: 충전·쿨다운·토큰 상태를 모두 버리고 이동 배율을 되돌립니다.
+function CombatService.remove(player: Player): ()
+	local entry: Entry? = entries[player.UserId]
+	if entry == nil then
+		return
+	end
+	if entry.Charging then
+		entry.Charging = false
+		entry.ChargeStartedAt = 0
+		entry.ChargeWeaponId = nil
+		MovementService.setMoveSpeedMultiplier(player, 1)
+	end
+	entries[player.UserId] = nil
+end
+
+function CombatService.getWeaponId(player: Player): string
+	local entry: Entry? = entries[player.UserId]
+	if entry == nil then
+		return Config.DefaultWeapon
+	end
+	return entry.WeaponId
+end
+
+function CombatService.isCharging(player: Player): boolean
+	local entry: Entry? = entries[player.UserId]
+	return entry ~= nil and entry.Charging
+end
+
+-- 서버가 기록한 충전 시작 시각 기준 충전 비율(0~1). 충전 중이 아니면 0.
+function CombatService.getChargeRatio(player: Player, atTime: number?): number
+	local entry: Entry? = entries[player.UserId]
+	if entry == nil or not entry.Charging then
+		return 0
+	end
+	local weaponId = entry.ChargeWeaponId or entry.WeaponId
+	local spec = Config.getWeapon(weaponId)
+	if spec == nil or spec.ChargeTimeSeconds <= 0 then
+		return 0
+	end
+	local time = if atTime ~= nil then atTime else now()
+	return CombatService.clampChargeRatio((time - entry.ChargeStartedAt) / spec.ChargeTimeSeconds)
+end
+
+-- 현재 장착 무기의 남은 쿨다운(초). weaponId를 주면 그 무기의 남은 쿨다운.
+function CombatService.getCooldownRemaining(player: Player, atTime: number?, weaponId: string?): number
+	local entry: Entry? = entries[player.UserId]
+	if entry == nil then
+		return 0
+	end
+	local time = if atTime ~= nil then atTime else now()
+	local id = if weaponId ~= nil then weaponId else entry.WeaponId
+	local nextFire = entry.NextFireAt[id] or 0
+	return math.max(0, nextFire - time)
+end
+
+-- 공격 상태 문자열: "charging" | "cooldown" | "noEnergy" | "ready" (HUD 표시용)
+function CombatService.getAttackState(player: Player, atTime: number?): string
+	local entry: Entry? = entries[player.UserId]
+	if entry == nil then
+		return "ready"
+	end
+	local time = if atTime ~= nil then atTime else now()
+	if entry.Charging then
+		return "charging"
+	end
+	local nextFire = entry.NextFireAt[entry.WeaponId] or 0
+	if time < nextFire then
+		return "cooldown"
+	end
+	local spec = Config.getWeapon(entry.WeaponId)
+	if spec ~= nil and not EnergyService.canSpend(player, spec.EnergyCost) then
+		return "noEnergy"
+	end
+	return "ready"
+end
+
+-- ────────────────────────────────────────────────────────────────
+-- 기존 공개 API (1~3단계 호환 유지)
+-- ────────────────────────────────────────────────────────────────
 
 -- 무기 설정표를 돌려줍니다(없는 id면 nil).
 function CombatService.getWeaponSpec(weaponId: string): Types.WeaponSpec?
 	return Config.getWeapon(weaponId)
 end
 
--- 무기 1발의 기본 피해량(없는 id면 nil).
+-- 무기 1발의 기본(최대) 피해량(없는 id면 nil).
 function CombatService.getDamage(weaponId: string): number?
 	local spec = Config.getWeapon(weaponId)
 	if spec == nil then
@@ -2461,16 +3377,17 @@ function CombatService.isPlayerAlive(player: Player): boolean
 	return isAlive(player)
 end
 
--- 발사 가능 여부만 검사합니다(에너지 소모 없음).
--- 반환: (가능 여부, 응답 코드)
+-- 발사 가능 여부만 검사합니다(에너지 소모 없음 · 기존 1~3단계 호환).
 function CombatService.canFire(player: Player, weaponId: string): (boolean, string)
 	local spec = Config.getWeapon(weaponId)
 	if spec == nil then
 		return false, Constants.Errors.InvalidWeapon
 	end
-	local canAct, actCode = rejectIfCannotAct(player)
-	if not canAct then
-		return false, actCode
+	if not isMatchInProgress() then
+		return false, Constants.Errors.NotInMatch
+	end
+	if not isAlive(player) then
+		return false, Constants.Errors.Dead
 	end
 	if not EnergyService.canSpend(player, spec.EnergyCost) then
 		return false, Constants.Errors.NotEnoughEnergy
@@ -2478,9 +3395,7 @@ function CombatService.canFire(player: Player, weaponId: string): (boolean, stri
 	return true, Constants.Errors.Ok
 end
 
--- 발사 요청 처리 뼈대.
--- 1단계: 자격 검사 → 에너지 소모 → ACCEPTED.
--- 2단계: 여기서 연사 간격 확인 후 ProjectileService에 투사체 생성을 요청합니다.
+-- 1단계 호환용 간단 발사(방향·명중 판정 없음). 실제 게임 발사는 requestFire를 씁니다.
 function CombatService.requestShot(player: Player, weaponId: string): (boolean, string)
 	local canFireResult, code = CombatService.canFire(player, weaponId)
 	if not canFireResult then
@@ -2496,30 +3411,33 @@ function CombatService.requestShot(player: Player, weaponId: string): (boolean, 
 	return true, Constants.Errors.Accepted
 end
 
--- 대시 요청: 2단계부터 실제 구현은 MovementService.requestDash가 담당합니다.
--- (기존 호출부 호환을 위해 이 함수는 MovementService에 그대로 넘깁니다.
---  direction을 주지 않으면 서버가 캐릭터 정면 방향으로 대시합니다.)
--- 반환: (성공 여부, 응답 코드)
+-- 대시 요청: 실제 구현은 MovementService.requestDash (2단계 호환 래퍼).
 function CombatService.requestDash(player: Player, direction: any): (boolean, string)
 	local ok, code = MovementService.requestDash(player, direction)
 	return ok, code
 end
 
--- 3단계: 실드 요청 처리 — EnergyService.requestShield가 토큰 버킷·생존·중복 실드·재사용 대기·
--- 에너지 40을 모두 검증한 뒤에만 실드를 켜고 40을 차감합니다.
--- 반환: (성공 여부, 응답 코드)
+-- 실드 요청: EnergyService.requestShield (3단계 호환 래퍼).
 function CombatService.requestShield(player: Player, atTime: number?): (boolean, string)
 	return EnergyService.requestShield(player, atTime)
 end
 
--- 3단계: 이 공격이 대상의 실드에 막히는가? (실드 활성 중이면 true · 피해 0)
+-- 이 공격이 대상의 실드에 막히는가? (실드 활성 중이면 true · 피해 0)
 function CombatService.tryBlockHit(target: Player, atTime: number?): boolean
 	return EnergyService.tryBlockHit(target, atTime)
 end
 
--- 피격 1건을 서버에서 검증하는 뼈대(3단계: 실드 차단 판정 추가). 실제 Health 감소는 적용하지 않습니다.
+-- 피격 1건을 서버에서 검증합니다(3단계 호환 + 4단계 충전 피해 override).
+-- damageOverride를 주면 그 피해량을 씁니다(0 ≤ damageOverride ≤ spec.Damage · CHARGER 충전 피해).
 -- 반환: (타당 여부, 적용할 피해량, 응답 코드, blocked — 실드로 막혔는지)
-function CombatService.validateHit(attacker: Player, target: Player, weaponId: string, distanceStuds: number, atTime: number?): (boolean, number, string, boolean)
+function CombatService.validateHit(
+	attacker: Player,
+	target: Player,
+	weaponId: string,
+	distanceStuds: number,
+	atTime: number?,
+	damageOverride: number?
+): (boolean, number, string, boolean)
 	local spec = Config.getWeapon(weaponId)
 	if spec == nil then
 		return false, 0, Constants.Errors.InvalidWeapon, false
@@ -2533,12 +3451,378 @@ function CombatService.validateHit(attacker: Player, target: Player, weaponId: s
 	if distanceStuds < 0 or distanceStuds ~= distanceStuds or distanceStuds > spec.Range then
 		return false, 0, Constants.Errors.InvalidPayload, false
 	end
+
+	local damage = spec.Damage
+	if damageOverride ~= nil then
+		if type(damageOverride) ~= "number" or damageOverride ~= damageOverride then
+			return false, 0, Constants.Errors.InvalidPayload, false
+		end
+		if damageOverride < 0 or damageOverride > spec.Damage then
+			return false, 0, Constants.Errors.InvalidPayload, false
+		end
+		damage = damageOverride
+	end
+
 	-- 3단계: 실드 활성 중이면 공격 차단(피해 0 · blocked = true). 대상의 실드는 서버(EnergyService)만 압니다.
 	if EnergyService.tryBlockHit(target, atTime) then
 		return true, 0, Constants.Errors.ShieldBlocked, true
 	end
-	-- 4단계 이후: 점수·팀 구분(FriendlyFire)·장애물 가림·실제 Health 감소를 여기서 함께 검사합니다.
-	return true, spec.Damage, Constants.Errors.Ok, false
+	return true, damage, Constants.Errors.Ok, false
+end
+
+-- ────────────────────────────────────────────────────────────────
+-- CHARGER 충전 (ChargeStart · ChargeCancel)
+-- ────────────────────────────────────────────────────────────────
+
+-- CHARGER 충전 시작: 서버가 시작 시각을 기록합니다(클라이언트가 보낸 시각은 쓰지 않음).
+-- 반환: (성공 여부, 응답 코드)
+function CombatService.requestChargeStart(player: Player, atTime: number?): (boolean, string)
+	local time = if atTime ~= nil then atTime else now()
+	local entry = ensureEntry(player, time)
+
+	if not consumeToken(entry, time) then
+		return false, Constants.Errors.RateLimited
+	end
+
+	local character, humanoid, rootPart = getCharacterParts(player)
+	if character == nil or humanoid == nil or rootPart == nil then
+		return false, Constants.Errors.NoCharacter
+	end
+	if humanoid.Health <= 0 then
+		return false, Constants.Errors.Dead
+	end
+	if not isMatchInProgress() then
+		return false, Constants.Errors.NotInMatch
+	end
+
+	local weaponId = entry.WeaponId
+	local spec = Config.getWeapon(weaponId)
+	if spec == nil then
+		return false, Constants.Errors.InvalidWeapon
+	end
+	if spec.ChargeTimeSeconds <= 0 then
+		return false, Constants.Errors.InvalidWeapon -- 충전 무기(CHARGER)가 아님
+	end
+
+	local nextFire = entry.NextFireAt[weaponId] or 0
+	if time < nextFire then
+		return false, Constants.Errors.OnCooldown
+	end
+	if not EnergyService.canSpend(player, spec.EnergyCost) then
+		return false, Constants.Errors.NotEnoughEnergy
+	end
+
+	-- 이미 같은 무기로 충전 중이면 시작 시각을 되돌리지 않고 그대로 둡니다(재요청으로 충전을 늘릴 수 없음).
+	if entry.Charging and entry.ChargeWeaponId == weaponId then
+		return true, Constants.Errors.Ok
+	end
+	if entry.Charging then
+		clearChargeState(player, entry)
+	end
+
+	entry.Charging = true
+	entry.ChargeStartedAt = time
+	entry.ChargeWeaponId = weaponId
+	MovementService.setMoveSpeedMultiplier(player, spec.ChargeMoveMultiplier)
+	notify(player)
+	return true, Constants.Errors.Accepted
+end
+
+-- 클라이언트가 발사하지 않고 충전을 풀 때(버튼 취소 등). 속도 제한만 검사하고 상태를 정리합니다.
+function CombatService.requestChargeCancel(player: Player, atTime: number?): (boolean, string)
+	local time = if atTime ~= nil then atTime else now()
+	local entry = ensureEntry(player, time)
+	if not consumeToken(entry, time) then
+		return false, Constants.Errors.RateLimited
+	end
+	if clearChargeState(player, entry) then
+		notify(player)
+	end
+	return true, Constants.Errors.Ok
+end
+
+-- 서버 내부용 충전 취소(사망 · 대시 · 캐릭터 제거 등): 토큰을 쓰지 않고 정리합니다.
+function CombatService.cancelCharge(player: Player, _atTime: number?): boolean
+	local entry: Entry? = entries[player.UserId]
+	if entry == nil or not entry.Charging then
+		return false
+	end
+	clearChargeState(player, entry)
+	notify(player)
+	return true
+end
+
+-- ────────────────────────────────────────────────────────────────
+-- 무기 교체 (SwitchWeapon)
+-- ────────────────────────────────────────────────────────────────
+
+-- 반환: (성공 여부, 응답 코드)
+function CombatService.requestSwitchWeapon(player: Player, weaponId: any, atTime: number?): (boolean, string)
+	local time = if atTime ~= nil then atTime else now()
+	local entry = ensureEntry(player, time)
+
+	if not consumeToken(entry, time) then
+		return false, Constants.Errors.RateLimited
+	end
+	if type(weaponId) ~= "string" then
+		return false, Constants.Errors.InvalidWeapon
+	end
+	local spec = Config.getWeapon(weaponId)
+	if spec == nil then
+		return false, Constants.Errors.InvalidWeapon
+	end
+
+	local character, humanoid, _ = getCharacterParts(player)
+	if character == nil or humanoid == nil then
+		return false, Constants.Errors.NoCharacter
+	end
+	if humanoid.Health <= 0 then
+		return false, Constants.Errors.Dead
+	end
+	if time < entry.NextSwitchAt then
+		return false, Constants.Errors.OnCooldown
+	end
+
+	-- 어느 경우든 진행 중인 충전은 정리합니다(무기 교체 시 충전 취소).
+	clearChargeState(player, entry)
+
+	if entry.WeaponId == weaponId then
+		notify(player)
+		return true, Constants.Errors.Ok
+	end
+
+	entry.WeaponId = weaponId
+	entry.NextSwitchAt = time + Config.Combat.SwitchCooldownSeconds
+	notify(player)
+	return true, Constants.Errors.Accepted
+end
+
+-- ────────────────────────────────────────────────────────────────
+-- 발사 (Fire) — 서버 권위 판정
+-- ────────────────────────────────────────────────────────────────
+
+-- 반환: (성공 여부, 응답 코드, 성공 시 FireInfo)
+function CombatService.requestFire(player: Player, direction: any, atTime: number?): (boolean, string, FireInfo?)
+	local time = if atTime ~= nil then atTime else now()
+	local entry = ensureEntry(player, time)
+
+	-- 1) 토큰 버킷 속도 제한
+	if not consumeToken(entry, time) then
+		return false, Constants.Errors.RateLimited, nil
+	end
+
+	-- 2) 캐릭터 존재
+	local character, humanoid, rootPart = getCharacterParts(player)
+	if character == nil or humanoid == nil or rootPart == nil then
+		return false, Constants.Errors.NoCharacter, nil
+	end
+
+	-- 3) 생존
+	if humanoid.Health <= 0 then
+		return false, Constants.Errors.Dead, nil
+	end
+
+	-- 4) 매치 진행 중
+	if not isMatchInProgress() then
+		return false, Constants.Errors.NotInMatch, nil
+	end
+
+	-- 5) 무기 · 무기별 쿨다운(서버 시각)
+	local weaponId = entry.WeaponId
+	local spec = Config.getWeapon(weaponId)
+	if spec == nil then
+		return false, Constants.Errors.InvalidWeapon, nil
+	end
+	local nextFire = entry.NextFireAt[weaponId] or 0
+	if time < nextFire then
+		return false, Constants.Errors.OnCooldown, nil
+	end
+
+	-- 6) 방향 검증(정규화)
+	local unitDirection, directionCode = CombatService.sanitizeDirection(direction, rootPart.CFrame.LookVector)
+	if unitDirection == nil then
+		return false, directionCode, nil
+	end
+
+	-- 7) 에너지 확인(아직 차감하지 않음)
+	if not EnergyService.canSpend(player, spec.EnergyCost) then
+		return false, Constants.Errors.NotEnoughEnergy, nil
+	end
+
+	-- 8) 충전 비율은 서버가 기록한 ChargeStartedAt과 지금 시각의 차이로만 계산합니다.
+	local chargeRatio = 1
+	if spec.ChargeTimeSeconds > 0 then
+		if entry.Charging and entry.ChargeWeaponId == weaponId then
+			chargeRatio = CombatService.clampChargeRatio((time - entry.ChargeStartedAt) / spec.ChargeTimeSeconds)
+		else
+			chargeRatio = 0
+		end
+	end
+	local chargeStage = if spec.ChargeTimeSeconds > 0 then CombatService.getChargeStage(chargeRatio) else 0
+	local shotDamage = CombatService.computeChargeDamage(spec, chargeRatio)
+
+	-- 9) 에너지 차감 (여기서부터는 발사 확정)
+	if not EnergyService.spend(player, spec.EnergyCost, time) then
+		return false, Constants.Errors.NotEnoughEnergy, nil
+	end
+	clearChargeState(player, entry)
+	entry.NextFireAt[weaponId] = time + spec.CooldownSeconds
+	entry.ShotCount += 1
+	ScoreService.recordShotFired(player)
+
+	-- 10) 서버 결정적 확산
+	local aimDirection = unitDirection
+	if spreadEnabled and spec.SpreadDegrees > 0 then
+		local seedA = entry.ShotCount * 131 + player.UserId * 17
+		local seedB = entry.ShotCount * 271 + player.UserId * 29
+		aimDirection = CombatService.computeSpreadDirection(unitDirection, spec.SpreadDegrees, seedA, seedB)
+	end
+
+	-- 11) 벽/장애물 레이캐스트 (캐릭터 제외 · CanCollide=false 파트 비충돌)
+	local origin = rootPart.CFrame.Position
+	local excludeList = collectCharacterExclude()
+	local wallHit = castObstacle(origin, aimDirection, spec.Range, excludeList)
+	local wallDistance = math.huge
+	if wallHit ~= nil then
+		if isFiniteNumber(wallHit.Distance) then
+			wallDistance = math.max(0, wallHit.Distance)
+		else
+			wallDistance = 0
+		end
+	end
+
+	-- 12) 대상 탐색 (다른 생존 플레이어 · 본인 제외)
+	local foundTarget, along, targetPosition = findTarget(origin, aimDirection, spec.Range, player.UserId)
+
+	-- 13) 판정
+	local hit = false
+	local blocked = false
+	local damage = 0
+	local killed = false
+	local targetUserId: number? = nil
+	local resultCode = Constants.Errors.Ok
+	local distance = math.min(spec.Range, wallDistance)
+
+	if foundTarget ~= nil and along ~= nil then
+		local target = foundTarget :: Player
+		local alongDistance = along :: number
+		-- 벽이 플레이어보다 먼저 맞으면 피해 없음(벽 너머 공격 방지)
+		if alongDistance <= spec.Range and alongDistance <= wallDistance + 1e-4 then
+			local hitPosition = if targetPosition ~= nil then (targetPosition :: Vector3) else origin + aimDirection * alongDistance
+			local valid, appliedDamage, _hitCode, isBlocked =
+				CombatService.validateHit(player, target, weaponId, alongDistance, time, shotDamage)
+			distance = alongDistance
+			if valid then
+				targetUserId = target.UserId
+				if isBlocked then
+					-- 실드에 막힘: 피해 0 · blocked = true · 양쪽에 피드백
+					blocked = true
+					damage = 0
+					resultCode = Constants.Errors.ShieldBlocked
+					ScoreService.recordShieldBlock(target)
+					sendFeedback(player, {
+						kind = "ShieldBlocked",
+						role = "attacker",
+						attackerUserId = player.UserId,
+						targetUserId = target.UserId,
+						weaponId = weaponId :: Types.WeaponId,
+						damage = 0,
+						blocked = true,
+						position = hitPosition,
+						message = "실드에 막힘!",
+					})
+					sendFeedback(target, {
+						kind = "ShieldBlocked",
+						role = "defender",
+						attackerUserId = player.UserId,
+						targetUserId = target.UserId,
+						weaponId = weaponId :: Types.WeaponId,
+						damage = 0,
+						blocked = true,
+						position = hitPosition,
+						message = "공격 방어!",
+					})
+				else
+					hit = true
+					damage = appliedDamage
+					ScoreService.recordHit(player, damage)
+
+					local _, targetHumanoid = getCharacterParts(target)
+					if targetHumanoid ~= nil and targetHumanoid.Health > 0 then
+						targetHumanoid:TakeDamage(damage)
+					end
+					local healthAfter = if targetHumanoid ~= nil then targetHumanoid.Health else 0
+
+					sendFeedback(player, {
+						kind = "Hit",
+						role = "attacker",
+						attackerUserId = player.UserId,
+						targetUserId = target.UserId,
+						weaponId = weaponId :: Types.WeaponId,
+						damage = damage,
+						blocked = false,
+						position = hitPosition,
+					})
+					sendFeedback(target, {
+						kind = "Damaged",
+						role = "victim",
+						attackerUserId = player.UserId,
+						targetUserId = target.UserId,
+						weaponId = weaponId :: Types.WeaponId,
+						damage = damage,
+						blocked = false,
+						position = hitPosition,
+					})
+
+					if targetHumanoid ~= nil and healthAfter <= 0 then
+						local killInfo = ScoreService.recordKill(player, target, weaponId, time)
+						if killInfo ~= nil then
+							killed = true
+							broadcastFeedback({
+								kind = "Eliminated",
+								role = "all",
+								attackerUserId = player.UserId,
+								targetUserId = target.UserId,
+								weaponId = weaponId :: Types.WeaponId,
+								damage = damage,
+								blocked = false,
+								streak = killInfo.streak,
+								killerName = killInfo.killerName,
+								victimName = killInfo.victimName,
+								position = hitPosition,
+							})
+						end
+					end
+				end
+			end
+		end
+	end
+
+	-- 14) 공격자 발사 피드백(연출용 · 피해 0이어도 발사 사실은 전달)
+	sendFeedback(player, {
+		kind = "ShotFired",
+		role = "attacker",
+		attackerUserId = player.UserId,
+		targetUserId = targetUserId,
+		weaponId = weaponId :: Types.WeaponId,
+		damage = damage,
+		blocked = blocked,
+		position = origin,
+	})
+
+	local info: FireInfo = {
+		weaponId = weaponId,
+		hit = hit,
+		targetUserId = targetUserId,
+		damage = damage,
+		blocked = blocked,
+		killed = killed,
+		chargeRatio = chargeRatio,
+		chargeStage = chargeStage,
+		direction = aimDirection,
+		distance = distance,
+	}
+	return true, resultCode, info
 end
 
 return CombatService
@@ -3862,6 +5146,10 @@ local state: Types.MatchState = {
 local participants: { [number]: boolean } = {}
 local listeners: { Listener } = {}
 
+-- 4단계: 경기 종료 통계 요약을 돌려주는 함수(ScoreService.getSummary) — ScoreService.init이 등록합니다.
+export type SummaryProvider = () -> { [number]: any }
+local summaryProvider: SummaryProvider? = nil
+
 -- ────────────────────────────────────────────────────────────────
 -- 내부 도우미
 -- ────────────────────────────────────────────────────────────────
@@ -3917,6 +5205,7 @@ function MatchService.init(): ()
 	}
 	participants = {}
 	listeners = {}
+	summaryProvider = nil
 	print(
 		"[PulseServer] MatchService 초기화 — 기본 모드 "
 			.. (if defaultMode ~= nil then defaultMode.DisplayName else Config.DefaultMode)
@@ -4083,6 +5372,25 @@ function MatchService.tick(deltaSeconds: number): ()
 	end
 end
 
+-- 4단계: 경기 종료 통계 요약 제공자 등록(ScoreService가 연결). nil이면 해제합니다.
+function MatchService.setSummaryProvider(provider: SummaryProvider?): ()
+	summaryProvider = provider
+end
+
+-- 4단계: 플레이어별 경기 통계 요약(ScoreService.getSummary 결과). 제공자가 없으면 nil.
+function MatchService.getSummary(): { [number]: any }?
+	local provider = summaryProvider
+	if provider == nil then
+		return nil
+	end
+	local ok, result = pcall(provider)
+	if not ok then
+		warn("[PulseServer] MatchService 통계 요약 오류: " .. tostring(result))
+		return nil
+	end
+	return result :: { [number]: any }
+end
+
 -- 상태 변경 구독. 반환된 함수를 부르면 구독을 해제합니다.
 function MatchService.onChanged(listener: Listener): () -> ()
 	table.insert(listeners, listener)
@@ -4185,6 +5493,8 @@ type Entry = {
 	NextDashAt: number,
 	Tokens: number,
 	LastRefillAt: number,
+	-- 4단계: CHARGER 충전 중 이동 속도 배율(기본 1 = 변화 없음)
+	MoveSpeedMultiplier: number,
 }
 
 local entries: { [number]: Entry } = {}
@@ -4291,9 +5601,16 @@ local function ensureEntry(player: Player, time: number): Entry
 		NextDashAt = 0,
 		Tokens = Constants.Limits.ActionBurstCapacity,
 		LastRefillAt = time,
+		MoveSpeedMultiplier = 1,
 	}
 	entries[player.UserId] = entry
 	return entry
+end
+
+-- 현재 달리기 여부와 충전 이동 배율을 반영한 목표 걸음 속도(4단계)
+local function computeTargetWalkSpeed(entry: Entry): number
+	local base = if entry.Sprinting then Config.Movement.SprintSpeed else Config.Movement.WalkSpeed
+	return base * entry.MoveSpeedMultiplier
 end
 
 -- 토큰 버킷: 1초에 ActionRefillPerSecond개가 차오르고, 최대 ActionBurstCapacity개까지 쌓입니다.
@@ -4320,7 +5637,7 @@ local function finishDash(player: Player, entry: Entry, humanoid: Humanoid?): ()
 	entry.DashRemaining = 0
 	entry.DashDirection = Vector3.zero
 	if humanoid ~= nil and humanoid.Health > 0 then
-		humanoid.WalkSpeed = if entry.Sprinting then Config.Movement.SprintSpeed else Config.Movement.WalkSpeed
+		humanoid.WalkSpeed = computeTargetWalkSpeed(entry)
 	end
 	notify(player)
 end
@@ -4382,6 +5699,33 @@ end
 function MovementService.isSprinting(player: Player): boolean
 	local entry: Entry? = entries[player.UserId]
 	return entry ~= nil and entry.Sprinting
+end
+
+-- 4단계: 이동 속도 배율(예: CHARGER 충전 중 ChargeMoveMultiplier 0.8).
+-- 1을 넘기면 기본 속도로 되돌립니다. 대시 중에는 대시가 속도를 소유하므로 배율만 기록합니다.
+function MovementService.setMoveSpeedMultiplier(player: Player, multiplier: number): number
+	local value = multiplier
+	if type(value) ~= "number" or value ~= value or value == math.huge or value == -math.huge or value <= 0 then
+		value = 1
+	end
+	value = math.clamp(value, 0.25, 1)
+	local entry = ensureEntry(player, now())
+	entry.MoveSpeedMultiplier = value
+	if not entry.Dashing then
+		local _, humanoid = getCharacterParts(player)
+		if humanoid ~= nil and humanoid.Health > 0 then
+			humanoid.WalkSpeed = computeTargetWalkSpeed(entry)
+		end
+	end
+	return value
+end
+
+function MovementService.getMoveSpeedMultiplier(player: Player): number
+	local entry: Entry? = entries[player.UserId]
+	if entry == nil then
+		return 1
+	end
+	return entry.MoveSpeedMultiplier
 end
 
 function MovementService.getDashCooldownRemaining(player: Player, atTime: number?): number
@@ -4524,7 +5868,7 @@ function MovementService.setSprint(player: Player, sprinting: boolean, atTime: n
 	entry.Sprinting = sprinting
 
 	if not entry.Dashing then
-		local targetSpeed = if sprinting then Config.Movement.SprintSpeed else Config.Movement.WalkSpeed
+		local targetSpeed = computeTargetWalkSpeed(entry)
 		if humanoid.WalkSpeed ~= targetSpeed then
 			humanoid.WalkSpeed = targetSpeed
 		end
@@ -4683,6 +6027,7 @@ function MovementService.onCharacterAdded(player: Player): ()
 	entry.DashRemaining = 0
 	entry.DashTotal = 0
 	entry.NextDashAt = 0
+	entry.MoveSpeedMultiplier = 1
 
 	local _, humanoid, _ = getCharacterParts(player)
 	if humanoid ~= nil then
@@ -4697,6 +6042,320 @@ return MovementService
         </Properties>
       </Item>
       <Item class="ModuleScript" referent="16">
+        <Properties>
+          <string name="Name">ScoreService</string>
+          <string name="Source"><![CDATA[--!strict
+--[[
+	PULSE · ScoreService (Server / ServerScriptService.PulseServer.ScoreService)
+	────────────────────────────────────────────────────────────────────────
+	4단계: 플레이어별 전투 기록(처치·사망·점수·연속 처치·피해량·명중·실드 방어)을
+	"서버에서만" 관리하는 모듈입니다. 클라이언트가 점수·처치 수를 보낼 경로는 없습니다.
+
+	무엇을 기록하나 (플레이어별)
+	  · kills        : 처치 수
+	  · deaths       : 사망 수
+	  · score        : 점수 (처치 1회 = Config.Scoring.KillScore)
+	  · streak       : 현재 연속 처치 수 (사망하면 0으로 초기화)
+	  · maxStreak    : 최고 연속 처치 수
+	  · damageDealt  : 입힌 총 피해량
+	  · shotsFired   : 발사 횟수
+	  · shotsHit     : 적중(실제 피해를 준) 횟수
+	  · shieldBlocks : 실드로 막아낸 공격 횟수
+
+	처치 판정 규칙 (중복 처치 방지)
+	  · recordKill(killer, victim, weaponId)은 victim의 IsDead 표시를 확인해 "처음 한 번만" 기록합니다.
+	  · 같은 victim을 다시 처치해도 두 번째부터는 nil을 돌려주고 아무것도 바꾸지 않습니다.
+	  · 자기 자신(자해·자살) 처치에는 처치 수·점수·연속 처치를 지급하지 않습니다(사망만 기록).
+	  · 부활(resetForRespawn)하면 IsDead를 풀어 다시 처치 기록을 받을 수 있게 합니다.
+	  · 처치가 기록되면 킬 피드 항목(killerName·victimName·weaponId·streak·scoreAwarded)을
+	    setKillFeedListener로 등록한 함수(init.server → KillFeed Remote FireAllClients)로 보냅니다.
+
+	경기 종료 통계
+	  · MatchService.onChanged 리스너로 Phase가 Ended가 되는 순간 snapshotSummary()로 스냅샷을 뜹니다.
+	  · getSummary()는 현재 플레이어별 통계 표, getLastSummary()는 경기 종료 시점 스냅샷입니다.
+	  · MatchService.setSummaryProvider(ScoreService.getSummary)로 MatchService.getSummary()에서도 조회됩니다.
+
+	원칙
+	  · 모든 함수는 플레이어(UserId)별로 상태를 분리해 다른 플레이어 기록에 영향을 주지 않습니다.
+	  · 시간은 atTime(테스트·재현용)을 받을 수 있으며 기본은 os.clock()입니다.
+]]--
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Config = require(ReplicatedStorage.PulseShared.Config)
+local Constants = require(ReplicatedStorage.PulseShared.Constants)
+local Types = require(ReplicatedStorage.PulseShared.Types)
+
+local MatchService = require(script.Parent.MatchService)
+
+local ScoreService = {}
+
+export type KillFeedListener = (entry: Types.KillFeedEntry) -> ()
+
+type Entry = {
+	UserId: number,
+	DisplayName: string,
+	IsDead: boolean,
+	kills: number,
+	deaths: number,
+	score: number,
+	streak: number,
+	maxStreak: number,
+	damageDealt: number,
+	shotsFired: number,
+	shotsHit: number,
+	shieldBlocks: number,
+}
+
+local entries: { [number]: Entry } = {}
+local killFeedListener: KillFeedListener? = nil
+local lastSummary: { [number]: Types.ScoreStats } = {}
+local departed: { [number]: Types.ScoreStats } = {}
+local unsubscribeMatch: (() -> ())? = nil
+
+-- ────────────────────────────────────────────────────────────────
+-- 내부 도우미
+-- ────────────────────────────────────────────────────────────────
+
+local function displayNameOf(player: Player): string
+	local name = (player :: any).DisplayName
+	if type(name) == "string" and #name > 0 then
+		return name
+	end
+	if type(player.Name) == "string" and #player.Name > 0 then
+		return player.Name
+	end
+	return "플레이어" .. tostring(player.UserId)
+end
+
+local function toStats(entry: Entry): Types.ScoreStats
+	return {
+		UserId = entry.UserId,
+		DisplayName = entry.DisplayName,
+		kills = entry.kills,
+		deaths = entry.deaths,
+		score = entry.score,
+		streak = entry.streak,
+		maxStreak = entry.maxStreak,
+		damageDealt = entry.damageDealt,
+		shotsFired = entry.shotsFired,
+		shotsHit = entry.shotsHit,
+		shieldBlocks = entry.shieldBlocks,
+	}
+end
+
+local function newEntry(player: Player): Entry
+	return {
+		UserId = player.UserId,
+		DisplayName = displayNameOf(player),
+		IsDead = false,
+		kills = 0,
+		deaths = 0,
+		score = 0,
+		streak = 0,
+		maxStreak = 0,
+		damageDealt = 0,
+		shotsFired = 0,
+		shotsHit = 0,
+		shieldBlocks = 0,
+	}
+end
+
+local function broadcastKillFeed(entry: Types.KillFeedEntry): ()
+	local listener = killFeedListener
+	if listener == nil then
+		return
+	end
+	local ok, err = pcall(listener, entry)
+	if not ok then
+		warn("[PulseServer] ScoreService 킬 피드 알림 오류: " .. tostring(err))
+	end
+end
+
+-- 경기 종료 시 현재 통계를 스냅샷으로 남깁니다(나간 플레이어 기록도 합칩니다).
+local function onMatchStateChanged(matchState: Types.MatchState): ()
+	if matchState.Phase ~= Constants.MatchPhase.Ended then
+		return
+	end
+	ScoreService.snapshotSummary()
+end
+
+-- ────────────────────────────────────────────────────────────────
+-- 공개 API: 초기화 · 알림 · 정리
+-- ────────────────────────────────────────────────────────────────
+
+function ScoreService.init(): ()
+	entries = {}
+	killFeedListener = nil
+	lastSummary = {}
+	departed = {}
+	if unsubscribeMatch ~= nil then
+		local unsubscribe = unsubscribeMatch
+		unsubscribeMatch = nil
+		unsubscribe()
+	end
+	unsubscribeMatch = MatchService.onChanged(onMatchStateChanged)
+	MatchService.setSummaryProvider(ScoreService.getSummary)
+	print(
+		"[PulseServer] ScoreService 초기화 — 처치 점수 "
+			.. tostring(Config.Scoring.KillScore)
+			.. " · 처치/사망/점수/연속 처치/피해량/명중/실드 방어 기록 준비"
+	)
+end
+
+-- 킬 피드 전송 함수(init.server가 KillFeed RemoteEvent FireAllClients를 연결)
+function ScoreService.setKillFeedListener(listener: KillFeedListener?): ()
+	killFeedListener = listener
+end
+
+-- 플레이어 기록 표를 가져오고, 없으면 0으로 새로 만듭니다.
+function ScoreService.ensure(player: Player): Entry
+	local existing: Entry? = entries[player.UserId]
+	if existing ~= nil then
+		existing.DisplayName = displayNameOf(player)
+		return existing
+	end
+	local entry = newEntry(player)
+	entries[player.UserId] = entry
+	return entry
+end
+
+function ScoreService.get(player: Player): Entry?
+	local entry: Entry? = entries[player.UserId]
+	return entry
+end
+
+-- 플레이어 1명의 통계 복사본(읽기 전용 용도).
+function ScoreService.getStats(player: Player): Types.ScoreStats
+	local entry = ScoreService.ensure(player)
+	return toStats(entry)
+end
+
+-- ────────────────────────────────────────────────────────────────
+-- 전투 기록
+-- ────────────────────────────────────────────────────────────────
+
+function ScoreService.recordShotFired(player: Player): number
+	local entry = ScoreService.ensure(player)
+	entry.shotsFired += 1
+	return entry.shotsFired
+end
+
+-- 적중(실제로 피해를 준 경우) 1회: 명중 수 +1, 입힌 피해 누적.
+function ScoreService.recordHit(player: Player, damage: number): number
+	local entry = ScoreService.ensure(player)
+	if type(damage) == "number" and damage == damage and damage > 0 then
+		entry.shotsHit += 1
+		entry.damageDealt += damage
+	end
+	return entry.damageDealt
+end
+
+-- 실드로 공격을 막아낸 방어자 기록.
+function ScoreService.recordShieldBlock(defender: Player): number
+	local entry = ScoreService.ensure(defender)
+	entry.shieldBlocks += 1
+	return entry.shieldBlocks
+end
+
+-- 사망 1회 기록(처음 한 번만). 이미 죽음으로 기록된 플레이어면 false.
+function ScoreService.recordDeath(victim: Player): boolean
+	local entry = ScoreService.ensure(victim)
+	if entry.IsDead then
+		return false
+	end
+	entry.IsDead = true
+	entry.deaths += 1
+	entry.streak = 0
+	return true
+end
+
+-- 처치 1건 기록. 반환: 킬 피드 항목(이미 기록된 사망이면 nil).
+--   · 본인(자해·자살) 처치는 처치 수·점수·연속 처치를 지급하지 않습니다(사망만 기록).
+--   · 정상 처치: 킬러 kills+1, streak+1, maxStreak 갱신, score += Config.Scoring.KillScore.
+function ScoreService.recordKill(killer: Player?, victim: Player, weaponId: string?, _atTime: number?): Types.KillFeedEntry?
+	local victimEntry = ScoreService.ensure(victim)
+	if not ScoreService.recordDeath(victim) then
+		return nil -- 중복 처치 방지: 이미 사망으로 기록됨
+	end
+
+	local killerEntry: Entry? = nil
+	local isSelfKill = killer == nil or killer.UserId == victim.UserId
+	if not isSelfKill and killer ~= nil then
+		killerEntry = ScoreService.ensure(killer)
+		killerEntry.kills += 1
+		killerEntry.streak += 1
+		if killerEntry.streak > killerEntry.maxStreak then
+			killerEntry.maxStreak = killerEntry.streak
+		end
+		killerEntry.score += Config.Scoring.KillScore
+	end
+
+	local info: Types.KillFeedEntry = {
+		killerUserId = if killerEntry ~= nil then killerEntry.UserId else nil,
+		killerName = if killerEntry ~= nil then killerEntry.DisplayName else "",
+		victimUserId = victimEntry.UserId,
+		victimName = victimEntry.DisplayName,
+		weaponId = weaponId,
+		streak = if killerEntry ~= nil then killerEntry.streak else 0,
+		scoreAwarded = if killerEntry ~= nil then Config.Scoring.KillScore else 0,
+	}
+	broadcastKillFeed(info)
+	return info
+end
+
+-- ────────────────────────────────────────────────────────────────
+-- 부활 · 경기 종료 통계 · 퇴장 정리
+-- ────────────────────────────────────────────────────────────────
+
+-- 부활: 사망 표시를 풀어 다시 처치 기록을 받을 수 있게 합니다(누적 통계는 유지).
+function ScoreService.resetForRespawn(player: Player): ()
+	local entry = ScoreService.ensure(player)
+	entry.IsDead = false
+end
+
+-- 현재 플레이어별 통계 표(복사본) — 없어진 플레이어의 최종 기록도 포함합니다.
+function ScoreService.getSummary(): { [number]: Types.ScoreStats }
+	local summary: { [number]: Types.ScoreStats } = {}
+	for userId, stats in departed do
+		summary[userId] = stats
+	end
+	for userId, entry in entries do
+		summary[userId] = toStats(entry)
+	end
+	return summary
+end
+
+-- 경기 종료 시점의 통계 스냅샷을 남기고 돌려줍니다.
+function ScoreService.snapshotSummary(): { [number]: Types.ScoreStats }
+	lastSummary = ScoreService.getSummary()
+	return lastSummary
+end
+
+-- 마지막으로 남긴 경기 종료 통계 스냅샷(없으면 현재 요약).
+function ScoreService.getLastSummary(): { [number]: Types.ScoreStats }
+	if next(lastSummary) ~= nil then
+		return lastSummary
+	end
+	return ScoreService.getSummary()
+end
+
+-- 퇴장: 최종 기록을 남기고 진행 중인 표를 정리합니다.
+function ScoreService.remove(player: Player): Types.ScoreStats?
+	local entry: Entry? = entries[player.UserId]
+	if entry == nil then
+		return nil
+	end
+	local stats = toStats(entry)
+	departed[player.UserId] = stats
+	entries[player.UserId] = nil
+	return stats
+end
+
+return ScoreService
+]]></string>
+        </Properties>
+      </Item>
+      <Item class="ModuleScript" referent="17">
         <Properties>
           <string name="Name">ShieldVisualService</string>
           <string name="Source"><![CDATA[--!strict
@@ -4880,13 +6539,13 @@ return ShieldVisualService
       </Item>
     </Item>
   </Item>
-  <Item class="StarterGui" referent="17">
+  <Item class="StarterGui" referent="18">
     <Properties>
       <string name="Name">StarterGui</string>
       <token name="ScreenOrientation">2</token>
     </Properties>
   </Item>
-  <Item class="StarterPlayer" referent="18">
+  <Item class="StarterPlayer" referent="19">
     <Properties>
       <string name="Name">StarterPlayer</string>
       <float name="CharacterJumpPower">50</float>
@@ -4894,11 +6553,11 @@ return ShieldVisualService
       <float name="CharacterWalkSpeed">16</float>
       <bool name="EnableMouseLockOption">true</bool>
     </Properties>
-    <Item class="StarterPlayerScripts" referent="19">
+    <Item class="StarterPlayerScripts" referent="20">
       <Properties>
         <string name="Name">StarterPlayerScripts</string>
       </Properties>
-      <Item class="LocalScript" referent="20">
+      <Item class="LocalScript" referent="21">
         <Properties>
           <string name="Name">PulseClient</string>
           <string name="Source"><![CDATA[--!strict
@@ -4923,6 +6582,15 @@ return ShieldVisualService
 	    실드 요청이 거부되면 playShieldDenied(code)
 	  · 충전 구역 안이면 HUD에 "충전 중 (A +30/s)", 밖이면 숨김
 	  · 에너지·실드·충전 가능 여부는 서버 값만 사용합니다(클라이언트가 임의로 바꾸지 않음).
+
+	4단계에서 도는 것 (무기·전투·점수)
+	  · PC 좌클릭 → Fire, 1/2/3 → SwitchWeapon / 모바일 공격 버튼·무기 칩
+	  · ActionResponse Fire/SwitchWeapon → 발사 빔(EffectsController.playShot)·무기 표시 갱신
+	  · CombatFeedback: Hit(히트마커+스파크) · Damaged(피격 알림) · ShieldBlocked(공격자 "실드에 막힘!",
+	    방어자 "공격 방어!" + playShieldBlocked) · Eliminated(제거 폭발 + 처치 알림)
+	  · KillFeed RemoteEvent → HUD 킬 피드(3줄 · 자동 페이드)
+	  · PlayerStateChanged의 weaponId·charging·chargeRatio·chargeStage·attackState·kills/deaths/score/streak를
+	    HUD(무기·공격 상태·충전 게이지·점수 기록)와 InputController(공격 버튼)에 반영
 
 	자식 ModuleScript:
 	    InputController · HudController · EffectsController
@@ -4957,6 +6625,8 @@ local actionRequest = Net.getRemoteEvent(Constants.Remotes.Events.ActionRequest)
 local actionResponse = Net.getRemoteEvent(Constants.Remotes.Events.ActionResponse)
 local playerStateChanged = Net.getRemoteEvent(Constants.Remotes.Events.PlayerStateChanged)
 local matchStateChanged = Net.getRemoteEvent(Constants.Remotes.Events.MatchStateChanged)
+local combatFeedback = Net.getRemoteEvent(Constants.Remotes.Events.CombatFeedback)
+local killFeed = Net.getRemoteEvent(Constants.Remotes.Events.KillFeed)
 
 -- ────────────────────────────── 3) 컨트롤러 초기화 ──────────────────────────────
 
@@ -4969,6 +6639,7 @@ local function sendAction(action: string, payload: { [string]: any }?): ()
 end
 
 local localPlayer = Players.LocalPlayer
+local localUserId = if localPlayer ~= nil then localPlayer.UserId else 0
 
 local function getLocalHumanoid(): Humanoid?
 	if localPlayer == nil then
@@ -5001,6 +6672,13 @@ local shieldCooldownUntil = 0
 local chargingZoneId: string? = nil
 local zoneRegenPerSecond = 0
 local isCharging = false
+
+-- 4단계: 무기·공격 상태·점수
+local serverWeaponId: string = Config.DefaultWeapon
+local serverCharging = false
+local serverChargeRatio = 0
+local serverChargeStage = 0
+local attackCooldownUntil = 0
 
 playerStateChanged.OnClientEvent:Connect(function(state: any)
 	if type(state) ~= "table" then
@@ -5050,6 +6728,41 @@ playerStateChanged.OnClientEvent:Connect(function(state: any)
 	zoneRegenPerSecond = if type(state.zoneRegenPerSecond) == "number" then state.zoneRegenPerSecond else 0
 	isCharging = state.isCharging == true
 	HudController.setChargingZone(chargingZoneId, zoneRegenPerSecond, isCharging)
+
+	-- 4단계: 무기·충전·점수·쿨다운
+	if type(state.weaponId) == "string" then
+		serverWeaponId = state.weaponId
+		InputController.setWeapon(state.weaponId)
+		HudController.setWeapon(state.weaponId)
+	end
+	if type(state.charging) == "boolean" then
+		serverCharging = state.charging
+		if not serverCharging then
+			serverChargeRatio = 0
+			serverChargeStage = 0
+		end
+	end
+	if type(state.chargeRatio) == "number" then
+		serverChargeRatio = math.clamp(state.chargeRatio, 0, 1)
+	end
+	if type(state.chargeStage) == "number" then
+		serverChargeStage = state.chargeStage
+	end
+	if type(state.attackCooldownRemaining) == "number" then
+		local targetCooldownUntil = os.clock() + math.max(0, state.attackCooldownRemaining)
+		if targetCooldownUntil > attackCooldownUntil then
+			attackCooldownUntil = targetCooldownUntil
+		end
+	end
+	if type(state.kills) == "number" and type(state.deaths) == "number" and type(state.score) == "number" then
+		HudController.setScoreStats(
+			state.kills,
+			state.deaths,
+			state.score,
+			if type(state.streak) == "number" then state.streak else 0,
+			if type(state.maxStreak) == "number" then state.maxStreak else 0
+		)
+	end
 end)
 
 matchStateChanged.OnClientEvent:Connect(function(matchState: any)
@@ -5118,6 +6831,74 @@ actionResponse.OnClientEvent:Connect(function(response: any)
 		return
 	end
 
+	-- 4단계: 발사 결과 → 발사 빔 연출·기록
+	if action == Constants.Actions.Fire then
+		if response.ok == true then
+			local firedWeapon = if type(response.weaponId) == "string" then response.weaponId else serverWeaponId
+			if type(response.weaponId) == "string" then
+				serverWeaponId = response.weaponId
+				InputController.setWeapon(response.weaponId)
+				HudController.setWeapon(response.weaponId)
+			end
+			if type(response.cooldownRemaining) == "number" then
+				attackCooldownUntil = math.max(attackCooldownUntil, os.clock() + math.max(0, response.cooldownRemaining))
+			end
+			local origin: Vector3? = nil
+			if localPlayer ~= nil and localPlayer.Character ~= nil then
+				local root = localPlayer.Character:FindFirstChild("HumanoidRootPart")
+				if root ~= nil and root:IsA("BasePart") then
+					origin = (root :: BasePart).Position
+				end
+			end
+			local direction: Vector3? = nil
+			if typeof(response.direction) == "Vector3" then
+				direction = response.direction :: Vector3
+			end
+			EffectsController.playShot(
+				firedWeapon,
+				origin,
+				direction,
+				if type(response.distance) == "number" then response.distance else nil
+			)
+			if response.blocked == true then
+				log("발사 — 실드에 막힘 (" .. tostring(firedWeapon) .. ")")
+			elseif response.hit == true then
+				log("발사 명중 — 피해 " .. tostring(response.damage) .. (if response.killed == true then " · 처치!" else ""))
+			else
+				log("발사 — 빗나감 (" .. tostring(firedWeapon) .. ")")
+			end
+		elseif response.code ~= Constants.Errors.RateLimited then
+			log("발사 거부 — " .. tostring(response.code))
+		end
+		return
+	end
+
+	if action == Constants.Actions.ChargeStart then
+		if response.ok ~= true then
+			InputController.cancelLocalCharge()
+			log("충전 시작 거부 — " .. tostring(response.code))
+		end
+		return
+	end
+
+	if action == Constants.Actions.ChargeCancel then
+		return
+	end
+
+	if action == Constants.Actions.SwitchWeapon then
+		if response.ok == true then
+			if type(response.weaponId) == "string" then
+				serverWeaponId = response.weaponId
+				InputController.setWeapon(response.weaponId)
+				HudController.setWeapon(response.weaponId)
+			end
+			log("무기 교체 — " .. tostring(response.weaponId))
+		else
+			log("무기 교체 거부 — " .. tostring(response.code))
+		end
+		return
+	end
+
 	if response.code == Constants.Errors.NotImplementedPhase3 then
 		log("서버 요청 경로 확인 완료 — " .. tostring(action) .. " (4단계 예정)")
 	elseif response.code == Constants.Errors.NotImplemented then
@@ -5127,11 +6908,63 @@ actionResponse.OnClientEvent:Connect(function(response: any)
 	end
 end)
 
+-- 4단계: 전투 피드백 (히트·피격·실드 차단/방어·처치 방송)
+combatFeedback.OnClientEvent:Connect(function(feedback: any)
+	if type(feedback) ~= "table" then
+		return
+	end
+	local kind = feedback.kind
+	local role = feedback.role
+	local position: Vector3? = nil
+	if typeof(feedback.position) == "Vector3" then
+		position = feedback.position :: Vector3
+	end
+
+	if kind == "Hit" then
+		if feedback.attackerUserId == localUserId then
+			HudController.showHitMarker(false)
+			EffectsController.playHit(position, if type(feedback.damage) == "number" then feedback.damage else 0)
+		end
+	elseif kind == "Damaged" then
+		if feedback.targetUserId == localUserId then
+			local damageTaken = if type(feedback.damage) == "number" then feedback.damage else 0
+			HudController.showNotice("피격! -" .. tostring(math.floor(damageTaken + 0.5)), Config.UI.DeathFeedColor, 1.2)
+		end
+	elseif kind == "ShieldBlocked" then
+		if role == "attacker" then
+			HudController.showNotice("실드에 막힘!", Config.UI.ShieldBlockedColor, 1.4)
+			EffectsController.playShieldBlocked(position)
+		elseif role == "defender" then
+			HudController.showNotice("공격 방어!", Config.UI.ShieldDefendColor, 1.4)
+			EffectsController.playShieldBlocked(position)
+		end
+	elseif kind == "Eliminated" then
+		EffectsController.playElimination(position)
+		if feedback.attackerUserId == localUserId then
+			HudController.showHitMarker(true)
+			local streak = if type(feedback.streak) == "number" then feedback.streak else 0
+			local victimName = if type(feedback.victimName) == "string" then feedback.victimName else "상대"
+			local text = "처치! " .. victimName
+			if streak >= 2 then
+				text ..= " · 연속 " .. tostring(streak) .. "!"
+			end
+			HudController.showNotice(text, Config.UI.KillFeedColor, 2.0)
+		elseif feedback.targetUserId == localUserId then
+			HudController.showNotice("탈락 — 곧 부활합니다", Config.UI.DeathFeedColor, 2.0)
+		end
+	end
+end)
+
+-- 4단계: 킬 피드 (모든 클라이언트)
+killFeed.OnClientEvent:Connect(function(entry: any)
+	HudController.addKillFeed(entry)
+end)
+
 -- ────────────────────────────── 5) 연결 확인용 상태 요청 ──────────────────────────────
 
 sendAction(Constants.Actions.RequestState, nil)
 
-HudController.setMatchInfo("PULSE v" .. Config.Version .. " · 3단계 에너지·실드·충전 구역")
+HudController.setMatchInfo("PULSE v" .. Config.Version .. " · 4단계 무기·전투·점수")
 
 -- ────────────────────────────── 6) 매 프레임 HUD 상태 갱신 ──────────────────────────────
 
@@ -5166,22 +6999,63 @@ RunService.RenderStepped:Connect(function()
 	local shieldEnergyEnough = energyCurrent >= Config.Energy.ShieldCost
 	HudController.setShieldStatus(shieldActive, shieldRemaining, shieldCooldownRemaining, shieldEnergyEnough)
 	InputController.setShieldStatus(shieldActive, shieldRemaining, shieldCooldownRemaining, shieldEnergyEnough)
+
+	-- 4단계: 무기·공격 상태·CHARGER 충전 게이지
+	local weaponSpec = Config.getWeapon(serverWeaponId)
+	local weaponEnergyCost = if weaponSpec ~= nil then weaponSpec.EnergyCost else 0
+	local attackEnergyEnough = energyCurrent >= weaponEnergyCost
+	local localChargingNow = InputController.isLocalCharging()
+	local isChargingNow = serverCharging or localChargingNow
+	local chargeRatio = 0
+	if isChargingNow then
+		chargeRatio = math.max(serverChargeRatio, InputController.getLocalChargeRatio())
+		chargeRatio = math.clamp(chargeRatio, 0, 1)
+	end
+	local chargeStage = 0
+	if isChargingNow then
+		if chargeRatio >= Config.Combat.FullChargeRatio then
+			chargeStage = 3
+		elseif chargeRatio >= Config.Combat.ChargeStage2Ratio then
+			chargeStage = 2
+		elseif chargeRatio >= Config.Combat.ChargeStage1Ratio then
+			chargeStage = 1
+		end
+		if serverCharging and serverChargeStage > chargeStage then
+			chargeStage = serverChargeStage
+		end
+	end
+	local attackCooldownRemaining = math.max(0, attackCooldownUntil - now)
+	local attackStateNow: string
+	if isChargingNow then
+		attackStateNow = "charging"
+	elseif attackCooldownRemaining > 0.05 then
+		attackStateNow = "cooldown"
+	elseif not attackEnergyEnough then
+		attackStateNow = "noEnergy"
+	else
+		attackStateNow = "ready"
+	end
+	HudController.setAttackStatus(attackStateNow, attackCooldownRemaining, attackEnergyEnough)
+	HudController.setChargeGauge(isChargingNow, chargeRatio, chargeStage)
+	InputController.setAttackStatus(attackStateNow, attackCooldownRemaining, attackEnergyEnough, chargeRatio)
 end)
 
 log(
-	"3단계 초기화 완료 — "
-		.. (if InputController.isMobile() then "모바일 조이스틱·점프·대시·실드 버튼" else "PC WASD·Shift 달리기·Q 대시·E 실드·Space 점프")
+	"4단계 초기화 완료 — "
+		.. (if InputController.isMobile() then "모바일 조이스틱·점프·대시·실드·공격 버튼, 무기 칩" else "PC WASD·Shift 달리기·Q 대시·E 실드·좌클릭 공격·1/2/3 무기·Space 점프")
 		.. " · 실드 "
 		.. tostring(Config.Energy.ShieldCost)
 		.. " ("
 		.. tostring(Config.Energy.ShieldDurationSeconds)
 		.. "초 유지 + "
 		.. tostring(Config.Energy.ShieldCooldownSeconds)
-		.. "초 대기) · 충전 구역 A 30/s · B/C 20/s"
+		.. "초 대기) · 충전 구역 A 30/s · B/C 20/s · 무기 "
+		.. tostring(#Config.WeaponOrder)
+		.. "종(BLASTER 25 · RAPID 8 · CHARGER 20~60)"
 )
 ]]></string>
         </Properties>
-        <Item class="ModuleScript" referent="21">
+        <Item class="ModuleScript" referent="22">
           <Properties>
             <string name="Name">EffectsController</string>
             <string name="Source"><![CDATA[--!strict
@@ -5207,6 +7081,16 @@ log(
 	    꺼짐(false): 얇은 마무리 강조
 	  · playShieldDenied(reason?) — 실드 요청 거부(에너지 부족 · 쿨다운 · 이미 활성 등): 붉은 Highlight
 	  · playShieldBlocked(position?) — 실드에 막힌 공격 피드백: 위치에 실드 색 소구가 잠깐 번쩍
+
+	4단계에서 붙인 것 (무기 발사 · 피격 · 제거 — 모두 Roblox 기본 Part, 외부 에셋 ID 없음)
+	  · playShot(weaponId, origin?, direction?, distance?) — 무기별 색(TracerColor)·굵기(TracerWidth)가
+	    다른 빔(Part 페이드) + 총구 섬광. 유지 시간은 TracerLifetime, 거리는 서버 판정 거리(최대 Range).
+	  · playHit(position?, damage?) — 타격 지점에 피해량에 비례하는 짧은 히트 스파크(Neon 구).
+	  · playElimination(position?) — 제거 지점에 펄스 색 폭발(큰 Neon 구).
+	  · playShieldBlocked(position?) — 실드 차단 피드백(기존 함수를 init.client가 실제로 호출).
+
+	아직 하지 않는 것
+	  · 카메라 흔들림(shakeCamera — 카메라 스크립트와 충돌을 피하려고 비워 둠), 사운드
 
 	원칙
 	  · 연출은 "보이는 것"만 담당합니다. 피해량·에너지·점수 같은 게임 값은 절대 바꾸지 않습니다.
@@ -5291,7 +7175,7 @@ function EffectsController.init(): ()
 	print(
 		"[PulseClient] EffectsController 초기화 — 펄스 색상 "
 			.. EffectsController.getPulseColorHex()
-			.. " (대시 Highlight·Trail, 실드 강조 훅 준비 완료)"
+			.. " (대시 Highlight·Trail, 실드 강조 훅, 발사 빔·히트 스파크·제거 연출 준비 완료)"
 	)
 end
 
@@ -5502,24 +7386,112 @@ function EffectsController.playShieldBlocked(position: Vector3?): ()
 	end
 end
 
--- 무기 발사 연출
-function EffectsController.playShot(_weaponId: string, _origin: Vector3?, _direction: Vector3?): ()
-	-- 3단계: 무기별 총구 섬광·빔(블래스터/래피드/차저 느낌 구분)을 그립니다.
+-- 4단계: 위치에 짧게 번지는 Neon 구를 만듭니다(히트 스파크·제거 연출·실드 차단 공용).
+local function spawnBurst(name: string, position: Vector3, size: number, color: Color3, transparency: number, duration: number): ()
+	local ok, err = pcall(function()
+		local burst = Instance.new("Part")
+		burst.Name = name
+		burst.Shape = Enum.PartType.Ball
+		burst.Size = Vector3.new(size, size, size)
+		burst.Position = position
+		burst.Anchored = true
+		burst.CanCollide = false
+		burst.CanTouch = false
+		burst.CanQuery = false
+		burst.CastShadow = false
+		burst.Material = Enum.Material.Neon
+		burst.Color = color
+		burst.Transparency = transparency
+		burst.Parent = Workspace
+		track(burst)
+		fadeOutAndDestroy(burst, duration, { Transparency = 1 })
+	end)
+	if not ok then
+		warn("[PulseClient] EffectsController: 버스트 연출 실패 — " .. tostring(err))
+	end
 end
 
--- 피격 연출
-function EffectsController.playHit(_position: Vector3?, _damage: number?): ()
-	-- 3단계: 피격 지점 파문·화면 가장자리 표시를 보여 줍니다.
+-- 4단계: 무기 발사 연출 — 무기별 색·굵기의 빔(Part) + 총구 섬광.
+-- origin/direction은 서버 응답의 판정 방향, distance는 서버가 계산한 명중/벽 거리(최대 Range).
+function EffectsController.playShot(weaponId: string, origin: Vector3?, direction: Vector3?, distance: number?): ()
+	if not initialized then
+		return
+	end
+	local spec = Config.getWeapon(weaponId)
+	if spec == nil then
+		return
+	end
+
+	local startPos = origin
+	if startPos == nil then
+		local character = getLocalCharacter()
+		local root = if character ~= nil then character:FindFirstChild("HumanoidRootPart") else nil
+		if root ~= nil and root:IsA("BasePart") then
+			startPos = (root :: BasePart).Position
+		end
+	end
+	if startPos == nil then
+		return
+	end
+	local start: Vector3 = startPos :: Vector3
+
+	local dir = direction
+	if dir == nil or dir.Magnitude < 0.01 then
+		local camera = Workspace.CurrentCamera
+		dir = if camera ~= nil then camera.CFrame.LookVector else Vector3.new(0, 0, -1)
+	end
+	local unit = (dir :: Vector3).Unit
+	local rawLength = if distance ~= nil then distance else spec.Range
+	local length = math.clamp(rawLength, 1, spec.Range)
+	local endPos = start + unit * length
+	local color = Color3.fromHex(spec.TracerColor)
+
+	local ok, err = pcall(function()
+		local tracer = Instance.new("Part")
+		tracer.Name = "PulseTracer_" .. weaponId
+		tracer.Anchored = true
+		tracer.CanCollide = false
+		tracer.CanTouch = false
+		tracer.CanQuery = false
+		tracer.CastShadow = false
+		tracer.Material = Enum.Material.Neon
+		tracer.Color = color
+		tracer.Transparency = 0.1
+		tracer.Size = Vector3.new(spec.TracerWidth, spec.TracerWidth, length)
+		tracer.CFrame = CFrame.new((start + endPos) / 2, endPos)
+		tracer.Parent = Workspace
+		track(tracer)
+		fadeOutAndDestroy(tracer, spec.TracerLifetime, { Transparency = 1 })
+	end)
+	if not ok then
+		warn("[PulseClient] EffectsController: 발사 빔 생성 실패 — " .. tostring(err))
+	end
+	spawnBurst("PulseMuzzleFlash", start, spec.TracerWidth * 3, color, 0.2, spec.TracerLifetime * 0.8)
 end
 
--- 제거(킬) 연출
-function EffectsController.playElimination(_position: Vector3?): ()
-	-- 3단계: 펄스 색상 폭발 파티클을 재생합니다.
+-- 4단계: 피격 연출 — 타격 위치에 피해량에 비례하는 짧은 스파크.
+function EffectsController.playHit(position: Vector3?, damage: number?): ()
+	if not initialized or position == nil then
+		return
+	end
+	local damageValue = if type(damage) == "number" then damage else 0
+	local size = 1.2 + math.clamp(damageValue / 60, 0, 1) * 1.8
+	spawnBurst("PulseHitSpark", position, size, Color3.fromHex(Config.UI.HitMarkerColor), 0.15, 0.18)
 end
 
--- 카메라 흔들림 (피격·대시·제거 시)
+-- 4단계: 제거(킬) 연출 — 펄스 색 폭발.
+function EffectsController.playElimination(position: Vector3?): ()
+	if not initialized or position == nil then
+		return
+	end
+	spawnBurst("PulseEliminationBurst", position, 4.2, pulseColor, 0.2, 0.4)
+	spawnBurst("PulseEliminationCore", position, 2.0, Color3.fromHex(Config.UI.KillFeedColor), 0.05, 0.25)
+end
+
+-- 카메라 흔들림 (아직 구현하지 않음 — Roblox CameraModule과 충돌을 피하려고 비워 둡니다)
 function EffectsController.shakeCamera(_intensity: number, _duration: number): ()
-	-- 3단계: 카메라 오프셋을 짧게 흔듭니다.
+	-- 카메라 CFrame을 직접 흔드는 방식은 기본 카메라 스크립트와 충돌할 수 있어 보류합니다.
+	-- 피격·처치 연출은 playHit · playElimination의 스파크/폭발로 대신합니다.
 end
 
 -- 진행 중인 연출을 모두 정리합니다.
@@ -5536,7 +7508,7 @@ return EffectsController
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="22">
+        <Item class="ModuleScript" referent="23">
           <Properties>
             <string name="Name">HudController</string>
             <string name="Source"><![CDATA[--!strict
@@ -5564,8 +7536,14 @@ return EffectsController
 	    구역 밖에서는 숨김.
 	  · 에너지 라벨의 "· 실드 ON" 표시 유지.
 
-	아직 하지 않는 것 (4단계)
-	  · 공격(발사)·무기 전환 버튼, 점수판·매치 결과 화면, 피격 표시·킬 피드
+	4단계에서 붙인 것 (무기 · 공격 · 충전 · 점수 · 킬 피드 · 알림)
+	  · 현재 장착 무기 + 공격 상태(대기/쿨다운 N.N초/충전 중 N%/에너지 부족) 문구.
+	  · CHARGER 충전 게이지(충전 중에만 표시 · Config.UI.ChargeGaugeWidth×ChargeGaugeHeight) —
+	    퍼센트·단계(1단계/2단계/완충) 표시, 완충 시 ChargeFullColor.
+	  · 처치·사망·점수·연속 처치 기록(화면 왼쪽 위) — 서버가 보낸 값만 표시.
+	  · 킬 피드(오른쪽 위 3줄, 자동 페이드) · 알림 문구(공격자 "실드에 막힘!" · 방어자 "공격 방어!" · 피격 등)
+	  · 히트마커(화면 가운데 "명중" / "처치!" 잠깐 표시).
+	  · 모바일에서 글자가 잘리지 않도록 새 라벨은 TextScaled를 사용하고, 길이 변화가 큰 라벨도 TextScaled로 맞춥니다.
 
 	원칙
 	  · HUD는 서버가 알려준 값만 표시합니다. 여기서 에너지나 점수를 계산해 바꾸지 않습니다.
@@ -5593,7 +7571,14 @@ local movementLabel: TextLabel? = nil
 local dashStatusLabel: TextLabel? = nil
 local shieldStatusLabel: TextLabel? = nil
 local chargeLabel: TextLabel? = nil
+local chargeGaugeHolder: Frame? = nil
+local chargeGaugeFill: Frame? = nil
+local chargeGaugeLabel: TextLabel? = nil
 local statusLabel: TextLabel? = nil
+local scoreLabel: TextLabel? = nil
+local killFeedLabels: { TextLabel } = {}
+local noticeLabel: TextLabel? = nil
+local hitMarkerLabel: TextLabel? = nil
 local frameConnection: RBXScriptConnection? = nil
 local viewportConnection: RBXScriptConnection? = nil
 
@@ -5611,6 +7596,27 @@ local shieldRemainingSeconds = 0
 local chargingZoneLabel: string? = nil
 local chargingZoneRegen = 0
 local chargingIsActive = false
+
+-- 4단계: 무기·공격 상태·충전 게이지·점수·킬 피드·알림·히트마커
+local attackStateText = "ready"
+local attackCooldownSeconds = 0
+local chargeGaugeActive = false
+local chargeGaugeRatio = 0
+local chargeGaugeStage = 0
+local scoreKills = 0
+local scoreDeaths = 0
+local scorePoints = 0
+local scoreStreak = 0
+local scoreMaxStreak = 0
+
+type KillFeedLine = {
+	text: string,
+	colorHex: string,
+	expiresAt: number,
+}
+local killFeedEntries: { KillFeedLine } = {}
+local noticeExpiresAt = 0
+local hitMarkerExpiresAt = 0
 
 -- ────────────────────────────────────────────────────────────────
 -- 내부 도우미
@@ -5739,10 +7745,88 @@ local function refreshWeapon(): ()
 		return
 	end
 	local spec = Config.getWeapon(weaponId)
-	if spec == nil then
-		label.Text = "무기: " .. tostring(weaponId)
+	local weaponText = if spec ~= nil then (spec.DisplayName .. " (" .. spec.Role .. ")") else tostring(weaponId)
+	local stateText: string
+	if attackStateText == "charging" then
+		stateText = "충전 중 " .. tostring(math.floor(chargeGaugeRatio * 100 + 0.5)) .. "%"
+	elseif attackStateText == "cooldown" then
+		stateText = "쿨다운 " .. string.format("%.1f", math.max(0, attackCooldownSeconds)) .. "초"
+	elseif attackStateText == "noEnergy" then
+		stateText = "에너지 부족"
 	else
-		label.Text = "무기: " .. spec.DisplayName .. " (" .. spec.Role .. ")"
+		stateText = "준비"
+	end
+	label.Text = "무기: " .. weaponText .. " · " .. stateText
+end
+
+local function refreshScore(): ()
+	local label = scoreLabel
+	if label == nil then
+		return
+	end
+	label.Text = "처치 "
+		.. tostring(scoreKills)
+		.. " · 사망 "
+		.. tostring(scoreDeaths)
+		.. " · 점수 "
+		.. tostring(scorePoints)
+		.. " · 연속 "
+		.. tostring(scoreStreak)
+		.. if scoreMaxStreak > 1 then " (최고 " .. tostring(scoreMaxStreak) .. ")" else ""
+end
+
+local function refreshChargeGauge(): ()
+	local holder = chargeGaugeHolder
+	local fill = chargeGaugeFill
+	local text = chargeGaugeLabel
+	if holder == nil or fill == nil then
+		return
+	end
+	if not chargeGaugeActive then
+		holder.Visible = false
+		fill.Size = UDim2.fromScale(0, 1)
+		if text ~= nil then
+			text.Visible = false
+		end
+		return
+	end
+	holder.Visible = true
+	if text ~= nil then
+		text.Visible = true
+	end
+	local ratio = math.clamp(chargeGaugeRatio, 0, 1)
+	fill.Size = UDim2.fromScale(ratio, 1)
+	local full = chargeGaugeStage >= 3
+	fill.BackgroundColor3 = Color3.fromHex(if full then Config.UI.ChargeFullColor else Config.UI.ChargeGaugeColor)
+	if text ~= nil then
+		local stageText: string
+		if chargeGaugeStage >= 3 then
+			stageText = "완충!"
+		elseif chargeGaugeStage == 2 then
+			stageText = "2단계"
+		elseif chargeGaugeStage == 1 then
+			stageText = "1단계"
+		else
+			stageText = "충전"
+		end
+		text.Text = "충전 " .. tostring(math.floor(ratio * 100 + 0.5)) .. "% · " .. stageText
+		text.TextColor3 = Color3.fromHex(if full then Config.UI.ChargeFullColor else Config.UI.TextColor)
+	end
+end
+
+local function refreshKillFeed(): ()
+	for index, label in killFeedLabels do
+		local entry = killFeedEntries[index]
+		if entry == nil then
+			label.Text = ""
+			label.Visible = false
+		else
+			label.Visible = true
+			label.Text = entry.text
+			label.TextColor3 = Color3.fromHex(entry.colorHex)
+			local remaining = entry.expiresAt - os.clock()
+			label.TextTransparency = if remaining >= 0.6 then 0 else math.clamp(1 - remaining / 0.6, 0, 1)
+		end
 	end
 end
 
@@ -5771,6 +7855,36 @@ local function onFrame(deltaSeconds: number): ()
 		energyDisplayed = energyTarget
 	end
 	refreshEnergy()
+
+	-- 4단계: 킬 피드 자동 페이드 · 알림·히트마커 만료
+	local now = os.clock()
+	local killFeedChanged = false
+	for index = #killFeedEntries, 1, -1 do
+		if now >= killFeedEntries[index].expiresAt then
+			table.remove(killFeedEntries, index)
+			killFeedChanged = true
+		end
+	end
+	if killFeedChanged or #killFeedLabels > 0 then
+		refreshKillFeed()
+	end
+	if noticeExpiresAt > 0 and now >= noticeExpiresAt then
+		noticeExpiresAt = 0
+		local notice = noticeLabel
+		if notice ~= nil then
+			notice.Visible = false
+		end
+	end
+	if hitMarkerExpiresAt > 0 and now >= hitMarkerExpiresAt then
+		hitMarkerExpiresAt = 0
+		local marker = hitMarkerLabel
+		if marker ~= nil then
+			marker.Visible = false
+		end
+	end
+	if chargeGaugeActive then
+		refreshChargeGauge()
+	end
 end
 
 -- ────────────────────────────────────────────────────────────────
@@ -5877,59 +7991,170 @@ function HudController.init(): ()
 	addCorner(shieldFill, Config.UI.ShieldBarHeight)
 	shieldBarFill = shieldFill
 
+	-- 4단계: CHARGER 충전 게이지 (충전 중에만 표시) — 실드 게이지 바로 아래
+	local chargeGaugeText = makeTextLabel(
+		"ChargeGaugeLabel",
+		barHolder,
+		UDim2.fromOffset(Config.UI.ChargeGaugeWidth, 16),
+		UDim2.new(0.5, 0, 1, 12),
+		Vector2.new(0.5, 0),
+		13
+	)
+	chargeGaugeText.TextScaled = true
+	chargeGaugeText.TextXAlignment = Enum.TextXAlignment.Center
+	chargeGaugeText.Visible = false
+	chargeGaugeLabel = chargeGaugeText
+
+	local chargeGauge = Instance.new("Frame")
+	chargeGauge.Name = "ChargeGaugeBackground"
+	chargeGauge.AnchorPoint = Vector2.new(0.5, 0)
+	chargeGauge.Position = UDim2.new(0.5, 0, 1, 30)
+	chargeGauge.Size = UDim2.fromOffset(Config.UI.ChargeGaugeWidth, Config.UI.ChargeGaugeHeight)
+	chargeGauge.BackgroundColor3 = Color3.fromHex(Config.UI.PanelColor)
+	chargeGauge.BackgroundTransparency = 0.3
+	chargeGauge.BorderSizePixel = 0
+	chargeGauge.Visible = false
+	chargeGauge.Parent = barHolder
+	addCorner(chargeGauge, Config.UI.ChargeGaugeHeight)
+	chargeGaugeHolder = chargeGauge
+
+	local chargeGaugeInner = Instance.new("Frame")
+	chargeGaugeInner.Name = "ChargeGaugeFill"
+	chargeGaugeInner.Size = UDim2.fromScale(0, 1)
+	chargeGaugeInner.BackgroundColor3 = Color3.fromHex(Config.UI.ChargeGaugeColor)
+	chargeGaugeInner.BorderSizePixel = 0
+	chargeGaugeInner.Parent = chargeGauge
+	addCorner(chargeGaugeInner, Config.UI.ChargeGaugeHeight)
+	chargeGaugeFill = chargeGaugeInner
+
 	-- 그 아래: 무기 이름 → 이동 상태 → 대시 상태 → 실드 상태 → 충전 구역 표시
 	local weapon = makeTextLabel(
 		"WeaponLabel",
 		barHolder,
 		UDim2.fromOffset(Config.UI.EnergyBarWidth, 22),
-		UDim2.new(0.5, 0, 1, 10),
+		UDim2.new(0.5, 0, 1, 42),
 		Vector2.new(0.5, 0),
 		15
 	)
+	weapon.TextScaled = true
 	weaponLabel = weapon
 
 	local movement = makeTextLabel(
 		"MovementLabel",
 		barHolder,
 		UDim2.fromOffset(Config.UI.EnergyBarWidth, 20),
-		UDim2.new(0.5, 0, 1, 32),
+		UDim2.new(0.5, 0, 1, 64),
 		Vector2.new(0.5, 0),
 		14
 	)
 	movement.TextColor3 = Color3.fromHex(Config.UI.EnergyColor)
+	movement.TextScaled = true
 	movementLabel = movement
 
 	local dashStatus = makeTextLabel(
 		"DashStatusLabel",
 		barHolder,
 		UDim2.fromOffset(Config.UI.EnergyBarWidth, 20),
-		UDim2.new(0.5, 0, 1, 52),
+		UDim2.new(0.5, 0, 1, 84),
 		Vector2.new(0.5, 0),
 		14
 	)
+	dashStatus.TextScaled = true
 	dashStatusLabel = dashStatus
 
 	local shieldStatus = makeTextLabel(
 		"ShieldStatusLabel",
 		barHolder,
 		UDim2.fromOffset(Config.UI.EnergyBarWidth, 20),
-		UDim2.new(0.5, 0, 1, 72),
+		UDim2.new(0.5, 0, 1, 104),
 		Vector2.new(0.5, 0),
 		14
 	)
+	shieldStatus.TextScaled = true
 	shieldStatusLabel = shieldStatus
 
 	local charge = makeTextLabel(
 		"ChargeLabel",
 		barHolder,
 		UDim2.fromOffset(Config.UI.EnergyBarWidth, 22),
-		UDim2.new(0.5, 0, 1, 94),
+		UDim2.new(0.5, 0, 1, 126),
 		Vector2.new(0.5, 0),
 		15
 	)
 	charge.TextColor3 = Color3.fromHex(Config.UI.ChargingColor)
+	charge.TextScaled = true
 	charge.Visible = false
 	chargeLabel = charge
+
+	-- 4단계: 처치·사망·점수·연속 처치 기록 (화면 왼쪽 위)
+	local score = makeTextLabel(
+		"ScoreLabel",
+		gui,
+		UDim2.fromOffset(Config.UI.WeaponChipWidth * 3 + 24, 24),
+		UDim2.new(0, Config.UI.SafeAreaPadding, 0, Config.UI.SafeAreaPadding),
+		Vector2.new(0, 0),
+		15
+	)
+	score.TextColor3 = Color3.fromHex(Config.UI.ScoreColor)
+	score.TextXAlignment = Enum.TextXAlignment.Left
+	score.TextScaled = true
+	scoreLabel = score
+
+	-- 4단계: 킬 피드 (오른쪽 위 — 무기 칩 아래 3줄)
+	local killFeedHolder = Instance.new("Frame")
+	killFeedHolder.Name = "KillFeedHolder"
+	killFeedHolder.AnchorPoint = Vector2.new(1, 0)
+	killFeedHolder.Position = UDim2.new(1, -Config.UI.SafeAreaPadding, 0, Config.UI.SafeAreaPadding + Config.UI.WeaponChipHeight + 10)
+	killFeedHolder.Size = UDim2.fromOffset(300, 78)
+	killFeedHolder.BackgroundTransparency = 1
+	killFeedHolder.Parent = gui
+	killFeedLabels = {}
+	for index = 1, 3 do
+		local line = makeTextLabel(
+			"KillFeedLine" .. tostring(index),
+			killFeedHolder,
+			UDim2.fromOffset(300, 24),
+			UDim2.fromOffset(0, (index - 1) * 26),
+			Vector2.new(0, 0),
+			14
+		)
+		line.TextColor3 = Color3.fromHex(Config.UI.KillFeedColor)
+		line.TextXAlignment = Enum.TextXAlignment.Right
+		line.TextScaled = true
+		line.TextStrokeTransparency = 0.45
+		line.Visible = false
+		table.insert(killFeedLabels, line)
+	end
+
+	-- 4단계: 알림 문구 (실드 차단·방어·피격 등 — 화면 위쪽 가운데)
+	local notice = makeTextLabel(
+		"NoticeLabel",
+		gui,
+		UDim2.fromOffset(460, 28),
+		UDim2.new(0.5, 0, 0, Config.UI.SafeAreaPadding + 152),
+		Vector2.new(0.5, 0),
+		17
+	)
+	notice.TextScaled = true
+	notice.TextXAlignment = Enum.TextXAlignment.Center
+	notice.Visible = false
+	noticeLabel = notice
+
+	-- 4단계: 히트마커 (화면 가운데 — 잠깐 "명중" / "처치!")
+	local hitMarker = makeTextLabel(
+		"HitMarkerLabel",
+		gui,
+		UDim2.fromOffset(140, 36),
+		UDim2.new(0.5, 0, 0.42, 0),
+		Vector2.new(0.5, 0.5),
+		18
+	)
+	hitMarker.TextScaled = true
+	hitMarker.TextXAlignment = Enum.TextXAlignment.Center
+	hitMarker.TextColor3 = Color3.fromHex(Config.UI.HitMarkerColor)
+	hitMarker.TextStrokeTransparency = 0.2
+	hitMarker.Visible = false
+	hitMarkerLabel = hitMarker
 
 	-- 하단 중앙: 상태/매치 안내 문구
 	local status = makeTextLabel(
@@ -5952,8 +8177,9 @@ function HudController.init(): ()
 		Vector2.new(0, 1),
 		13
 	)
-	keyHint.Text = "WASD 이동 · Shift 달리기 · Q 대시 · E 실드 · Space 점프"
+	keyHint.Text = "WASD 이동 · Shift 달리기 · Q 대시 · E 실드 · 좌클릭 공격 · 1/2/3 무기 · Space 점프"
 	keyHint.TextXAlignment = Enum.TextXAlignment.Left
+	keyHint.TextScaled = true
 	keyHint.Visible = not UserInputService.TouchEnabled
 
 	screenGui = gui
@@ -5972,6 +8198,19 @@ function HudController.init(): ()
 	chargingZoneLabel = nil
 	chargingZoneRegen = 0
 	chargingIsActive = false
+	attackStateText = "ready"
+	attackCooldownSeconds = 0
+	chargeGaugeActive = false
+	chargeGaugeRatio = 0
+	chargeGaugeStage = 0
+	scoreKills = 0
+	scoreDeaths = 0
+	scorePoints = 0
+	scoreStreak = 0
+	scoreMaxStreak = 0
+	killFeedEntries = {}
+	noticeExpiresAt = 0
+	hitMarkerExpiresAt = 0
 
 	refreshScale()
 	refreshEnergy()
@@ -5979,7 +8218,10 @@ function HudController.init(): ()
 	refreshMovement()
 	refreshShieldStatus()
 	refreshCharge()
-	status.Text = "PULSE v" .. Config.Version .. " · 3단계 에너지·실드·충전 구역"
+	refreshScore()
+	refreshChargeGauge()
+	refreshKillFeed()
+	status.Text = "PULSE v" .. Config.Version .. " · 4단계 무기·전투·점수"
 
 	-- 화면 크기 변화 시 배율 재계산
 	local camera = Workspace.CurrentCamera
@@ -6076,6 +8318,87 @@ function HudController.setWeapon(newWeaponId: string): ()
 	refreshWeapon()
 end
 
+-- 4단계: 공격 상태 문구 ("ready" | "cooldown" | "charging" | "noEnergy")
+function HudController.setAttackStatus(state: string, cooldownRemaining: number, _energyEnough: boolean): ()
+	attackStateText = state
+	attackCooldownSeconds = math.max(0, cooldownRemaining)
+	refreshWeapon()
+end
+
+-- 4단계: CHARGER 충전 게이지 (충전 중일 때만 표시 · 비율 0~1 · 단계 0~3)
+function HudController.setChargeGauge(charging: boolean, ratio: number, stage: number): ()
+	chargeGaugeActive = charging
+	chargeGaugeRatio = math.clamp(ratio, 0, 1)
+	chargeGaugeStage = stage
+	refreshChargeGauge()
+	if charging then
+		-- 무기 문구의 "충전 중 N%"도 같은 비율로 맞춥니다.
+		refreshWeapon()
+	end
+end
+
+-- 4단계: 처치·사망·점수·연속 처치 기록 (서버 값)
+function HudController.setScoreStats(kills: number, deaths: number, score: number, streak: number, maxStreak: number): ()
+	scoreKills = kills
+	scoreDeaths = deaths
+	scorePoints = score
+	scoreStreak = streak
+	scoreMaxStreak = maxStreak
+	refreshScore()
+end
+
+-- 4단계: 킬 피드 한 줄 추가 (최신이 맨 위 · 최대 3줄 · 자동 페이드)
+function HudController.addKillFeed(entry: any): ()
+	if type(entry) ~= "table" then
+		return
+	end
+	local killerName = if type(entry.killerName) == "string" and #entry.killerName > 0 then entry.killerName else "환경"
+	local victimName = if type(entry.victimName) == "string" and #entry.victimName > 0 then entry.victimName else "?"
+	local weaponText = ""
+	if type(entry.weaponId) == "string" then
+		local spec = Config.getWeapon(entry.weaponId)
+		weaponText = if spec ~= nil then " · " .. spec.DisplayName else " · " .. entry.weaponId
+	end
+	local streak = if type(entry.streak) == "number" then entry.streak else 0
+	local text = killerName .. " → " .. victimName .. weaponText
+	if streak >= 2 then
+		text ..= " · 연속 " .. tostring(streak) .. "!"
+	end
+	table.insert(killFeedEntries, 1, {
+		text = text,
+		colorHex = Config.UI.KillFeedColor,
+		expiresAt = os.clock() + 4.0,
+	})
+	while #killFeedEntries > 3 do
+		table.remove(killFeedEntries)
+	end
+	refreshKillFeed()
+end
+
+-- 4단계: 짧은 알림 문구 (공격자 "실드에 막힘!" · 방어자 "공격 방어!" · 피격 등)
+function HudController.showNotice(text: string, colorHex: string, duration: number?): ()
+	local label = noticeLabel
+	if label == nil then
+		return
+	end
+	label.Text = text
+	label.TextColor3 = Color3.fromHex(colorHex)
+	label.Visible = true
+	noticeExpiresAt = os.clock() + (if duration ~= nil then duration else 1.5)
+end
+
+-- 4단계: 히트마커 (공격자 명중 확인 — 처치면 "처치!")
+function HudController.showHitMarker(killed: boolean): ()
+	local marker = hitMarkerLabel
+	if marker == nil then
+		return
+	end
+	marker.Text = if killed then "처치!" else "명중"
+	marker.TextColor3 = Color3.fromHex(if killed then Config.UI.KillFeedColor else Config.UI.HitMarkerColor)
+	marker.Visible = true
+	hitMarkerExpiresAt = os.clock() + (if killed then 0.45 else 0.18)
+end
+
 function HudController.setMatchInfo(text: string): ()
 	local label = statusLabel
 	if label ~= nil then
@@ -6154,14 +8477,21 @@ function HudController.destroy(): ()
 	dashStatusLabel = nil
 	shieldStatusLabel = nil
 	chargeLabel = nil
+	chargeGaugeHolder = nil
+	chargeGaugeFill = nil
+	chargeGaugeLabel = nil
 	statusLabel = nil
+	scoreLabel = nil
+	killFeedLabels = {}
+	noticeLabel = nil
+	hitMarkerLabel = nil
 end
 
 return HudController
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="23">
+        <Item class="ModuleScript" referent="24">
           <Properties>
             <string name="Name">InputController</string>
             <string name="Source"><![CDATA[--!strict
@@ -6186,12 +8516,21 @@ return HudController
 	  · PC: E 키 → 서버에 Shield 요청(Config.Input.Desktop.Shield = { "E" })
 	  · 모바일: 점프 버튼 바로 위에 실드 버튼(72px, Config.UI.ShieldButtonColor) 추가.
 	      쿨다운 중에는 남은 초 + 어두운 오버레이, 활성 중에는 강조 테두리(UIStroke) + 남은 유지 시간,
-	      에너지 부족(<40)이면 "부족" + 비활성 색. 공격(발사) 버튼 자리(대시 버튼 왼쪽)는 비워 둡니다(4단계).
+	      에너지 부족(<40)이면 "부족" + 비활성 색.
 	  · 기본 Roblox 모바일 TouchGui(썸네일 스틱·점프 버튼)와 겹치지 않도록
 	    PlayerScripts의 PlayerModule:GetControls():Disable()로 기본 모바일 컨트롤을 끕니다.
 	    (카메라 터치 회전은 Roblox 기본 CameraModule이 그대로 담당합니다. 실패하면 경고만 남기고 계속 진행)
 	  · PC 화면(TouchEnabled=false)에서는 조이스틱·터치 버튼을 아예 만들지 않습니다.
 	  · Studio의 기기 에뮬레이터에서 TouchEnabled=true이면 모바일 UI가 보입니다.
+
+	4단계에서 추가한 것 (공격 · 무기 교체)
+	  · PC: 마우스 왼쪽 버튼(Config.Input.Desktop.Fire = { "MouseButton1" }) — 누르기=발사 시작,
+	      BLASTER는 한 번 누를 때 1발 · RAPID는 누르고 있는 동안 쿨다운(0.1초)마다 연속 발사 ·
+	      CHARGER는 누르면 ChargeStart, 떼면 Fire(서버가 누른 시간으로 충전을 계산).
+	  · PC: 1/2/3 키(Config.Input.Desktop.SwitchWeapon) → SwitchWeapon(BLASTER/RAPID/CHARGER).
+	  · 모바일: 대시 버튼 왼쪽(비워 두었던 자리)에 공격 버튼(72px, Config.UI.FireButtonColor),
+	      오른쪽 위에 무기 전환 칩 3개(BLASTER/RAPID/CHARGER — 현재 무기 강조).
+	  · 공격 방향은 카메라가 보는 3D 방향(단위 벡터)을 보냅니다. 판정·피해는 서버가 계산합니다.
 
 	원칙
 	  · 이 모듈은 "무엇을 누르고 있는지"만 읽어 의도(ActionRequest)를 보냅니다.
@@ -6229,6 +8568,14 @@ local activeTouch: InputObject? = nil
 local wasMoving = false
 local lastDashRequestAt = 0
 local lastShieldRequestAt = 0
+local lastSwitchRequestAt = 0
+local lastFireRequestAt = 0
+
+-- 4단계: 공격 · 무기 상태
+local currentWeaponId: string = Config.DefaultWeapon
+local fireHeld = false
+local localCharging = false
+local localChargeStartedAt = 0
 
 local dashStatusCooldown = 0
 
@@ -6246,6 +8593,11 @@ local shieldButton: TextButton? = nil
 local shieldOverlay: Frame? = nil
 local shieldLabel: TextLabel? = nil
 local shieldStroke: UIStroke? = nil
+-- 4단계: 공격 버튼 · 무기 칩
+local fireButton: TextButton? = nil
+local fireOverlay: Frame? = nil
+local fireLabel: TextLabel? = nil
+local weaponChips: { [string]: TextButton } = {}
 
 local connections: { RBXScriptConnection } = {}
 
@@ -6269,7 +8621,19 @@ local KEY_CODES: { [string]: Enum.KeyCode } = {
 	RightShift = Enum.KeyCode.RightShift,
 	Q = Enum.KeyCode.Q,
 	E = Enum.KeyCode.E,
+	["1"] = Enum.KeyCode.One,
+	["2"] = Enum.KeyCode.Two,
+	["3"] = Enum.KeyCode.Three,
 }
+
+-- Config.Input.Desktop.SwitchWeapon의 키 이름("1"·"2"·"3") → 같은 순서의 무기(Config.WeaponOrder)
+local KEY_TO_WEAPON: { [string]: string } = {}
+for index, keyName in Config.Input.Desktop.SwitchWeapon do
+	local weaponId = Config.WeaponOrder[index]
+	if weaponId ~= nil then
+		KEY_TO_WEAPON[keyName] = weaponId
+	end
+end
 
 -- ────────────────────────────────────────────────────────────────
 -- 내부 도우미
@@ -6291,6 +8655,23 @@ local function matchesBinding(input: InputObject, keys: { string }): boolean
 		local code = KEY_CODES[keyName]
 		if code ~= nil and input.KeyCode == code then
 			return true
+		end
+	end
+	return false
+end
+
+-- 공격 바인딩(마우스 좌클릭 — UserInputType.MouseButton1)을 검사합니다.
+local function matchesFireBinding(input: InputObject): boolean
+	for _, keyName in Config.Input.Desktop.Fire do
+		if keyName == "MouseButton1" then
+			if input.UserInputType == Enum.UserInputType.MouseButton1 then
+				return true
+			end
+		else
+			local code = KEY_CODES[keyName]
+			if code ~= nil and input.KeyCode == code then
+				return true
+			end
 		end
 	end
 	return false
@@ -6338,6 +8719,31 @@ local function computeDashDirection(): Vector3
 	return Vector3.new(0, 0, -1)
 end
 
+-- 4단계: 공격 방향 — 카메라가 보는 3D 방향(단위 벡터). 없으면 캐릭터 정면 → -Z.
+local function computeAimDirection(): Vector3
+	local camera = Workspace.CurrentCamera
+	if camera ~= nil then
+		local look = camera.CFrame.LookVector
+		if look.Magnitude > 0.01 then
+			return look.Unit
+		end
+	end
+	local humanoid = getLocalHumanoid()
+	if humanoid ~= nil then
+		local character = humanoid.Parent
+		if character ~= nil then
+			local root = character:FindFirstChild("HumanoidRootPart")
+			if root ~= nil and root:IsA("BasePart") then
+				local look = (root :: BasePart).CFrame.LookVector
+				if look.Magnitude > 0.01 then
+					return look.Unit
+				end
+			end
+		end
+	end
+	return Vector3.new(0, 0, -1)
+end
+
 local function makeCorner(parent: Instance, radius: number): UICorner
 	local corner = Instance.new("UICorner")
 	corner.CornerRadius = UDim.new(0, radius)
@@ -6370,6 +8776,37 @@ local function doJump(): ()
 	humanoid.Jump = true
 end
 
+-- 4단계: Fire 요청 1회 전송 — 방향은 카메라가 보는 3D 단위 벡터(서버가 판정·피해를 계산)
+local function sendFireRequest(): ()
+	if not enabled then
+		return
+	end
+	local send = sendAction
+	if send == nil then
+		return
+	end
+	local direction = computeAimDirection()
+	lastFireRequestAt = os.clock()
+	aimDirection = direction
+	send(Constants.Actions.Fire, {
+		direction = { X = direction.X, Y = direction.Y, Z = direction.Z },
+	})
+end
+
+-- 4단계: 모바일 무기 칩 강조 (현재 장착 무기 = WeaponChipActiveColor)
+local function refreshWeaponChips(): ()
+	local ui = Config.UI
+	for weaponId, chip in weaponChips do
+		if weaponId == currentWeaponId then
+			chip.BackgroundColor3 = Color3.fromHex(ui.WeaponChipActiveColor)
+			chip.TextColor3 = Color3.fromHex(ui.PanelColor)
+		else
+			chip.BackgroundColor3 = Color3.fromHex(ui.TouchButtonColor)
+			chip.TextColor3 = Color3.fromHex(ui.TextColor)
+		end
+	end
+end
+
 -- ────────────────────────────────────────────────────────────────
 -- PC 입력
 -- ────────────────────────────────────────────────────────────────
@@ -6385,18 +8822,35 @@ local function connectPCInput(): ()
 			InputController.requestDash()
 		elseif matchesBinding(input, Config.Input.Desktop.Shield) then
 			InputController.requestShield()
+		elseif matchesFireBinding(input) then
+			InputController.onFirePressed()
+		elseif matchesBinding(input, Config.Input.Desktop.SwitchWeapon) then
+			-- 4단계: 1/2/3 키 → 같은 순서의 무기(BLASTER/RAPID/CHARGER)로 교체
+			for _, keyName in Config.Input.Desktop.SwitchWeapon do
+				local code = KEY_CODES[keyName]
+				if code ~= nil and input.KeyCode == code then
+					local weaponId = KEY_TO_WEAPON[keyName]
+					if weaponId ~= nil then
+						InputController.requestSwitchWeapon(weaponId)
+					end
+					break
+				end
+			end
 		end
 	end))
 
 	track(UserInputService.InputEnded:Connect(function(input: InputObject, _gameProcessedEvent: boolean)
 		if matchesBinding(input, Config.Input.Desktop.Sprint) then
 			setSprint(false)
+		elseif matchesFireBinding(input) then
+			InputController.onFireReleased()
 		end
 	end))
 
-	-- 창 포커스를 잃으면 Shift를 누른 채로 나간 것으로 남지 않게 풉니다.
+	-- 창 포커스를 잃으면 Shift·공격 버튼을 누른 채로 나간 것으로 남지 않게 풉니다.
 	track(UserInputService.WindowFocusReleased:Connect(function()
 		setSprint(false)
+		InputController.onFireReleased()
 		if platform == "Mobile" then
 			resetJoystick()
 		end
@@ -6570,6 +9024,71 @@ local function buildTouchControls(): ()
 	stroke.Transparency = 1
 	stroke.Parent = shield
 	shieldStroke = stroke
+
+	-- ── 4단계: 대시 버튼 왼쪽(비워 두었던 자리): 공격 버튼 (+ 오버레이 · 라벨) ──
+	local fire = Instance.new("TextButton")
+	fire.Name = "FireButton"
+	fire.AnchorPoint = Vector2.new(1, 1)
+	fire.Position = UDim2.new(1, -(safe + 2 * (buttonSize + gap)), 1, -safe)
+	fire.Size = UDim2.fromOffset(buttonSize, buttonSize)
+	fire.BackgroundColor3 = Color3.fromHex(ui.FireButtonColor)
+	fire.BackgroundTransparency = 0.05
+	fire.BorderSizePixel = 0
+	fire.AutoButtonColor = true
+	fire.Text = ""
+	fire.Parent = gui
+	makeCorner(fire, buttonSize / 2)
+	fireButton = fire
+
+	local fireOverlayFrame = Instance.new("Frame")
+	fireOverlayFrame.Name = "FireCooldownOverlay"
+	fireOverlayFrame.Size = UDim2.fromScale(1, 1)
+	fireOverlayFrame.BackgroundColor3 = Color3.fromHex(ui.CooldownOverlayColor)
+	fireOverlayFrame.BackgroundTransparency = 1
+	fireOverlayFrame.BorderSizePixel = 0
+	fireOverlayFrame.ZIndex = 1
+	fireOverlayFrame.Parent = fire
+	makeCorner(fireOverlayFrame, buttonSize / 2)
+	fireOverlay = fireOverlayFrame
+
+	local fireText = Instance.new("TextLabel")
+	fireText.Name = "FireLabel"
+	fireText.Size = UDim2.fromScale(1, 1)
+	fireText.BackgroundTransparency = 1
+	fireText.Font = Enum.Font.GothamBold
+	fireText.TextSize = 17
+	fireText.TextScaled = true
+	fireText.TextColor3 = Color3.fromHex(ui.TextColor)
+	fireText.Text = "공격"
+	fireText.ZIndex = 2
+	fireText.Parent = fire
+	fireLabel = fireText
+
+	-- ── 4단계: 오른쪽 위: 무기 전환 칩 3개 (BLASTER / RAPID / CHARGER) ──
+	local chipWidth = ui.WeaponChipWidth
+	local chipHeight = ui.WeaponChipHeight
+	local chipGap = 6
+	local weaponCount = #Config.WeaponOrder
+	for index, weaponId in Config.WeaponOrder do
+		local chip = Instance.new("TextButton")
+		chip.Name = "WeaponChip_" .. weaponId
+		chip.AnchorPoint = Vector2.new(1, 0)
+		chip.Position = UDim2.new(1, -(safe + (weaponCount - index) * (chipWidth + chipGap)), 0, safe)
+		chip.Size = UDim2.fromOffset(chipWidth, chipHeight)
+		chip.BackgroundColor3 = Color3.fromHex(ui.TouchButtonColor)
+		chip.BackgroundTransparency = 0.1
+		chip.BorderSizePixel = 0
+		chip.AutoButtonColor = true
+		chip.Font = Enum.Font.GothamBold
+		chip.TextScaled = true
+		chip.TextColor3 = Color3.fromHex(ui.TextColor)
+		local spec = Config.getWeapon(weaponId)
+		chip.Text = if spec ~= nil then spec.DisplayName else weaponId
+		chip.Parent = gui
+		makeCorner(chip, 8)
+		weaponChips[weaponId] = chip
+	end
+	refreshWeaponChips()
 end
 
 local function updateJoystick(touchPosition: Vector3): ()
@@ -6664,6 +9183,33 @@ local function connectMobileInput(): ()
 			InputController.requestShield()
 		end))
 	end
+
+	-- 4단계: 공격 버튼 — 누르면 발사 시작(또는 CHARGER 충전 시작), 떼면 CHARGER 발사
+	local fire = fireButton
+	if fire ~= nil then
+		track(fire.InputBegan:Connect(function(input: InputObject)
+			if not enabled or not isPressInput(input) then
+				return
+			end
+			InputController.onFirePressed()
+		end))
+		track(fire.InputEnded:Connect(function(input: InputObject)
+			if input.UserInputType ~= Enum.UserInputType.Touch and input.UserInputType ~= Enum.UserInputType.MouseButton1 then
+				return
+			end
+			InputController.onFireReleased()
+		end))
+	end
+
+	-- 4단계: 무기 전환 칩 (BLASTER / RAPID / CHARGER)
+	for weaponId, chip in weaponChips do
+		track(chip.InputBegan:Connect(function(input: InputObject)
+			if not enabled or not isPressInput(input) then
+				return
+			end
+			InputController.requestSwitchWeapon(weaponId)
+		end))
+	end
 end
 
 -- Roblox 기본 모바일 컨트롤(썸네일 스틱·점프 버튼)을 끕니다.
@@ -6699,6 +9245,17 @@ end
 local function onFrame(_deltaSeconds: number): ()
 	if not enabled then
 		return
+	end
+	-- 4단계: 조준 방향 갱신 + RAPID 누르고 있는 동안 연속 발사(쿨다운마다 Fire 요청)
+	aimDirection = computeAimDirection()
+	if fireHeld and currentWeaponId == "RAPID" then
+		local rapidSpec = Config.getWeapon("RAPID")
+		if rapidSpec ~= nil then
+			local now = os.clock()
+			if now - lastFireRequestAt >= rapidSpec.CooldownSeconds * 0.95 then
+				sendFireRequest()
+			end
+		end
 	end
 	local humanoid = getLocalHumanoid()
 	if platform == "Mobile" then
@@ -6777,6 +9334,10 @@ function InputController.init(options: InitOptions?): ()
 	shieldOverlay = nil
 	shieldLabel = nil
 	shieldStroke = nil
+	fireButton = nil
+	fireOverlay = nil
+	fireLabel = nil
+	weaponChips = {}
 
 	platform = InputController.detectPlatform()
 	enabled = true
@@ -6788,6 +9349,12 @@ function InputController.init(options: InitOptions?): ()
 	wasMoving = false
 	lastDashRequestAt = 0
 	lastShieldRequestAt = 0
+	lastSwitchRequestAt = 0
+	lastFireRequestAt = 0
+	currentWeaponId = Config.DefaultWeapon
+	fireHeld = false
+	localCharging = false
+	localChargeStartedAt = 0
 	dashStatusCooldown = 0
 	sendAction = if options ~= nil then options.sendAction else nil
 
@@ -6808,7 +9375,7 @@ function InputController.init(options: InitOptions?): ()
 	print(
 		"[PulseClient] InputController 초기화 — 플랫폼 "
 			.. platform
-			.. (if platform == "Mobile" then " (가상 조이스틱·점프·대시·실드 버튼 생성)" else " (WASD·Space 기본, Shift 달리기, Q 대시, E 실드)")
+			.. (if platform == "Mobile" then " (가상 조이스틱·점프·대시·실드·공격 버튼, 무기 칩 3개)" else " (WASD·Space 기본, Shift 달리기, Q 대시, E 실드, 좌클릭 공격, 1/2/3 무기)")
 			.. ", 1인당 초당 요청 상한 "
 			.. tostring(Config.Input.MaxActionsPerSecond)
 			.. "회"
@@ -6839,6 +9406,14 @@ function InputController.setEnabled(value: boolean): ()
 		aimDirection = Vector3.zero
 		resetJoystick()
 		sprintHeld = false
+		fireHeld = false
+		if localCharging then
+			localCharging = false
+			local send = sendAction
+			if send ~= nil then
+				send(Constants.Actions.ChargeCancel, nil)
+			end
+		end
 		local humanoid = getLocalHumanoid()
 		if humanoid ~= nil then
 			humanoid:Move(Vector3.zero, false)
@@ -6854,7 +9429,7 @@ function InputController.getMoveVector(): Vector3
 	return moveVector
 end
 
--- 2단계: 조준 방향은 아직 "카메라가 보는 방향(수평)"을 가리킵니다(무기 조준은 3단계).
+-- 2단계: 조준 방향 — 카메라가 보는 3D 방향(4단계부터 매 프레임 갱신 · 공격 방향과 동일)
 function InputController.getAimDirection(): Vector3
 	if not enabled then
 		return Vector3.zero
@@ -7001,6 +9576,146 @@ function InputController.setShieldStatus(active: boolean, remaining: number, coo
 	end
 end
 
+function InputController.getCurrentWeapon(): string
+	return currentWeaponId
+end
+
+-- 서버가 확정한 현재 무기를 반영합니다(PlayerStateChanged · SwitchWeapon 응답에서 호출).
+function InputController.setWeapon(weaponId: string): ()
+	if Config.getWeapon(weaponId) == nil then
+		return
+	end
+	if currentWeaponId ~= weaponId then
+		currentWeaponId = weaponId
+		if weaponId ~= "CHARGER" then
+			localCharging = false
+		end
+	end
+	refreshWeaponChips()
+end
+
+-- 4단계: 공격 버튼 누름 (PC 마우스 좌클릭 · 모바일 공격 버튼 공용)
+--   BLASTER → 1발 발사 / RAPID → 누르고 있는 동안 연속 발사 시작 / CHARGER → ChargeStart
+function InputController.onFirePressed(): ()
+	if not enabled then
+		return
+	end
+	local send = sendAction
+	if send == nil then
+		return
+	end
+	fireHeld = true
+	local spec = Config.getWeapon(currentWeaponId)
+	if spec == nil then
+		return
+	end
+	if spec.ChargeTimeSeconds > 0 then
+		localCharging = true
+		localChargeStartedAt = os.clock()
+		send(Constants.Actions.ChargeStart, nil)
+	else
+		localCharging = false
+		sendFireRequest()
+	end
+end
+
+-- 4단계: 공격 버튼 뗌 — CHARGER는 떼는 순간 Fire(실제 충전 비율은 서버가 ChargeStart 시각으로 계산)
+function InputController.onFireReleased(): ()
+	if not fireHeld and not localCharging then
+		return
+	end
+	fireHeld = false
+	if localCharging then
+		localCharging = false
+		local send = sendAction
+		if send ~= nil then
+			local spec = Config.getWeapon(currentWeaponId)
+			if spec ~= nil and spec.ChargeTimeSeconds > 0 then
+				sendFireRequest()
+			else
+				send(Constants.Actions.ChargeCancel, nil)
+			end
+		end
+	end
+end
+
+-- 4단계: 무기 교체 요청 (PC 1/2/3 · 모바일 무기 칩 공용)
+function InputController.requestSwitchWeapon(weaponId: string): boolean
+	if not enabled then
+		return false
+	end
+	local send = sendAction
+	if send == nil then
+		return false
+	end
+	if Config.getWeapon(weaponId) == nil then
+		return false
+	end
+	if weaponId == currentWeaponId then
+		return false
+	end
+	local now = os.clock()
+	if now - lastSwitchRequestAt < 0.1 then
+		return false
+	end
+	lastSwitchRequestAt = now
+	send(Constants.Actions.SwitchWeapon, { weaponId = weaponId })
+	return true
+end
+
+-- 4단계: 화면 표시용 로컬 충전 비율(0~1). 피해 계산은 서버가 합니다.
+function InputController.getLocalChargeRatio(): number
+	if not localCharging then
+		return 0
+	end
+	local spec = Config.getWeapon(currentWeaponId)
+	if spec == nil or spec.ChargeTimeSeconds <= 0 then
+		return 0
+	end
+	return math.clamp((os.clock() - localChargeStartedAt) / spec.ChargeTimeSeconds, 0, 1)
+end
+
+function InputController.isLocalCharging(): boolean
+	return localCharging
+end
+
+-- 서버가 ChargeStart를 거부했을 때(쿨다운·에너지 부족 등) 로컬 충전 표시를 끕니다.
+function InputController.cancelLocalCharge(): ()
+	localCharging = false
+end
+
+-- 4단계: 공격 버튼(모바일) 상태 표시 — 충전 중 % · 쿨다운 숫자 · 부족 · 공격
+function InputController.setAttackStatus(attackState: string, cooldownRemaining: number, energyEnough: boolean, chargeRatio: number): ()
+	local button = fireButton
+	local overlay = fireOverlay
+	local label = fireLabel
+	if button == nil or overlay == nil or label == nil then
+		return
+	end
+	local ui = Config.UI
+	if attackState == "charging" then
+		label.Text = string.format("%d%%", math.floor(math.clamp(chargeRatio, 0, 1) * 100 + 0.5))
+		label.TextColor3 = Color3.fromHex(ui.TextColor)
+		button.BackgroundColor3 = Color3.fromHex(ui.ChargeGaugeColor)
+		overlay.BackgroundTransparency = 1
+	elseif attackState == "cooldown" or cooldownRemaining > 0.05 then
+		label.Text = string.format("%.1f", math.max(0, cooldownRemaining))
+		label.TextColor3 = Color3.fromHex(ui.TextColor)
+		button.BackgroundColor3 = Color3.fromHex(ui.TouchButtonDisabledColor)
+		overlay.BackgroundTransparency = 0.35
+	elseif not energyEnough then
+		label.Text = "부족"
+		label.TextColor3 = Color3.fromHex(ui.EnergyLowColor)
+		button.BackgroundColor3 = Color3.fromHex(ui.TouchButtonDisabledColor)
+		overlay.BackgroundTransparency = 0.45
+	else
+		label.Text = "공격"
+		label.TextColor3 = Color3.fromHex(ui.TextColor)
+		button.BackgroundColor3 = Color3.fromHex(ui.FireButtonColor)
+		overlay.BackgroundTransparency = 1
+	end
+end
+
 function InputController.destroy(): ()
 	disconnectAll()
 	local gui = touchGui
@@ -7019,12 +9734,18 @@ function InputController.destroy(): ()
 	shieldOverlay = nil
 	shieldLabel = nil
 	shieldStroke = nil
+	fireButton = nil
+	fireOverlay = nil
+	fireLabel = nil
+	weaponChips = {}
 	enabled = false
 	moveVector = Vector3.zero
 	aimDirection = Vector3.zero
 	joystickInput = Vector2.zero
 	activeTouch = nil
 	sprintHeld = false
+	fireHeld = false
+	localCharging = false
 end
 
 return InputController
@@ -7034,7 +9755,7 @@ return InputController
       </Item>
     </Item>
   </Item>
-  <Item class="Workspace" referent="24">
+  <Item class="Workspace" referent="25">
     <Properties>
       <string name="Name">Workspace</string>
       <float name="Gravity">196.2</float>
