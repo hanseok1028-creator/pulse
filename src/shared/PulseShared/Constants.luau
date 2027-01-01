@@ -19,7 +19,7 @@
 
 local Constants = {}
 
-Constants.Version = "0.1.0-phase1"
+Constants.Version = "0.2.0-phase2"
 
 -- ────────────────────────────────────────────────────────────────
 -- Remote 이름
@@ -86,6 +86,7 @@ Constants.Team = {
 
 Constants.Actions = {
 	Dash = "Dash",
+	Sprint = "Sprint", -- 2단계: 달리기 시작/해제 (payload.sprinting = boolean)
 	Shield = "Shield",
 	Fire = "Fire",
 	SwitchWeapon = "SwitchWeapon",
@@ -106,11 +107,14 @@ Constants.Attributes = {
 	TeamId = "Pulse_TeamId",
 	WeaponId = "Pulse_WeaponId",
 	IsAlive = "Pulse_IsAlive",
+	Sprinting = "Pulse_Sprinting",
+	Dashing = "Pulse_Dashing",
 
 	-- 맵 파트에 붙는 값
 	ZoneId = "Pulse_ZoneId",
 	ZoneRegen = "Pulse_ZoneRegen",
 	SpawnIndex = "Pulse_SpawnIndex",
+	TestZonePart = "Pulse_TestZonePart",
 }
 
 Constants.Tags = {
@@ -119,6 +123,8 @@ Constants.Tags = {
 	SpawnPoint = "Pulse_SpawnPoint",
 	Cover = "Pulse_Cover",
 	SecondFloor = "Pulse_SecondFloor",
+	TestZone = "Pulse_TestZone",
+	TestWall = "Pulse_TestWall",
 }
 
 -- ────────────────────────────────────────────────────────────────
@@ -145,22 +151,27 @@ Constants.Errors = {
 	Accepted = "ACCEPTED",
 	UnknownAction = "UNKNOWN_ACTION",
 	InvalidPayload = "INVALID_PAYLOAD",
+	InvalidDirection = "INVALID_DIRECTION", -- 2단계: 방향 벡터가 NaN/Inf/0/과대 길이/수직 전용
 	RateLimited = "RATE_LIMITED",
 	NotInMatch = "NOT_IN_MATCH",
 	Dead = "DEAD",
+	NoCharacter = "NO_CHARACTER", -- 2단계: 캐릭터/Humanoid/HumanoidRootPart가 아직 없음
 	NotEnoughEnergy = "NOT_ENOUGH_ENERGY",
 	OnCooldown = "ON_COOLDOWN",
+	AlreadyDashing = "ALREADY_DASHING", -- 2단계: 대시가 이미 진행 중
+	DashBlocked = "DASH_BLOCKED", -- 2단계: 바로 앞에 벽이 있어 안전 거리를 확보할 수 없음
+	AirDashDisabled = "AIR_DASH_DISABLED", -- 2단계: 공중 대시가 설정으로 꺼져 있음
 	InvalidWeapon = "INVALID_WEAPON",
 	BadPlayerCount = "BAD_PLAYER_COUNT",
 	AlreadyRunning = "ALREADY_RUNNING",
 	NotRunning = "NOT_RUNNING",
 	ServerOnly = "SERVER_ONLY",
-	-- 1단계 뼈대: 요청 수신 경로는 연결됐지만 실제 처리는 2단계에서 붙습니다.
+	-- 아직 구현하지 않은 Action(Shield·Fire·SwitchWeapon 등)에는 이 코드로 응답합니다.
 	NotImplemented = "NOT_IMPLEMENTED_PHASE_2",
 }
 
 Constants.Limits = {
-	-- 1인당 초당 요청 상한 (2단계에서 서버가 검사). Config.Input.MaxActionsPerSecond와 같은 값을 씁니다.
+	-- 1인당 초당 요청 상한 (서버가 토큰 버킷으로 검사). Config.Input.MaxActionsPerSecond · Config.Dash.RequestRateLimit와 같은 값을 씁니다.
 	ActionBurstCapacity = 20,
 	ActionRefillPerSecond = 20,
 }

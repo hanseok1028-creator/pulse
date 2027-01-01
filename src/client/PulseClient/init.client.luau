@@ -7,17 +7,23 @@
 	부팅 순서
 	  1) Net.waitForServerReady() — 서버가 Remote를 다 만들 때까지 기다림
 	  2) Remote 조회 (ActionRequest / ActionResponse / PlayerStateChanged / MatchStateChanged)
-	  3) 컨트롤러 초기화: HudController → InputController → EffectsController
-	  4) 서버 → 클라이언트 상태 수신을 HUD에 반영
-	  5) ActionRequest로 "상태 요청"을 보내 1단계 원격 경로가 살아 있는지 확인
+	  3) 컨트롤러 초기화: HudController → EffectsController → InputController(ActionRequest 전송 함수 주입)
+	  4) 서버 → 클라이언트 상태 수신을 HUD·연출에 반영
+	  5) RequestState로 서버 요청 경로(핸드셰이크) 확인 + 현재 상태 받기
+	  6) 매 프레임: 이동 상태 문구(걷기/달리기/대시/공중)와 대시 쿨다운 표시를 갱신
 
-	역할 경계
-	  · 클라이언트는 입력·화면·연출만 담당합니다.
-	  · 에너지·피해·점수·매치 결과는 서버가 정하고, 클라이언트는 받아서 보여 주기만 합니다.
-	  · 1단계에서는 게임 조작(이동·대시·발사)이 실제로 동작하지 않습니다.
+	2단계에서 실제로 도는 것
+	  · Shift → Sprint 요청, Q/대시 버튼 → Dash 요청 (InputController → sendAction)
+	  · 서버 PlayerStateChanged(에너지·실드·달리기·대시·쿨다운)를 HUD에 표시
+	  · 대시가 시작되면 EffectsController.playDash, 실패 응답이 오면 playDashFailed
+	  · 에너지·대시 가능 여부는 서버 값만 사용합니다(클라이언트가 임의로 바꾸지 않음).
+
 	자식 ModuleScript:
 	    InputController · HudController · EffectsController
 ]]
+
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Config = require(ReplicatedStorage.PulseShared.Config)
@@ -48,21 +54,66 @@ local matchStateChanged = Net.getRemoteEvent(Constants.Remotes.Events.MatchState
 
 -- ────────────────────────────── 3) 컨트롤러 초기화 ──────────────────────────────
 
+local function sendAction(action: string, payload: { [string]: any }?): ()
+	actionRequest:FireServer({
+		action = action,
+		payload = payload,
+		clientTime = os.clock(),
+	})
+end
+
+local localPlayer = Players.LocalPlayer
+
+local function getLocalHumanoid(): Humanoid?
+	if localPlayer == nil then
+		return nil
+	end
+	local character = localPlayer.Character
+	if character == nil then
+		return nil
+	end
+	return character:FindFirstChildOfClass("Humanoid")
+end
+
 HudController.init()
-InputController.init()
 EffectsController.init()
+InputController.init({ sendAction = sendAction })
 
 -- ────────────────────────────── 4) 서버 → 클라이언트 반영 ──────────────────────────────
+
+local energyCurrent = Config.Energy.Max
+local serverSprinting = false
+local serverDashing = false
+local wasDashing = false
+local dashCooldownUntil = 0
 
 playerStateChanged.OnClientEvent:Connect(function(state: any)
 	if type(state) ~= "table" then
 		return
 	end
 	if type(state.energy) == "number" and type(state.maxEnergy) == "number" then
+		energyCurrent = state.energy
 		HudController.setEnergy(state.energy, state.maxEnergy)
 	end
 	if type(state.shieldActive) == "boolean" then
 		HudController.setShield(state.shieldActive)
+	end
+	if type(state.sprinting) == "boolean" then
+		serverSprinting = state.sprinting
+	end
+	if type(state.dashing) == "boolean" then
+		serverDashing = state.dashing
+		if state.dashing and not wasDashing then
+			-- 서버가 대시를 승인해 상태가 "대시 중"으로 바뀐 순간 연출 (PC·모바일 공통)
+			EffectsController.playDash()
+		end
+		wasDashing = state.dashing
+	end
+	if type(state.dashCooldownRemaining) == "number" then
+		local targetUntil = os.clock() + math.max(0, state.dashCooldownRemaining)
+		if targetUntil > dashCooldownUntil then
+			dashCooldownUntil = targetUntil
+		end
 	end
 end)
 
@@ -83,8 +134,43 @@ actionResponse.OnClientEvent:Connect(function(response: any)
 	if type(response) ~= "table" then
 		return
 	end
+	local action = response.action
+
+	if action == Constants.Actions.Dash then
+		if response.ok == true then
+			if type(response.dashCooldownRemaining) == "number" then
+				dashCooldownUntil = math.max(dashCooldownUntil, os.clock() + response.dashCooldownRemaining)
+			end
+			log("대시 승인 — 거리 " .. tostring(response.distance) .. " studs")
+		else
+			EffectsController.playDashFailed(tostring(response.code))
+			log("대시 거부 — " .. tostring(response.code))
+		end
+		return
+	end
+
+	if action == Constants.Actions.Sprint then
+		if response.ok ~= true then
+			log("달리기 요청 거부 — " .. tostring(response.code))
+		end
+		return
+	end
+
+	if action == Constants.Actions.RequestState then
+		if response.ok == true then
+			log(
+				"서버 요청 경로 확인 완료 — RequestState (에너지 "
+					.. tostring(response.energy)
+					.. " / "
+					.. tostring(response.maxEnergy)
+					.. ")"
+			)
+		end
+		return
+	end
+
 	if response.code == Constants.Errors.NotImplemented then
-		log("서버 요청 경로 확인 완료 — " .. tostring(response.action) .. " (실제 처리는 2단계 예정)")
+		log("서버 요청 경로 확인 완료 — " .. tostring(action) .. " (3~4단계 예정)")
 	elseif response.ok ~= true then
 		log("요청 거부 — " .. tostring(response.code))
 	end
@@ -92,10 +178,43 @@ end)
 
 -- ────────────────────────────── 5) 연결 확인용 상태 요청 ──────────────────────────────
 
-actionRequest:FireServer({
-	action = Constants.Actions.RequestState,
-	clientTime = os.clock(),
-})
+sendAction(Constants.Actions.RequestState, nil)
 
-HudController.setMatchInfo("PULSE v" .. Config.Version .. " · 1단계 HUD 뼈대")
-log("1단계 구조 초기화 완료 — HUD 뼈대 · 입력 대기 · 연출 대기")
+HudController.setMatchInfo("PULSE v" .. Config.Version .. " · 2단계 이동·대시")
+
+-- ────────────────────────────── 6) 매 프레임 HUD 상태 갱신 ──────────────────────────────
+
+RunService.RenderStepped:Connect(function()
+	-- 이동 상태: 서버가 알려준 대시·달리기 여부 + 로컬 Humanoid의 공중 여부
+	local humanoid = getLocalHumanoid()
+	local airborne = humanoid ~= nil and humanoid.Health > 0 and humanoid.FloorMaterial == Enum.Material.Air
+
+	local modeText: string
+	if serverDashing then
+		modeText = "이동: 대시"
+	elseif airborne then
+		modeText = "이동: 공중"
+	elseif serverSprinting then
+		modeText = "이동: 달리기"
+	else
+		modeText = "이동: 걷기"
+	end
+	HudController.setMovementState(modeText)
+
+	local cooldownRemaining = math.max(0, dashCooldownUntil - os.clock())
+	local hasEnoughEnergy = energyCurrent >= Config.Energy.DashCost
+	HudController.setDashStatus(cooldownRemaining, hasEnoughEnergy)
+	InputController.setDashStatus(cooldownRemaining, hasEnoughEnergy)
+end)
+
+log(
+	"2단계 초기화 완료 — "
+		.. (if InputController.isMobile() then "모바일 조이스틱·점프·대시 버튼" else "PC WASD·Shift 달리기·Q 대시·Space 점프")
+		.. " · 대시 "
+		.. tostring(Config.Dash.Speed)
+		.. " studs/s × "
+		.. tostring(Config.Dash.Duration)
+		.. "초 (에너지 "
+		.. tostring(Config.Energy.DashCost)
+		.. ")"
+)

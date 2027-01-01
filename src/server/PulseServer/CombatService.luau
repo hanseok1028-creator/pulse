@@ -28,6 +28,7 @@ local Types = require(ReplicatedStorage.PulseShared.Types)
 
 local EnergyService = require(script.Parent.EnergyService)
 local MatchService = require(script.Parent.MatchService)
+local MovementService = require(script.Parent.MovementService)
 
 local CombatService = {}
 
@@ -71,7 +72,7 @@ function CombatService.init(): ()
 			.. tostring(#Config.WeaponOrder)
 			.. "종("
 			.. table.concat(Config.WeaponOrder, ", ")
-			.. "), 1단계에서는 요청 검증과 에너지 소모까지만 수행합니다."
+			.. "), 발사·명중·피해는 3단계에서 구현합니다(대시는 MovementService가 담당)."
 	)
 end
 
@@ -128,17 +129,13 @@ function CombatService.requestShot(player: Player, weaponId: string): (boolean, 
 	return true, Constants.Errors.Accepted
 end
 
--- 대시 요청 처리 뼈대: 매치 진행 중 + 생존 + 에너지 25 확인 후 소모.
--- 실제 대시 이동(속도·방향·벽 통과 방지)은 2단계 이동 시스템이 서버에서 처리합니다.
-function CombatService.requestDash(player: Player): (boolean, string)
-	local canAct, actCode = rejectIfCannotAct(player)
-	if not canAct then
-		return false, actCode
-	end
-	if not EnergyService.spendDash(player) then
-		return false, Constants.Errors.NotEnoughEnergy
-	end
-	return true, Constants.Errors.Accepted
+-- 대시 요청: 2단계부터 실제 구현은 MovementService.requestDash가 담당합니다.
+-- (기존 호출부 호환을 위해 이 함수는 MovementService에 그대로 넘깁니다.
+--  direction을 주지 않으면 서버가 캐릭터 정면 방향으로 대시합니다.)
+-- 반환: (성공 여부, 응답 코드)
+function CombatService.requestDash(player: Player, direction: any): (boolean, string)
+	local ok, code = MovementService.requestDash(player, direction)
+	return ok, code
 end
 
 -- 실드 요청 처리 뼈대: 매치 진행 중 + 생존 + 에너지 40 확인 후 활성화.

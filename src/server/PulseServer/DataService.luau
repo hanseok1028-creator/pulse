@@ -138,7 +138,7 @@ function DataService.init(): ()
 	print(
 		"[PulseServer] DataService 초기화 — 저장 스키마 v"
 			.. tostring(Constants.DataStore.SchemaVersion)
-			.. ", 1단계에서는 메모리 프로필만 사용합니다(DataStore 실연동은 2단계)."
+			.. ", 아직은 메모리 프로필만 사용합니다(DataStore 실연동은 5단계 예정)."
 	)
 end
 
@@ -170,13 +170,13 @@ function DataService.setPulseColor(player: Player, hex: string): boolean
 	return true
 end
 
--- 퇴장 시 메모리에서 정리합니다. (1단계에서는 저장하지 않음 — 2단계에서 saveToStore 호출)
+-- 퇴장 시 메모리에서 정리합니다. (아직 저장하지 않음 — DataStore 실연동은 5단계에서 saveToStore 호출)
 function DataService.releaseProfile(player: Player): ()
 	profiles[player.UserId] = nil
 end
 
 -- ────────────────────────────────────────────────────────────────
--- DataStore 래퍼 (2단계에서 loadProfile / releaseProfile에 연결)
+-- DataStore 래퍼 (5단계에서 loadProfile / releaseProfile에 연결)
 -- ────────────────────────────────────────────────────────────────
 
 -- 반환: (성공 여부, 값 또는 오류)

@@ -35,9 +35,13 @@ local Game: GameInfo = {
 	Platforms = { "Mobile", "PC" },
 }
 
-Config.Version = "0.1.0-phase1"
-Config.Phase = 1
+Config.Version = "0.2.0-phase2"
+Config.Phase = 2
 Config.Game = Game
+
+-- 모든 "행동 요청"(대시·달리기 등)의 1인당 초당 요청 상한.
+-- Config.Input.MaxActionsPerSecond · Config.Dash.RequestRateLimit · Constants.Limits.ActionRefillPerSecond가 모두 이 값을 씁니다.
+local MaxActionsPerSecond = 20
 
 -- ────────────────────────────────────────────────────────────────
 -- 1. 펄스 에너지
@@ -82,7 +86,50 @@ Config.Energy = Energy
 
 -- ────────────────────────────────────────────────────────────────
 -- 2. 캐릭터 · 이동 (모든 캐릭터의 기본 능력치는 동일)
+--    2단계: Movement(걷기·달리기·점프)와 Dash(펄스 대시)를 분리합니다.
+--    · 대시 에너지 소모는 Config.Energy.DashCost(25)를 그대로 참조하며 여기에 중복 정의하지 않습니다.
+--    · Config.Character의 이동·대시 수치는 아래 값들을 그대로 가리키는 별칭입니다(중복 정의 방지).
 -- ────────────────────────────────────────────────────────────────
+
+type MovementConfig = {
+	WalkSpeed: number,
+	SprintSpeed: number,
+	JumpPower: number,
+	UseJumpPower: boolean,
+	AirControl: number,
+}
+
+local Movement: MovementConfig = {
+	WalkSpeed = 16, -- 기본 걷기 속도
+	SprintSpeed = 22, -- 달리기(PC Shift 누르는 동안)
+	JumpPower = 50,
+	UseJumpPower = true, -- JumpHeight 대신 JumpPower 사용 (기본 캐릭터에 적합)
+	AirControl = 1.0, -- 공중 방향 전환 감각의 참고값(0~1). Roblox 기본 캐릭터에는 대응 속성이 없어 참고용으로만 둡니다.
+}
+
+Config.Movement = Movement
+
+type DashConfig = {
+	Speed: number,
+	Duration: number,
+	Cooldown: number,
+	WallRayPadding: number,
+	AllowAirDash: boolean,
+	RequestRateLimit: number,
+	MaxDirectionMagnitude: number,
+}
+
+local Dash: DashConfig = {
+	Speed = 70, -- studs/s — 짧은 순간 빠르게 이동하는 느낌
+	Duration = 0.2, -- 초 — 대시 지속 시간 (Speed × Duration = 14 studs)
+	Cooldown = 1.1, -- 초 — 대시 시작 후 다음 대시까지 재사용 대기
+	WallRayPadding = 2.5, -- studs — 벽/장애물 앞에 남기는 안전 거리
+	AllowAirDash = true, -- 공중 대시 허용
+	RequestRateLimit = MaxActionsPerSecond, -- 초당 대시 요청 상한(전체 요청 상한과 동일)
+	MaxDirectionMagnitude = 2, -- 방향 벡터 길이 상한(단위 벡터 1 + 여유). 이보다 길면 잘못된 요청으로 거부
+}
+
+Config.Dash = Dash
 
 type CharacterConfig = {
 	BaseHealth: number,
@@ -97,13 +144,13 @@ type CharacterConfig = {
 
 local Character: CharacterConfig = {
 	BaseHealth = 100,
-	WalkSpeed = 16,
-	JumpPower = 50,
+	WalkSpeed = Movement.WalkSpeed,
+	JumpPower = Movement.JumpPower,
 	JumpHeight = 7.2,
 
-	DashDistanceStuds = 24, -- 대시 1회 이동 거리
-	DashDurationSeconds = 0.18, -- 대시 이동에 걸리는 시간
-	DashCooldownSeconds = 0.9, -- 대시 재사용 대기
+	DashDistanceStuds = Dash.Speed * Dash.Duration, -- 대시 1회 최대 이동 거리 (14 studs, 벽 앞에서는 클램프됨)
+	DashDurationSeconds = Dash.Duration,
+	DashCooldownSeconds = Dash.Cooldown,
 
 	SpawnRespawnSeconds = 3, -- 기본 부활 대기(모드별 RespawnSeconds가 우선)
 }
@@ -381,6 +428,113 @@ Config.MapOrder = { "GRID" }
 Config.DefaultMap = "GRID"
 
 -- ────────────────────────────────────────────────────────────────
+-- 5-1. 2단계 테스트용 구역 (GRID 전체 맵 본구현 전, 벽·장애물 충돌 테스트 전용)
+--    · 원점 (0, 0, 0)이 바닥 윗면 중앙. GRID(160×112×32)보다 훨씬 작은 연습용 구역입니다.
+--    · MapService.buildTestZone()이 이 데이터로 Workspace.PulseTestZone 폴더의 파트를 만듭니다.
+--    · Color는 "#RRGGBB" 문자열, Material은 Roblox Enum.Material 이름표(허용 목록은 Config.TestZoneMaterials).
+-- ────────────────────────────────────────────────────────────────
+
+type TestZonePartSpec = {
+	Name: string,
+	Role: string, -- "Wall" | "Cover" | "Boundary"
+	Size: Vec3,
+	Position: Vec3,
+	Color: string,
+	Material: string,
+}
+
+type TestZoneConfig = {
+	FloorSize: Vec3,
+	FloorPosition: Vec3,
+	FloorColor: string,
+	SpawnPosition: Vec3,
+	Parts: { TestZonePartSpec },
+}
+
+local TestZone: TestZoneConfig = {
+	-- 바닥: 96 × 2 × 96 studs, 중심 Y = -1 → 윗면이 Y = 0 (GRID.FloorY와 같은 높이)
+	FloorSize = { X = 96, Y = 2, Z = 96 },
+	FloorPosition = { X = 0, Y = -1, Z = 0 },
+	FloorColor = "#334155",
+
+	SpawnPosition = { X = 0, Y = 3.5, Z = 20 }, -- 테스트 구역 스폰 위치(바닥 위)
+
+	Parts = {
+		-- 벽 2개: 대시 벽 충돌·거리 클램프 테스트
+		{
+			Name = "TestWall_Front",
+			Role = "Wall",
+			Size = { X = 24, Y = 10, Z = 2 },
+			Position = { X = 0, Y = 5, Z = -16 },
+			Color = "#475569",
+			Material = "Concrete",
+		},
+		{
+			Name = "TestWall_Side",
+			Role = "Wall",
+			Size = { X = 2, Y = 10, Z = 24 },
+			Position = { X = -24, Y = 5, Z = 0 },
+			Color = "#475569",
+			Material = "Concrete",
+		},
+		-- 엄폐물 2개
+		{
+			Name = "TestCover_A",
+			Role = "Cover",
+			Size = { X = 6, Y = 5, Z = 6 },
+			Position = { X = 12, Y = 2.5, Z = 6 },
+			Color = "#0EA5E9",
+			Material = "SmoothPlastic",
+		},
+		{
+			Name = "TestCover_B",
+			Role = "Cover",
+			Size = { X = 8, Y = 3, Z = 4 },
+			Position = { X = -10, Y = 1.5, Z = 10 },
+			Color = "#22D3EE",
+			Material = "SmoothPlastic",
+		},
+		-- 경계벽 4개: 바닥 가장자리(밖으로 떨어지지 않게)
+		{
+			Name = "TestBoundary_North",
+			Role = "Boundary",
+			Size = { X = 96, Y = 12, Z = 2 },
+			Position = { X = 0, Y = 6, Z = -47 },
+			Color = "#1E293B",
+			Material = "Concrete",
+		},
+		{
+			Name = "TestBoundary_South",
+			Role = "Boundary",
+			Size = { X = 96, Y = 12, Z = 2 },
+			Position = { X = 0, Y = 6, Z = 47 },
+			Color = "#1E293B",
+			Material = "Concrete",
+		},
+		{
+			Name = "TestBoundary_West",
+			Role = "Boundary",
+			Size = { X = 2, Y = 12, Z = 96 },
+			Position = { X = -47, Y = 6, Z = 0 },
+			Color = "#1E293B",
+			Material = "Concrete",
+		},
+		{
+			Name = "TestBoundary_East",
+			Role = "Boundary",
+			Size = { X = 2, Y = 12, Z = 96 },
+			Position = { X = 47, Y = 6, Z = 0 },
+			Color = "#1E293B",
+			Material = "Concrete",
+		},
+	},
+}
+
+Config.TestZone = TestZone
+Config.TestZonePartRoles = { "Wall", "Cover", "Boundary" }
+Config.TestZoneMaterials = { "Concrete", "SmoothPlastic", "Plastic", "Metal" }
+
+-- ────────────────────────────────────────────────────────────────
 -- 6. UI · 입력 기본 설정 (모바일 우선)
 --    · 색상은 "#RRGGBB" 문자열, 실제 Color3 변환은 클라이언트에서 합니다.
 -- ────────────────────────────────────────────────────────────────
@@ -401,6 +555,13 @@ type UIConfig = {
 	TouchButtonSize: number,
 	TouchButtonGap: number,
 	JoystickRadius: number,
+	-- 2단계: 모바일 터치 버튼·대시 상태 색상
+	TouchButtonColor: string,
+	JumpButtonColor: string,
+	DashButtonColor: string,
+	TouchButtonDisabledColor: string,
+	CooldownOverlayColor: string,
+	JoystickKnobSize: number,
 }
 
 local UI: UIConfig = {
@@ -418,9 +579,16 @@ local UI: UIConfig = {
 	Font = "GothamBold",
 
 	SafeAreaPadding = 16, -- 노치·화면 가장자리 여백
-	TouchButtonSize = 72, -- 모바일 터치 버튼 한 변(px)
+	TouchButtonSize = 72, -- 모바일 터치 버튼 한 변(px) — 64px 이상
 	TouchButtonGap = 12,
 	JoystickRadius = 56,
+
+	TouchButtonColor = "#1E293B",
+	JumpButtonColor = "#22D3EE",
+	DashButtonColor = "#F59E0B",
+	TouchButtonDisabledColor = "#475569",
+	CooldownOverlayColor = "#020617",
+	JoystickKnobSize = 48,
 }
 
 Config.UI = UI
@@ -431,6 +599,7 @@ type DesktopInput = {
 	MoveLeft: { string },
 	MoveRight: { string },
 	Jump: { string },
+	Sprint: { string },
 	Dash: { string },
 	Shield: { string },
 	Fire: { string },
@@ -462,7 +631,8 @@ local Input: InputConfig = {
 		MoveLeft = { "A", "Left" },
 		MoveRight = { "D", "Right" },
 		Jump = { "Space" },
-		Dash = { "LeftShift", "Q" },
+		Sprint = { "LeftShift", "RightShift" },
+		Dash = { "Q" },
 		Shield = { "E" },
 		Fire = { "MouseButton1" },
 		SwitchWeapon = { "1", "2", "3" },
@@ -470,6 +640,7 @@ local Input: InputConfig = {
 	Mobile = {
 		UseVirtualJoystick = true,
 		UseTouchButtons = true,
+		-- 아래 4개는 3~4단계(무기·실드)에서 쓸 예약 플래그입니다. 2단계에서는 조이스틱·점프·대시 버튼만 만듭니다.
 		FireButton = true,
 		DashButton = true,
 		ShieldButton = true,
@@ -477,7 +648,7 @@ local Input: InputConfig = {
 		TouchButtonSize = UI.TouchButtonSize,
 		JoystickRadius = UI.JoystickRadius,
 	},
-	MaxActionsPerSecond = 20,
+	MaxActionsPerSecond = MaxActionsPerSecond,
 }
 
 Config.Input = Input
@@ -587,13 +758,38 @@ function Config.validate(): (boolean, { string })
 	check(isPositive(Energy.ShieldDurationSeconds), "Energy.ShieldDurationSeconds는 양수여야 합니다.")
 	check(Energy.ShieldCooldownSeconds >= 0, "Energy.ShieldCooldownSeconds는 0 이상이어야 합니다.")
 
-	-- 캐릭터
+	-- 이동 (Movement)
+	check(isPositive(Movement.WalkSpeed), "Movement.WalkSpeed는 양수여야 합니다.")
+	check(isPositive(Movement.SprintSpeed), "Movement.SprintSpeed는 양수여야 합니다.")
+	check(Movement.SprintSpeed > Movement.WalkSpeed, "Movement.SprintSpeed는 WalkSpeed보다 커야 합니다.")
+	check(isPositive(Movement.JumpPower), "Movement.JumpPower는 양수여야 합니다.")
+	check(type(Movement.UseJumpPower) == "boolean", "Movement.UseJumpPower는 boolean이어야 합니다.")
+	check(Movement.AirControl >= 0 and Movement.AirControl <= 1, "Movement.AirControl은 0~1 사이 참고값이어야 합니다.")
+
+	-- 펄스 대시 (Dash) — 에너지 소모는 Energy.DashCost를 참조합니다(중복 정의 금지).
+	check(isPositive(Dash.Speed), "Dash.Speed는 양수여야 합니다.")
+	check(Dash.Speed > Movement.SprintSpeed, "Dash.Speed는 SprintSpeed보다 빨라야 합니다.")
+	check(isPositive(Dash.Duration), "Dash.Duration은 양수여야 합니다.")
+	check(isPositive(Dash.Cooldown), "Dash.Cooldown은 양수여야 합니다.")
+	check(Dash.Cooldown > Dash.Duration, "Dash.Cooldown은 Dash.Duration보다 길어야 합니다(대시 중 재사용 방지).")
+	check(Dash.WallRayPadding >= 0, "Dash.WallRayPadding은 0 이상이어야 합니다.")
+	check(type(Dash.AllowAirDash) == "boolean", "Dash.AllowAirDash는 boolean이어야 합니다.")
+	check(isPositive(Dash.RequestRateLimit), "Dash.RequestRateLimit은 양수여야 합니다.")
+	check(Dash.RequestRateLimit == Input.MaxActionsPerSecond, "Dash.RequestRateLimit은 Input.MaxActionsPerSecond와 같아야 합니다.")
+	check(Dash.MaxDirectionMagnitude > 1, "Dash.MaxDirectionMagnitude는 1보다 커야 합니다(단위 벡터 허용).")
+
+	-- 캐릭터 별칭 검사 (Movement · Dash와 같은 값인지)
 	check(isPositive(Character.BaseHealth), "Character.BaseHealth는 양수여야 합니다.")
 	check(isPositive(Character.WalkSpeed), "Character.WalkSpeed는 양수여야 합니다.")
 	check(isPositive(Character.JumpPower), "Character.JumpPower는 양수여야 합니다.")
+	check(Character.WalkSpeed == Movement.WalkSpeed, "Character.WalkSpeed가 Movement.WalkSpeed와 다릅니다.")
+	check(Character.JumpPower == Movement.JumpPower, "Character.JumpPower가 Movement.JumpPower와 다릅니다.")
 	check(isPositive(Character.DashDistanceStuds), "Character.DashDistanceStuds는 양수여야 합니다.")
 	check(isPositive(Character.DashDurationSeconds), "Character.DashDurationSeconds는 양수여야 합니다.")
 	check(isPositive(Character.DashCooldownSeconds), "Character.DashCooldownSeconds는 양수여야 합니다.")
+	check(Character.DashDurationSeconds == Dash.Duration, "Character.DashDurationSeconds가 Dash.Duration과 다릅니다.")
+	check(Character.DashCooldownSeconds == Dash.Cooldown, "Character.DashCooldownSeconds가 Dash.Cooldown과 다릅니다.")
+	check(math.abs(Character.DashDistanceStuds - Dash.Speed * Dash.Duration) < 1e-6, "Character.DashDistanceStuds가 Dash.Speed × Dash.Duration과 다릅니다.")
 	check(isPositive(Character.SpawnRespawnSeconds), "Character.SpawnRespawnSeconds는 양수여야 합니다.")
 
 	-- 외형
@@ -683,6 +879,40 @@ function Config.validate(): (boolean, { string })
 	end
 	check(Maps[Config.DefaultMap] ~= nil, "DefaultMap이 Maps에 없습니다: " .. tostring(Config.DefaultMap))
 
+	-- 2단계 테스트용 구역
+	check(isPositive(TestZone.FloorSize.X) and isPositive(TestZone.FloorSize.Y) and isPositive(TestZone.FloorSize.Z), "TestZone 바닥 크기는 양수여야 합니다.")
+	checkHexColor(issues, "TestZone.FloorColor", TestZone.FloorColor)
+	local floorHalfX = TestZone.FloorSize.X / 2
+	local floorHalfZ = TestZone.FloorSize.Z / 2
+	local floorTopY = TestZone.FloorPosition.Y + TestZone.FloorSize.Y / 2
+	check(math.abs(TestZone.SpawnPosition.X) <= floorHalfX and math.abs(TestZone.SpawnPosition.Z) <= floorHalfZ, "TestZone 스폰이 바닥 안에 있어야 합니다.")
+	check(TestZone.SpawnPosition.Y >= floorTopY, "TestZone 스폰은 바닥 윗면보다 위에 있어야 합니다.")
+	local validRoles: { [string]: boolean } = {}
+	for _, role in Config.TestZonePartRoles do
+		validRoles[role] = true
+	end
+	local validMaterials: { [string]: boolean } = {}
+	for _, materialName in Config.TestZoneMaterials do
+		validMaterials[materialName] = true
+	end
+	check(#TestZone.Parts >= 3, "TestZone에는 벽·엄폐물 등 파트가 최소 3개 필요합니다.")
+	local partCounts: { [string]: number } = {}
+	local partNames: { [string]: boolean } = {}
+	for _, part in TestZone.Parts do
+		check(#part.Name > 0 and not partNames[part.Name], "TestZone 파트 이름이 비었거나 중복됩니다: " .. tostring(part.Name))
+		partNames[part.Name] = true
+		check(validRoles[part.Role] == true, "TestZone 파트 " .. part.Name .. ": 알 수 없는 Role " .. tostring(part.Role))
+		partCounts[part.Role] = (partCounts[part.Role] or 0) + 1
+		check(isPositive(part.Size.X) and isPositive(part.Size.Y) and isPositive(part.Size.Z), "TestZone 파트 " .. part.Name .. ": Size는 양수여야 합니다.")
+		check(math.abs(part.Position.X) + part.Size.X / 2 <= floorHalfX + 1e-6, "TestZone 파트 " .. part.Name .. ": X가 바닥 범위를 벗어났습니다.")
+		check(math.abs(part.Position.Z) + part.Size.Z / 2 <= floorHalfZ + 1e-6, "TestZone 파트 " .. part.Name .. ": Z가 바닥 범위를 벗어났습니다.")
+		check(part.Position.Y - part.Size.Y / 2 >= TestZone.FloorPosition.Y, "TestZone 파트 " .. part.Name .. ": 바닥 아래로 내려갔습니다.")
+		checkHexColor(issues, "TestZone 파트 " .. part.Name .. " Color", part.Color)
+		check(validMaterials[part.Material] == true, "TestZone 파트 " .. part.Name .. ": 허용되지 않은 Material " .. tostring(part.Material))
+	end
+	check((partCounts["Wall"] or 0) >= 1, "TestZone에는 대시 벽 테스트용 Wall 파트가 최소 1개 필요합니다.")
+	check((partCounts["Cover"] or 0) >= 1, "TestZone에는 엄폐물 Cover 파트가 최소 1개 필요합니다.")
+
 	-- UI · 입력
 	check(isPositive(UI.MobileScale), "UI.MobileScale은 양수여야 합니다.")
 	check(isPositive(UI.DesktopScale), "UI.DesktopScale은 양수여야 합니다.")
@@ -693,11 +923,25 @@ function Config.validate(): (boolean, { string })
 	checkHexColor(issues, "UI.ShieldColor", UI.ShieldColor)
 	checkHexColor(issues, "UI.PanelColor", UI.PanelColor)
 	checkHexColor(issues, "UI.TextColor", UI.TextColor)
-	check(UI.TouchButtonSize >= 48, "UI.TouchButtonSize는 모바일에서 누르기 쉽게 48 이상이어야 합니다.")
+	checkHexColor(issues, "UI.TouchButtonColor", UI.TouchButtonColor)
+	checkHexColor(issues, "UI.JumpButtonColor", UI.JumpButtonColor)
+	checkHexColor(issues, "UI.DashButtonColor", UI.DashButtonColor)
+	checkHexColor(issues, "UI.TouchButtonDisabledColor", UI.TouchButtonDisabledColor)
+	checkHexColor(issues, "UI.CooldownOverlayColor", UI.CooldownOverlayColor)
+	check(UI.JoystickKnobSize > 0 and UI.JoystickKnobSize <= UI.JoystickRadius * 2, "UI.JoystickKnobSize가 조이스틱 크기 안에 있어야 합니다.")
+	check(UI.TouchButtonSize >= 64, "UI.TouchButtonSize는 손가락으로 누르기 쉽게 64 이상이어야 합니다.")
 	check(UI.TouchButtonGap >= 0 and UI.JoystickRadius > 0, "UI 터치 간격·조이스틱 반지름이 올바르지 않습니다.")
 	check(isPositive(Config.Input.MaxActionsPerSecond), "Input.MaxActionsPerSecond는 양수여야 합니다.")
+	check(#Config.Input.Desktop.Sprint >= 1, "Input.Desktop.Sprint 키가 비어 있습니다.")
+	check(#Config.Input.Desktop.Dash >= 1, "Input.Desktop.Dash 키가 비어 있습니다.")
 	for _, key in Config.Input.Desktop.Fire do
 		check(#key > 0, "Input.Desktop.Fire에 빈 키 이름이 있습니다.")
+	end
+	-- Sprint와 Dash에 같은 키가 들어가면 Shift를 눌렀을 때 대시까지 나가므로 막습니다.
+	for _, sprintKey in Config.Input.Desktop.Sprint do
+		for _, dashKey in Config.Input.Desktop.Dash do
+			check(sprintKey ~= dashKey, "Input.Desktop.Sprint와 Dash에 같은 키가 있습니다: " .. sprintKey)
+		end
 	end
 
 	-- 저장 데이터 기본값

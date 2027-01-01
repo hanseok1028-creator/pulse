@@ -67,9 +67,13 @@ local Game: GameInfo = {
 	Platforms = { "Mobile", "PC" },
 }
 
-Config.Version = "0.1.0-phase1"
-Config.Phase = 1
+Config.Version = "0.2.0-phase2"
+Config.Phase = 2
 Config.Game = Game
+
+-- 모든 "행동 요청"(대시·달리기 등)의 1인당 초당 요청 상한.
+-- Config.Input.MaxActionsPerSecond · Config.Dash.RequestRateLimit · Constants.Limits.ActionRefillPerSecond가 모두 이 값을 씁니다.
+local MaxActionsPerSecond = 20
 
 -- ────────────────────────────────────────────────────────────────
 -- 1. 펄스 에너지
@@ -114,7 +118,50 @@ Config.Energy = Energy
 
 -- ────────────────────────────────────────────────────────────────
 -- 2. 캐릭터 · 이동 (모든 캐릭터의 기본 능력치는 동일)
+--    2단계: Movement(걷기·달리기·점프)와 Dash(펄스 대시)를 분리합니다.
+--    · 대시 에너지 소모는 Config.Energy.DashCost(25)를 그대로 참조하며 여기에 중복 정의하지 않습니다.
+--    · Config.Character의 이동·대시 수치는 아래 값들을 그대로 가리키는 별칭입니다(중복 정의 방지).
 -- ────────────────────────────────────────────────────────────────
+
+type MovementConfig = {
+	WalkSpeed: number,
+	SprintSpeed: number,
+	JumpPower: number,
+	UseJumpPower: boolean,
+	AirControl: number,
+}
+
+local Movement: MovementConfig = {
+	WalkSpeed = 16, -- 기본 걷기 속도
+	SprintSpeed = 22, -- 달리기(PC Shift 누르는 동안)
+	JumpPower = 50,
+	UseJumpPower = true, -- JumpHeight 대신 JumpPower 사용 (기본 캐릭터에 적합)
+	AirControl = 1.0, -- 공중 방향 전환 감각의 참고값(0~1). Roblox 기본 캐릭터에는 대응 속성이 없어 참고용으로만 둡니다.
+}
+
+Config.Movement = Movement
+
+type DashConfig = {
+	Speed: number,
+	Duration: number,
+	Cooldown: number,
+	WallRayPadding: number,
+	AllowAirDash: boolean,
+	RequestRateLimit: number,
+	MaxDirectionMagnitude: number,
+}
+
+local Dash: DashConfig = {
+	Speed = 70, -- studs/s — 짧은 순간 빠르게 이동하는 느낌
+	Duration = 0.2, -- 초 — 대시 지속 시간 (Speed × Duration = 14 studs)
+	Cooldown = 1.1, -- 초 — 대시 시작 후 다음 대시까지 재사용 대기
+	WallRayPadding = 2.5, -- studs — 벽/장애물 앞에 남기는 안전 거리
+	AllowAirDash = true, -- 공중 대시 허용
+	RequestRateLimit = MaxActionsPerSecond, -- 초당 대시 요청 상한(전체 요청 상한과 동일)
+	MaxDirectionMagnitude = 2, -- 방향 벡터 길이 상한(단위 벡터 1 + 여유). 이보다 길면 잘못된 요청으로 거부
+}
+
+Config.Dash = Dash
 
 type CharacterConfig = {
 	BaseHealth: number,
@@ -129,13 +176,13 @@ type CharacterConfig = {
 
 local Character: CharacterConfig = {
 	BaseHealth = 100,
-	WalkSpeed = 16,
-	JumpPower = 50,
+	WalkSpeed = Movement.WalkSpeed,
+	JumpPower = Movement.JumpPower,
 	JumpHeight = 7.2,
 
-	DashDistanceStuds = 24, -- 대시 1회 이동 거리
-	DashDurationSeconds = 0.18, -- 대시 이동에 걸리는 시간
-	DashCooldownSeconds = 0.9, -- 대시 재사용 대기
+	DashDistanceStuds = Dash.Speed * Dash.Duration, -- 대시 1회 최대 이동 거리 (14 studs, 벽 앞에서는 클램프됨)
+	DashDurationSeconds = Dash.Duration,
+	DashCooldownSeconds = Dash.Cooldown,
 
 	SpawnRespawnSeconds = 3, -- 기본 부활 대기(모드별 RespawnSeconds가 우선)
 }
@@ -413,6 +460,113 @@ Config.MapOrder = { "GRID" }
 Config.DefaultMap = "GRID"
 
 -- ────────────────────────────────────────────────────────────────
+-- 5-1. 2단계 테스트용 구역 (GRID 전체 맵 본구현 전, 벽·장애물 충돌 테스트 전용)
+--    · 원점 (0, 0, 0)이 바닥 윗면 중앙. GRID(160×112×32)보다 훨씬 작은 연습용 구역입니다.
+--    · MapService.buildTestZone()이 이 데이터로 Workspace.PulseTestZone 폴더의 파트를 만듭니다.
+--    · Color는 "#RRGGBB" 문자열, Material은 Roblox Enum.Material 이름표(허용 목록은 Config.TestZoneMaterials).
+-- ────────────────────────────────────────────────────────────────
+
+type TestZonePartSpec = {
+	Name: string,
+	Role: string, -- "Wall" | "Cover" | "Boundary"
+	Size: Vec3,
+	Position: Vec3,
+	Color: string,
+	Material: string,
+}
+
+type TestZoneConfig = {
+	FloorSize: Vec3,
+	FloorPosition: Vec3,
+	FloorColor: string,
+	SpawnPosition: Vec3,
+	Parts: { TestZonePartSpec },
+}
+
+local TestZone: TestZoneConfig = {
+	-- 바닥: 96 × 2 × 96 studs, 중심 Y = -1 → 윗면이 Y = 0 (GRID.FloorY와 같은 높이)
+	FloorSize = { X = 96, Y = 2, Z = 96 },
+	FloorPosition = { X = 0, Y = -1, Z = 0 },
+	FloorColor = "#334155",
+
+	SpawnPosition = { X = 0, Y = 3.5, Z = 20 }, -- 테스트 구역 스폰 위치(바닥 위)
+
+	Parts = {
+		-- 벽 2개: 대시 벽 충돌·거리 클램프 테스트
+		{
+			Name = "TestWall_Front",
+			Role = "Wall",
+			Size = { X = 24, Y = 10, Z = 2 },
+			Position = { X = 0, Y = 5, Z = -16 },
+			Color = "#475569",
+			Material = "Concrete",
+		},
+		{
+			Name = "TestWall_Side",
+			Role = "Wall",
+			Size = { X = 2, Y = 10, Z = 24 },
+			Position = { X = -24, Y = 5, Z = 0 },
+			Color = "#475569",
+			Material = "Concrete",
+		},
+		-- 엄폐물 2개
+		{
+			Name = "TestCover_A",
+			Role = "Cover",
+			Size = { X = 6, Y = 5, Z = 6 },
+			Position = { X = 12, Y = 2.5, Z = 6 },
+			Color = "#0EA5E9",
+			Material = "SmoothPlastic",
+		},
+		{
+			Name = "TestCover_B",
+			Role = "Cover",
+			Size = { X = 8, Y = 3, Z = 4 },
+			Position = { X = -10, Y = 1.5, Z = 10 },
+			Color = "#22D3EE",
+			Material = "SmoothPlastic",
+		},
+		-- 경계벽 4개: 바닥 가장자리(밖으로 떨어지지 않게)
+		{
+			Name = "TestBoundary_North",
+			Role = "Boundary",
+			Size = { X = 96, Y = 12, Z = 2 },
+			Position = { X = 0, Y = 6, Z = -47 },
+			Color = "#1E293B",
+			Material = "Concrete",
+		},
+		{
+			Name = "TestBoundary_South",
+			Role = "Boundary",
+			Size = { X = 96, Y = 12, Z = 2 },
+			Position = { X = 0, Y = 6, Z = 47 },
+			Color = "#1E293B",
+			Material = "Concrete",
+		},
+		{
+			Name = "TestBoundary_West",
+			Role = "Boundary",
+			Size = { X = 2, Y = 12, Z = 96 },
+			Position = { X = -47, Y = 6, Z = 0 },
+			Color = "#1E293B",
+			Material = "Concrete",
+		},
+		{
+			Name = "TestBoundary_East",
+			Role = "Boundary",
+			Size = { X = 2, Y = 12, Z = 96 },
+			Position = { X = 47, Y = 6, Z = 0 },
+			Color = "#1E293B",
+			Material = "Concrete",
+		},
+	},
+}
+
+Config.TestZone = TestZone
+Config.TestZonePartRoles = { "Wall", "Cover", "Boundary" }
+Config.TestZoneMaterials = { "Concrete", "SmoothPlastic", "Plastic", "Metal" }
+
+-- ────────────────────────────────────────────────────────────────
 -- 6. UI · 입력 기본 설정 (모바일 우선)
 --    · 색상은 "#RRGGBB" 문자열, 실제 Color3 변환은 클라이언트에서 합니다.
 -- ────────────────────────────────────────────────────────────────
@@ -433,6 +587,13 @@ type UIConfig = {
 	TouchButtonSize: number,
 	TouchButtonGap: number,
 	JoystickRadius: number,
+	-- 2단계: 모바일 터치 버튼·대시 상태 색상
+	TouchButtonColor: string,
+	JumpButtonColor: string,
+	DashButtonColor: string,
+	TouchButtonDisabledColor: string,
+	CooldownOverlayColor: string,
+	JoystickKnobSize: number,
 }
 
 local UI: UIConfig = {
@@ -450,9 +611,16 @@ local UI: UIConfig = {
 	Font = "GothamBold",
 
 	SafeAreaPadding = 16, -- 노치·화면 가장자리 여백
-	TouchButtonSize = 72, -- 모바일 터치 버튼 한 변(px)
+	TouchButtonSize = 72, -- 모바일 터치 버튼 한 변(px) — 64px 이상
 	TouchButtonGap = 12,
 	JoystickRadius = 56,
+
+	TouchButtonColor = "#1E293B",
+	JumpButtonColor = "#22D3EE",
+	DashButtonColor = "#F59E0B",
+	TouchButtonDisabledColor = "#475569",
+	CooldownOverlayColor = "#020617",
+	JoystickKnobSize = 48,
 }
 
 Config.UI = UI
@@ -463,6 +631,7 @@ type DesktopInput = {
 	MoveLeft: { string },
 	MoveRight: { string },
 	Jump: { string },
+	Sprint: { string },
 	Dash: { string },
 	Shield: { string },
 	Fire: { string },
@@ -494,7 +663,8 @@ local Input: InputConfig = {
 		MoveLeft = { "A", "Left" },
 		MoveRight = { "D", "Right" },
 		Jump = { "Space" },
-		Dash = { "LeftShift", "Q" },
+		Sprint = { "LeftShift", "RightShift" },
+		Dash = { "Q" },
 		Shield = { "E" },
 		Fire = { "MouseButton1" },
 		SwitchWeapon = { "1", "2", "3" },
@@ -502,6 +672,7 @@ local Input: InputConfig = {
 	Mobile = {
 		UseVirtualJoystick = true,
 		UseTouchButtons = true,
+		-- 아래 4개는 3~4단계(무기·실드)에서 쓸 예약 플래그입니다. 2단계에서는 조이스틱·점프·대시 버튼만 만듭니다.
 		FireButton = true,
 		DashButton = true,
 		ShieldButton = true,
@@ -509,7 +680,7 @@ local Input: InputConfig = {
 		TouchButtonSize = UI.TouchButtonSize,
 		JoystickRadius = UI.JoystickRadius,
 	},
-	MaxActionsPerSecond = 20,
+	MaxActionsPerSecond = MaxActionsPerSecond,
 }
 
 Config.Input = Input
@@ -619,13 +790,38 @@ function Config.validate(): (boolean, { string })
 	check(isPositive(Energy.ShieldDurationSeconds), "Energy.ShieldDurationSeconds는 양수여야 합니다.")
 	check(Energy.ShieldCooldownSeconds >= 0, "Energy.ShieldCooldownSeconds는 0 이상이어야 합니다.")
 
-	-- 캐릭터
+	-- 이동 (Movement)
+	check(isPositive(Movement.WalkSpeed), "Movement.WalkSpeed는 양수여야 합니다.")
+	check(isPositive(Movement.SprintSpeed), "Movement.SprintSpeed는 양수여야 합니다.")
+	check(Movement.SprintSpeed > Movement.WalkSpeed, "Movement.SprintSpeed는 WalkSpeed보다 커야 합니다.")
+	check(isPositive(Movement.JumpPower), "Movement.JumpPower는 양수여야 합니다.")
+	check(type(Movement.UseJumpPower) == "boolean", "Movement.UseJumpPower는 boolean이어야 합니다.")
+	check(Movement.AirControl >= 0 and Movement.AirControl <= 1, "Movement.AirControl은 0~1 사이 참고값이어야 합니다.")
+
+	-- 펄스 대시 (Dash) — 에너지 소모는 Energy.DashCost를 참조합니다(중복 정의 금지).
+	check(isPositive(Dash.Speed), "Dash.Speed는 양수여야 합니다.")
+	check(Dash.Speed > Movement.SprintSpeed, "Dash.Speed는 SprintSpeed보다 빨라야 합니다.")
+	check(isPositive(Dash.Duration), "Dash.Duration은 양수여야 합니다.")
+	check(isPositive(Dash.Cooldown), "Dash.Cooldown은 양수여야 합니다.")
+	check(Dash.Cooldown > Dash.Duration, "Dash.Cooldown은 Dash.Duration보다 길어야 합니다(대시 중 재사용 방지).")
+	check(Dash.WallRayPadding >= 0, "Dash.WallRayPadding은 0 이상이어야 합니다.")
+	check(type(Dash.AllowAirDash) == "boolean", "Dash.AllowAirDash는 boolean이어야 합니다.")
+	check(isPositive(Dash.RequestRateLimit), "Dash.RequestRateLimit은 양수여야 합니다.")
+	check(Dash.RequestRateLimit == Input.MaxActionsPerSecond, "Dash.RequestRateLimit은 Input.MaxActionsPerSecond와 같아야 합니다.")
+	check(Dash.MaxDirectionMagnitude > 1, "Dash.MaxDirectionMagnitude는 1보다 커야 합니다(단위 벡터 허용).")
+
+	-- 캐릭터 별칭 검사 (Movement · Dash와 같은 값인지)
 	check(isPositive(Character.BaseHealth), "Character.BaseHealth는 양수여야 합니다.")
 	check(isPositive(Character.WalkSpeed), "Character.WalkSpeed는 양수여야 합니다.")
 	check(isPositive(Character.JumpPower), "Character.JumpPower는 양수여야 합니다.")
+	check(Character.WalkSpeed == Movement.WalkSpeed, "Character.WalkSpeed가 Movement.WalkSpeed와 다릅니다.")
+	check(Character.JumpPower == Movement.JumpPower, "Character.JumpPower가 Movement.JumpPower와 다릅니다.")
 	check(isPositive(Character.DashDistanceStuds), "Character.DashDistanceStuds는 양수여야 합니다.")
 	check(isPositive(Character.DashDurationSeconds), "Character.DashDurationSeconds는 양수여야 합니다.")
 	check(isPositive(Character.DashCooldownSeconds), "Character.DashCooldownSeconds는 양수여야 합니다.")
+	check(Character.DashDurationSeconds == Dash.Duration, "Character.DashDurationSeconds가 Dash.Duration과 다릅니다.")
+	check(Character.DashCooldownSeconds == Dash.Cooldown, "Character.DashCooldownSeconds가 Dash.Cooldown과 다릅니다.")
+	check(math.abs(Character.DashDistanceStuds - Dash.Speed * Dash.Duration) < 1e-6, "Character.DashDistanceStuds가 Dash.Speed × Dash.Duration과 다릅니다.")
 	check(isPositive(Character.SpawnRespawnSeconds), "Character.SpawnRespawnSeconds는 양수여야 합니다.")
 
 	-- 외형
@@ -715,6 +911,40 @@ function Config.validate(): (boolean, { string })
 	end
 	check(Maps[Config.DefaultMap] ~= nil, "DefaultMap이 Maps에 없습니다: " .. tostring(Config.DefaultMap))
 
+	-- 2단계 테스트용 구역
+	check(isPositive(TestZone.FloorSize.X) and isPositive(TestZone.FloorSize.Y) and isPositive(TestZone.FloorSize.Z), "TestZone 바닥 크기는 양수여야 합니다.")
+	checkHexColor(issues, "TestZone.FloorColor", TestZone.FloorColor)
+	local floorHalfX = TestZone.FloorSize.X / 2
+	local floorHalfZ = TestZone.FloorSize.Z / 2
+	local floorTopY = TestZone.FloorPosition.Y + TestZone.FloorSize.Y / 2
+	check(math.abs(TestZone.SpawnPosition.X) <= floorHalfX and math.abs(TestZone.SpawnPosition.Z) <= floorHalfZ, "TestZone 스폰이 바닥 안에 있어야 합니다.")
+	check(TestZone.SpawnPosition.Y >= floorTopY, "TestZone 스폰은 바닥 윗면보다 위에 있어야 합니다.")
+	local validRoles: { [string]: boolean } = {}
+	for _, role in Config.TestZonePartRoles do
+		validRoles[role] = true
+	end
+	local validMaterials: { [string]: boolean } = {}
+	for _, materialName in Config.TestZoneMaterials do
+		validMaterials[materialName] = true
+	end
+	check(#TestZone.Parts >= 3, "TestZone에는 벽·엄폐물 등 파트가 최소 3개 필요합니다.")
+	local partCounts: { [string]: number } = {}
+	local partNames: { [string]: boolean } = {}
+	for _, part in TestZone.Parts do
+		check(#part.Name > 0 and not partNames[part.Name], "TestZone 파트 이름이 비었거나 중복됩니다: " .. tostring(part.Name))
+		partNames[part.Name] = true
+		check(validRoles[part.Role] == true, "TestZone 파트 " .. part.Name .. ": 알 수 없는 Role " .. tostring(part.Role))
+		partCounts[part.Role] = (partCounts[part.Role] or 0) + 1
+		check(isPositive(part.Size.X) and isPositive(part.Size.Y) and isPositive(part.Size.Z), "TestZone 파트 " .. part.Name .. ": Size는 양수여야 합니다.")
+		check(math.abs(part.Position.X) + part.Size.X / 2 <= floorHalfX + 1e-6, "TestZone 파트 " .. part.Name .. ": X가 바닥 범위를 벗어났습니다.")
+		check(math.abs(part.Position.Z) + part.Size.Z / 2 <= floorHalfZ + 1e-6, "TestZone 파트 " .. part.Name .. ": Z가 바닥 범위를 벗어났습니다.")
+		check(part.Position.Y - part.Size.Y / 2 >= TestZone.FloorPosition.Y, "TestZone 파트 " .. part.Name .. ": 바닥 아래로 내려갔습니다.")
+		checkHexColor(issues, "TestZone 파트 " .. part.Name .. " Color", part.Color)
+		check(validMaterials[part.Material] == true, "TestZone 파트 " .. part.Name .. ": 허용되지 않은 Material " .. tostring(part.Material))
+	end
+	check((partCounts["Wall"] or 0) >= 1, "TestZone에는 대시 벽 테스트용 Wall 파트가 최소 1개 필요합니다.")
+	check((partCounts["Cover"] or 0) >= 1, "TestZone에는 엄폐물 Cover 파트가 최소 1개 필요합니다.")
+
 	-- UI · 입력
 	check(isPositive(UI.MobileScale), "UI.MobileScale은 양수여야 합니다.")
 	check(isPositive(UI.DesktopScale), "UI.DesktopScale은 양수여야 합니다.")
@@ -725,11 +955,25 @@ function Config.validate(): (boolean, { string })
 	checkHexColor(issues, "UI.ShieldColor", UI.ShieldColor)
 	checkHexColor(issues, "UI.PanelColor", UI.PanelColor)
 	checkHexColor(issues, "UI.TextColor", UI.TextColor)
-	check(UI.TouchButtonSize >= 48, "UI.TouchButtonSize는 모바일에서 누르기 쉽게 48 이상이어야 합니다.")
+	checkHexColor(issues, "UI.TouchButtonColor", UI.TouchButtonColor)
+	checkHexColor(issues, "UI.JumpButtonColor", UI.JumpButtonColor)
+	checkHexColor(issues, "UI.DashButtonColor", UI.DashButtonColor)
+	checkHexColor(issues, "UI.TouchButtonDisabledColor", UI.TouchButtonDisabledColor)
+	checkHexColor(issues, "UI.CooldownOverlayColor", UI.CooldownOverlayColor)
+	check(UI.JoystickKnobSize > 0 and UI.JoystickKnobSize <= UI.JoystickRadius * 2, "UI.JoystickKnobSize가 조이스틱 크기 안에 있어야 합니다.")
+	check(UI.TouchButtonSize >= 64, "UI.TouchButtonSize는 손가락으로 누르기 쉽게 64 이상이어야 합니다.")
 	check(UI.TouchButtonGap >= 0 and UI.JoystickRadius > 0, "UI 터치 간격·조이스틱 반지름이 올바르지 않습니다.")
 	check(isPositive(Config.Input.MaxActionsPerSecond), "Input.MaxActionsPerSecond는 양수여야 합니다.")
+	check(#Config.Input.Desktop.Sprint >= 1, "Input.Desktop.Sprint 키가 비어 있습니다.")
+	check(#Config.Input.Desktop.Dash >= 1, "Input.Desktop.Dash 키가 비어 있습니다.")
 	for _, key in Config.Input.Desktop.Fire do
 		check(#key > 0, "Input.Desktop.Fire에 빈 키 이름이 있습니다.")
+	end
+	-- Sprint와 Dash에 같은 키가 들어가면 Shift를 눌렀을 때 대시까지 나가므로 막습니다.
+	for _, sprintKey in Config.Input.Desktop.Sprint do
+		for _, dashKey in Config.Input.Desktop.Dash do
+			check(sprintKey ~= dashKey, "Input.Desktop.Sprint와 Dash에 같은 키가 있습니다: " .. sprintKey)
+		end
 	end
 
 	-- 저장 데이터 기본값
@@ -769,7 +1013,7 @@ return Config
 
 local Constants = {}
 
-Constants.Version = "0.1.0-phase1"
+Constants.Version = "0.2.0-phase2"
 
 -- ────────────────────────────────────────────────────────────────
 -- Remote 이름
@@ -836,6 +1080,7 @@ Constants.Team = {
 
 Constants.Actions = {
 	Dash = "Dash",
+	Sprint = "Sprint", -- 2단계: 달리기 시작/해제 (payload.sprinting = boolean)
 	Shield = "Shield",
 	Fire = "Fire",
 	SwitchWeapon = "SwitchWeapon",
@@ -856,11 +1101,14 @@ Constants.Attributes = {
 	TeamId = "Pulse_TeamId",
 	WeaponId = "Pulse_WeaponId",
 	IsAlive = "Pulse_IsAlive",
+	Sprinting = "Pulse_Sprinting",
+	Dashing = "Pulse_Dashing",
 
 	-- 맵 파트에 붙는 값
 	ZoneId = "Pulse_ZoneId",
 	ZoneRegen = "Pulse_ZoneRegen",
 	SpawnIndex = "Pulse_SpawnIndex",
+	TestZonePart = "Pulse_TestZonePart",
 }
 
 Constants.Tags = {
@@ -869,6 +1117,8 @@ Constants.Tags = {
 	SpawnPoint = "Pulse_SpawnPoint",
 	Cover = "Pulse_Cover",
 	SecondFloor = "Pulse_SecondFloor",
+	TestZone = "Pulse_TestZone",
+	TestWall = "Pulse_TestWall",
 }
 
 -- ────────────────────────────────────────────────────────────────
@@ -895,22 +1145,27 @@ Constants.Errors = {
 	Accepted = "ACCEPTED",
 	UnknownAction = "UNKNOWN_ACTION",
 	InvalidPayload = "INVALID_PAYLOAD",
+	InvalidDirection = "INVALID_DIRECTION", -- 2단계: 방향 벡터가 NaN/Inf/0/과대 길이/수직 전용
 	RateLimited = "RATE_LIMITED",
 	NotInMatch = "NOT_IN_MATCH",
 	Dead = "DEAD",
+	NoCharacter = "NO_CHARACTER", -- 2단계: 캐릭터/Humanoid/HumanoidRootPart가 아직 없음
 	NotEnoughEnergy = "NOT_ENOUGH_ENERGY",
 	OnCooldown = "ON_COOLDOWN",
+	AlreadyDashing = "ALREADY_DASHING", -- 2단계: 대시가 이미 진행 중
+	DashBlocked = "DASH_BLOCKED", -- 2단계: 바로 앞에 벽이 있어 안전 거리를 확보할 수 없음
+	AirDashDisabled = "AIR_DASH_DISABLED", -- 2단계: 공중 대시가 설정으로 꺼져 있음
 	InvalidWeapon = "INVALID_WEAPON",
 	BadPlayerCount = "BAD_PLAYER_COUNT",
 	AlreadyRunning = "ALREADY_RUNNING",
 	NotRunning = "NOT_RUNNING",
 	ServerOnly = "SERVER_ONLY",
-	-- 1단계 뼈대: 요청 수신 경로는 연결됐지만 실제 처리는 2단계에서 붙습니다.
+	-- 아직 구현하지 않은 Action(Shield·Fire·SwitchWeapon 등)에는 이 코드로 응답합니다.
 	NotImplemented = "NOT_IMPLEMENTED_PHASE_2",
 }
 
 Constants.Limits = {
-	-- 1인당 초당 요청 상한 (2단계에서 서버가 검사). Config.Input.MaxActionsPerSecond와 같은 값을 씁니다.
+	-- 1인당 초당 요청 상한 (서버가 토큰 버킷으로 검사). Config.Input.MaxActionsPerSecond · Config.Dash.RequestRateLimit와 같은 값을 씁니다.
 	ActionBurstCapacity = 20,
 	ActionRefillPerSecond = 20,
 }
@@ -1143,9 +1398,12 @@ export type TeamId = "Free" | "TeamA" | "TeamB"
 
 export type MatchPhase = "Idle" | "Waiting" | "Starting" | "InProgress" | "Ended"
 
+export type MovementMode = "Walking" | "Sprinting" | "Dashing" | "Airborne"
+
 -- 클라이언트 → 서버로 보낼 수 있는 요청 종류 (Constants.Actions와 이름이 같습니다)
 export type ActionName =
 	"Dash"
+	| "Sprint"
 	| "Shield"
 	| "Fire"
 	| "SwitchWeapon"
@@ -1289,6 +1547,10 @@ export type ActionResponse = {
 	code: string,
 	action: string?,
 	message: string?,
+	distance: number?,
+	dashCooldownRemaining: number?,
+	energy: number?,
+	maxEnergy: number?,
 }
 
 -- 클라이언트가 보내는 "의도" — 서버가 반드시 검증한 뒤에만 처리합니다.
@@ -1301,8 +1563,36 @@ export type FireIntent = {
 }
 
 export type DashIntent = {
-	direction: Vector3,
+	-- 방향은 클라이언트가 보낸 표({ X, Y, Z })입니다. 서버는 이 값을 그대로 믿지 않고
+	-- 유한한 수인지 · 길이가 너무 크지 않은지(과대 길이) 확인한 뒤 수평 단위 벡터로 정규화합니다.
+	direction: Vec3,
 	clientTime: number,
+}
+
+export type SprintIntent = {
+	sprinting: boolean,
+	clientTime: number,
+}
+
+-- 서버 → 클라이언트 PlayerStateChanged 로 실려 가는 상태 (2단계 확장)
+export type PlayerStateUpdate = {
+	userId: number,
+	energy: number,
+	maxEnergy: number,
+	shieldActive: boolean,
+	sprinting: boolean?,
+	dashing: boolean?,
+	moveMode: string?,
+	dashCooldownRemaining: number?,
+}
+
+-- 서버 MovementService가 돌려주는 이동 상태 스냅샷 (서버 전용)
+export type MovementSnapshot = {
+	Sprinting: boolean,
+	Dashing: boolean,
+	MoveMode: string,
+	DashCooldownRemaining: number,
+	Airborne: boolean,
 }
 
 export type CombatFeedback = {
@@ -1360,19 +1650,27 @@ return Types
 	부팅 순서
 	  1) Config.validate() — 수치 정합성 검사 (문제가 있으면 서버 시작을 멈추고 경고)
 	  2) Net.ensureAllRemotes() — ReplicatedStorage.PulseRemotes 안에 Remote 준비
-	  3) 서비스 초기화: Data → Map → Energy → Match → Combat
-	  4) 상태 변경 → 클라이언트 알림(RemoteEvent) 연결
-	  5) 플레이어 입장/퇴장 처리 (1단계: 메모리 프로필만 준비)
-	  6) ActionRequest 수신 경로 연결 (1단계: 형식 검사 후 "2단계 예정" 응답)
+	  3) 서비스 초기화: Data → Map(2단계 테스트용 구역 생성) → Energy → Movement → Match → Combat
+	  4) 상태 변경 → 클라이언트 알림(RemoteEvent) 연결 + Heartbeat 주기 루프
+	       · MovementService.step(dt)     — 진행 중인 대시 이동
+	       · EnergyService.update(dt, …)  — 대시 후 2.5초 지연 뒤 10/s 자동 충전(충전 구역은 매치 진행 중에만 가산)
+	       · MatchService.tick(dt)        — 매치 남은 시간
+	  5) 플레이어 입장/퇴장·캐릭터 스폰 처리 — 첫 스폰·부활 시 이동 상태/에너지 초기화
+	  6) ActionRequest 수신 → 검증 → Dash / Sprint / RequestState 처리 (Shield·Fire·SwitchWeapon은 3~4단계 예정)
 	  7) Net.setServerReady(true) — 클라이언트에게 준비 완료 신호
 
-	1단계에서는 게임 플레이 로직(전투·매치 진행·이동)을 실행하지 않습니다.
+	2단계에서 실제로 동작하는 것
+	  · 달리기(Sprint): 요청 boolean을 서버가 검증해 Humanoid.WalkSpeed를 16 ↔ 22로 전환(대시 중에는 덮어쓰지 않음)
+	  · 펄스 대시(Dash): MovementService가 에너지 25 · 쿨다운 1.1초 · 중복 대시 · 생존 · 방향 · 벽 레이캐스트를
+	    모두 검증한 뒤에만 EnergyService로 25를 차감하고 서버에서 이동을 적용합니다.
+	  · RequestState: 현재 에너지·이동 상태 스냅샷 응답(1단계 연결 확인 핸드셰이크 유지)
+
 	자식 ModuleScript:
-	    DataService · MapService · EnergyService · MatchService · CombatService
+	    DataService · MapService · EnergyService · MovementService · MatchService · CombatService
 ]]
 
 local Players = game:GetService("Players")
-
+local RunService = game:GetService("RunService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Config = require(ReplicatedStorage.PulseShared.Config)
 local Constants = require(ReplicatedStorage.PulseShared.Constants)
@@ -1381,6 +1679,7 @@ local Net = require(ReplicatedStorage.PulseShared.Net)
 local DataService = require(script:WaitForChild("DataService"))
 local MapService = require(script:WaitForChild("MapService"))
 local EnergyService = require(script:WaitForChild("EnergyService"))
+local MovementService = require(script:WaitForChild("MovementService"))
 local MatchService = require(script:WaitForChild("MatchService"))
 local CombatService = require(script:WaitForChild("CombatService"))
 
@@ -1407,31 +1706,104 @@ local matchStateChanged = Net.ensureRemoteEvent(Constants.Remotes.Events.MatchSt
 local playerStateChanged = Net.ensureRemoteEvent(Constants.Remotes.Events.PlayerStateChanged)
 
 -- ────────────────────────────── 3) 서비스 초기화 ──────────────────────────────
--- 순서 중요: Data(플레이어 데이터) → Map(맵 정보) → Energy(에너지) → Match(매치) → Combat(전투 검증)
+-- 순서 중요: Data(플레이어 데이터) → Map(맵 정보·테스트 구역) → Energy(에너지) → Movement(이동·대시) → Match → Combat
 
 DataService.init()
 MapService.init()
 EnergyService.init()
+MovementService.init()
 MatchService.init()
 CombatService.init()
 
 -- ────────────────────────────── 4) 상태 변경 → 클라이언트 알림 ──────────────────────────────
 
-EnergyService.setNotifier(function(player: Player, entry: any)
+-- 서버가 가진 에너지·이동 상태를 한 번에 묶어 PlayerStateChanged로 보냅니다.
+-- (클라이언트는 이 값으로 HUD 에너지 바·대시 쿨다운·이동 상태를 표시만 합니다.)
+local function sendPlayerState(player: Player): ()
+	local entry = EnergyService.get(player)
+	if entry == nil then
+		return
+	end
+	local snapshot = MovementService.getSnapshot(player, os.clock())
+
+	-- 서버 값 확인용 속성 (Studio Explorer에서도 보임)
+	player:SetAttribute(Constants.Attributes.Energy, entry.Current)
+	player:SetAttribute(Constants.Attributes.MaxEnergy, entry.Max)
+	player:SetAttribute(Constants.Attributes.ShieldActive, entry.ShieldActive)
+	player:SetAttribute(Constants.Attributes.Sprinting, snapshot.Sprinting)
+	player:SetAttribute(Constants.Attributes.Dashing, snapshot.Dashing)
+
 	playerStateChanged:FireClient(player, {
 		userId = player.UserId,
 		energy = entry.Current,
 		maxEnergy = entry.Max,
 		shieldActive = entry.ShieldActive,
+		sprinting = snapshot.Sprinting,
+		dashing = snapshot.Dashing,
+		moveMode = snapshot.MoveMode,
+		airborne = snapshot.Airborne,
+		dashCooldownRemaining = snapshot.DashCooldownRemaining,
 	})
+end
+
+EnergyService.setNotifier(function(player: Player, _entry: any)
+	sendPlayerState(player)
+end)
+
+MovementService.setNotifier(function(player: Player, _snapshot: any)
+	sendPlayerState(player)
 end)
 
 MatchService.onChanged(function(matchState: any)
 	matchStateChanged:FireAllClients(matchState)
 end)
 
+-- ────────────────────────────── 4-1) Heartbeat 주기 루프 ──────────────────────────────
+
+RunService.Heartbeat:Connect(function(deltaSeconds: number)
+	if deltaSeconds <= 0 then
+		return
+	end
+
+	-- 진행 중인 대시 이동 (서버가 CFrame을 직접 옮김)
+	MovementService.step(deltaSeconds)
+
+	for _, player in Players:GetPlayers() do
+		local entry = EnergyService.get(player)
+		if entry == nil then
+			continue
+		end
+
+		-- 충전 구역 추가 회복은 GRID 맵·매치가 실제로 도는 동안에만 적용합니다.
+		-- (2단계 테스트용 구역은 GRID 충전 구역 좌표와 무관하게 자동 충전 10/s만 적용)
+		local inZone = false
+		local zoneRegenPerSecond: number? = nil
+		if MatchService.getPhase() == Constants.MatchPhase.InProgress then
+			local character = player.Character
+			local root = if character ~= nil then character:FindFirstChild("HumanoidRootPart") else nil
+			if root ~= nil and root:IsA("BasePart") then
+				local zone = MapService.findEnergyZone((root :: BasePart).Position)
+				if zone ~= nil then
+					inZone = true
+					zoneRegenPerSecond = zone.RegenPerSecond
+				end
+			end
+		end
+
+		EnergyService.update(player, deltaSeconds, inZone, zoneRegenPerSecond)
+	end
+
+	MatchService.tick(deltaSeconds)
+end)
+
 -- ────────────────────────────── 5) 플레이어 입장 / 퇴장 ──────────────────────────────
--- 1단계: DataStore를 부르지 않고 메모리 프로필만 준비합니다. (실제 저장·불러오기는 2단계)
+-- 데이터는 1단계처럼 메모리 프로필만 준비합니다(DataStore 실연동은 5단계 예정).
+
+local function onCharacterSpawned(player: Player): ()
+	MovementService.onCharacterAdded(player)
+	EnergyService.resetForRespawn(player)
+	log("캐릭터 스폰 준비 — " .. player.Name .. " (걷기 " .. tostring(Config.Movement.WalkSpeed) .. ", 점프 " .. tostring(Config.Movement.JumpPower) .. ")")
+end
 
 local function onPlayerAdded(player: Player): ()
 	if DataService.getProfile(player) ~= nil then
@@ -1439,11 +1811,21 @@ local function onPlayerAdded(player: Player): ()
 	end
 	local profile = DataService.loadProfile(player)
 	EnergyService.ensure(player)
+	MovementService.ensure(player)
+
+	if player.Character ~= nil then
+		onCharacterSpawned(player)
+	end
+	player.CharacterAdded:Connect(function(_character: Model)
+		onCharacterSpawned(player)
+	end)
+
 	log("플레이어 준비 완료 — " .. player.Name .. " (펄스 색상 " .. tostring(profile.PulseColor) .. ")")
 end
 
 local function onPlayerRemoving(player: Player): ()
 	MatchService.unregisterPlayer(player)
+	MovementService.remove(player)
 	EnergyService.remove(player)
 	DataService.releaseProfile(player)
 end
@@ -1454,20 +1836,113 @@ for _, existingPlayer in Players:GetPlayers() do
 	onPlayerAdded(existingPlayer)
 end
 
--- ────────────────────────────── 6) 요청 수신 경로 ──────────────────────────────
--- 1단계: 클라이언트 요청이 서버까지 도착하는 경로만 연결합니다.
--- 실제 처리(대시·실드·발사·무기 변경)는 2단계에서 CombatService 등으로 분배합니다.
+-- ────────────────────────────── 6) 요청 수신 · 검증 · 분배 ──────────────────────────────
+
+local function respond(player: Player, response: { [string]: any }): ()
+	actionResponse:FireClient(player, response)
+end
+
+-- payload.direction({X,Y,Z})을 숫자 표로 꺼냅니다. 없으면 (nil, true) → 서버가 캐릭터 정면으로 대체.
+-- 반환: (방향 표 또는 nil, 형식이 올바른지)
+local function readDirection(payload: any): (any?, boolean)
+	if type(payload) ~= "table" then
+		return nil, false
+	end
+	local raw = payload.direction
+	if raw == nil then
+		return nil, true
+	end
+	if type(raw) ~= "table" then
+		return nil, false
+	end
+	local x, y, z = raw.X, raw.Y, raw.Z
+	if type(x) ~= "number" or type(y) ~= "number" or type(z) ~= "number" then
+		return nil, false
+	end
+	return { X = x, Y = y, Z = z }, true
+end
+
+local KNOWN_ACTIONS: { [string]: boolean } = {
+	[Constants.Actions.Dash] = true,
+	[Constants.Actions.Sprint] = true,
+	[Constants.Actions.Shield] = true,
+	[Constants.Actions.Fire] = true,
+	[Constants.Actions.SwitchWeapon] = true,
+}
 
 actionRequest.OnServerEvent:Connect(function(player: Player, request: any)
+	-- 1) 형식 검사
 	if type(request) ~= "table" or type(request.action) ~= "string" then
-		actionResponse:FireClient(player, { ok = false, code = Constants.Errors.InvalidPayload })
+		respond(player, { ok = false, code = Constants.Errors.InvalidPayload })
 		return
 	end
-	actionResponse:FireClient(player, {
-		ok = false,
-		code = Constants.Errors.NotImplemented,
-		action = request.action,
-	})
+	local action = request.action
+	local payload = request.payload
+	if payload ~= nil and type(payload) ~= "table" then
+		respond(player, { ok = false, code = Constants.Errors.InvalidPayload, action = action })
+		return
+	end
+
+	-- 2) RequestState: 1단계부터 이어진 연결 확인 핸드셰이크(속도 제한 예외). 현재 상태 스냅샷을 돌려줍니다.
+	if action == Constants.Actions.RequestState then
+		local entry = EnergyService.ensure(player)
+		sendPlayerState(player)
+		respond(player, {
+			ok = true,
+			code = Constants.Errors.Ok,
+			action = action,
+			energy = entry.Current,
+			maxEnergy = entry.Max,
+		})
+		return
+	end
+
+	-- 3) 허용된 Action인지
+	if not KNOWN_ACTIONS[action] then
+		respond(player, { ok = false, code = Constants.Errors.UnknownAction, action = action })
+		return
+	end
+
+	-- 4) 요청 속도 제한 — 대시는 MovementService.requestDash 내부의 대시 전용 버킷으로 제한합니다.
+	if action ~= Constants.Actions.Dash then
+		if not MovementService.checkRateLimit(player) then
+			respond(player, { ok = false, code = Constants.Errors.RateLimited, action = action })
+			return
+		end
+	end
+
+	-- 5) 대시
+	if action == Constants.Actions.Dash then
+		local direction, directionOk = readDirection(payload)
+		if not directionOk then
+			respond(player, { ok = false, code = Constants.Errors.InvalidDirection, action = action })
+			return
+		end
+		local ok, code, info = MovementService.requestDash(player, direction)
+		respond(player, {
+			ok = ok,
+			code = code,
+			action = action,
+			distance = if info ~= nil then info.distance else nil,
+			dashCooldownRemaining = MovementService.getDashCooldownRemaining(player),
+		})
+		return
+	end
+
+	-- 6) 달리기 (Shift 누름/뗌)
+	if action == Constants.Actions.Sprint then
+		local sprinting = if payload ~= nil then payload.sprinting else nil
+		if type(sprinting) ~= "boolean" then
+			respond(player, { ok = false, code = Constants.Errors.InvalidPayload, action = action })
+			return
+		end
+		local ok, code = MovementService.setSprint(player, sprinting)
+		respond(player, { ok = ok, code = code, action = action })
+		return
+	end
+
+	-- 7) Shield · Fire · SwitchWeapon: 3~4단계에서 구현 예정
+	respond(player, { ok = false, code = Constants.Errors.NotImplemented, action = action })
 end)
 
 -- ────────────────────────────── 7) 안전 종료 ──────────────────────────────
@@ -1476,6 +1951,7 @@ game:BindToClose(function()
 	log("서버 종료 — 플레이어 상태 정리")
 	for _, player in Players:GetPlayers() do
 		MatchService.unregisterPlayer(player)
+		MovementService.remove(player)
 		EnergyService.remove(player)
 		DataService.releaseProfile(player)
 	end
@@ -1485,9 +1961,23 @@ end)
 
 Net.setServerReady(true)
 log(
-	"1단계 구조 초기화 완료 — PULSE v"
+	"2단계 초기화 완료 — PULSE v"
 		.. Config.Version
-		.. " / 무기 "
+		.. " / 걷기 "
+		.. tostring(Config.Movement.WalkSpeed)
+		.. " · 달리기 "
+		.. tostring(Config.Movement.SprintSpeed)
+		.. " · 점프 "
+		.. tostring(Config.Movement.JumpPower)
+		.. " / 대시 "
+		.. tostring(Config.Dash.Speed)
+		.. " studs/s × "
+		.. tostring(Config.Dash.Duration)
+		.. "초 (에너지 "
+		.. tostring(Config.Energy.DashCost)
+		.. ", 쿨다운 "
+		.. tostring(Config.Dash.Cooldown)
+		.. "초) / 무기 "
 		.. tostring(#Config.WeaponOrder)
 		.. "종 / 모드 "
 		.. tostring(#Config.ModeOrder)
@@ -1529,6 +2019,7 @@ local Types = require(ReplicatedStorage.PulseShared.Types)
 
 local EnergyService = require(script.Parent.EnergyService)
 local MatchService = require(script.Parent.MatchService)
+local MovementService = require(script.Parent.MovementService)
 
 local CombatService = {}
 
@@ -1572,7 +2063,7 @@ function CombatService.init(): ()
 			.. tostring(#Config.WeaponOrder)
 			.. "종("
 			.. table.concat(Config.WeaponOrder, ", ")
-			.. "), 1단계에서는 요청 검증과 에너지 소모까지만 수행합니다."
+			.. "), 발사·명중·피해는 3단계에서 구현합니다(대시는 MovementService가 담당)."
 	)
 end
 
@@ -1629,17 +2120,13 @@ function CombatService.requestShot(player: Player, weaponId: string): (boolean, 
 	return true, Constants.Errors.Accepted
 end
 
--- 대시 요청 처리 뼈대: 매치 진행 중 + 생존 + 에너지 25 확인 후 소모.
--- 실제 대시 이동(속도·방향·벽 통과 방지)은 2단계 이동 시스템이 서버에서 처리합니다.
-function CombatService.requestDash(player: Player): (boolean, string)
-	local canAct, actCode = rejectIfCannotAct(player)
-	if not canAct then
-		return false, actCode
-	end
-	if not EnergyService.spendDash(player) then
-		return false, Constants.Errors.NotEnoughEnergy
-	end
-	return true, Constants.Errors.Accepted
+-- 대시 요청: 2단계부터 실제 구현은 MovementService.requestDash가 담당합니다.
+-- (기존 호출부 호환을 위해 이 함수는 MovementService에 그대로 넘깁니다.
+--  direction을 주지 않으면 서버가 캐릭터 정면 방향으로 대시합니다.)
+-- 반환: (성공 여부, 응답 코드)
+function CombatService.requestDash(player: Player, direction: any): (boolean, string)
+	local ok, code = MovementService.requestDash(player, direction)
+	return ok, code
 end
 
 -- 실드 요청 처리 뼈대: 매치 진행 중 + 생존 + 에너지 40 확인 후 활성화.
@@ -1827,7 +2314,7 @@ function DataService.init(): ()
 	print(
 		"[PulseServer] DataService 초기화 — 저장 스키마 v"
 			.. tostring(Constants.DataStore.SchemaVersion)
-			.. ", 1단계에서는 메모리 프로필만 사용합니다(DataStore 실연동은 2단계)."
+			.. ", 아직은 메모리 프로필만 사용합니다(DataStore 실연동은 5단계 예정)."
 	)
 end
 
@@ -1859,13 +2346,13 @@ function DataService.setPulseColor(player: Player, hex: string): boolean
 	return true
 end
 
--- 퇴장 시 메모리에서 정리합니다. (1단계에서는 저장하지 않음 — 2단계에서 saveToStore 호출)
+-- 퇴장 시 메모리에서 정리합니다. (아직 저장하지 않음 — DataStore 실연동은 5단계에서 saveToStore 호출)
 function DataService.releaseProfile(player: Player): ()
 	profiles[player.UserId] = nil
 end
 
 -- ────────────────────────────────────────────────────────────────
--- DataStore 래퍼 (2단계에서 loadProfile / releaseProfile에 연결)
+-- DataStore 래퍼 (5단계에서 loadProfile / releaseProfile에 연결)
 -- ────────────────────────────────────────────────────────────────
 
 -- 반환: (성공 여부, 값 또는 오류)
@@ -1938,10 +2425,17 @@ return DataService
 	    Config.Energy 수치 그대로 수행합니다.
 	  · 값이 바뀌면 setNotifier로 등록한 함수(서버 부트스트랩이 RemoteEvent 전송을 연결)를 부릅니다.
 
-	1단계에서 하지 않는 일 (2단계)
-	  · 매 프레임/주기 루프를 돌려 실제로 update()를 호출하는 것 (서버 부트스트랩에서 연결)
-	  · 클라이언트 요청 검증·속도 제한 (CombatService · init.server에서 연결)
-	  · 대시 이동·실드 이펙트 같은 실제 게임 동작
+	2단계에서 붙인 것
+	  · init.server.luau의 Heartbeat 루프가 매 프레임 update()를 호출해
+	    대시(25) 소모 후 2.5초 지연 뒤 10/s로 실제 자동 충전을 돌립니다.
+	  · MovementService가 대시 시 spendDash로 에너지 25를 차감합니다(서버 검증 통과 후에만).
+	  · 자동 충전(update)은 소수점이 바뀔 때마다 매 프레임 알림을 보내지 않고,
+	    표시 반올림 값이나 실드 상태가 바뀔 때만 알림을 보냅니다(RemoteEvent 폭주 방지).
+	  · 테스트/재현을 위해 소모·충전 함수가 선택적 atTime(기준 시각)을 받을 수 있습니다.
+
+	2단계에서도 하지 않는 일 (3~4단계)
+	  · 실드 데미지 규칙·충전 구역 실제 맵 파트 연동(GRID 본구현)
+	  · 클라이언트 요청 검증·속도 제한 (init.server · MovementService에서 연결)
 
 	원칙
 	  · 클라이언트는 에너지를 직접 바꿀 수 없습니다. 모든 변경은 서버의 이 모듈을 통해서만 일어납니다.
@@ -2063,7 +2557,8 @@ function EnergyService.canSpend(player: Player, cost: number): boolean
 end
 
 -- cost만큼 소모합니다. 부족하면 false를 돌려주고 아무것도 바꾸지 않습니다.
-function EnergyService.spend(player: Player, cost: number): boolean
+-- atTime을 주면 그 시각을 "마지막 소모 시각"으로 기록합니다(테스트·재현용, 없으면 os.clock()).
+function EnergyService.spend(player: Player, cost: number, atTime: number?): boolean
 	if cost <= 0 or cost ~= cost then
 		return false
 	end
@@ -2072,18 +2567,18 @@ function EnergyService.spend(player: Player, cost: number): boolean
 		return false
 	end
 	entry.Current = clampEnergy(entry.Current - cost)
-	entry.LastSpentAt = now()
+	entry.LastSpentAt = if atTime ~= nil then atTime else now()
 	notify(player, entry)
 	return true
 end
 
--- 대시 1회: 에너지 25를 소모합니다. (실제 이동은 2단계 이동 시스템이 처리)
+-- 대시 1회: 에너지 25를 소모합니다. (실제 이동은 MovementService가 처리)
 function EnergyService.canDash(player: Player): boolean
 	return EnergyService.canSpend(player, Config.Energy.DashCost)
 end
 
-function EnergyService.spendDash(player: Player): boolean
-	return EnergyService.spend(player, Config.Energy.DashCost)
+function EnergyService.spendDash(player: Player, atTime: number?): boolean
+	return EnergyService.spend(player, Config.Energy.DashCost, atTime)
 end
 
 -- 실드: 에너지 40을 소모하고 ShieldDurationSeconds 동안 유지됩니다.
@@ -2094,12 +2589,12 @@ function EnergyService.canActivateShield(player: Player): boolean
 	return EnergyService.canSpend(player, Config.Energy.ShieldCost)
 end
 
-function EnergyService.activateShield(player: Player): boolean
+function EnergyService.activateShield(player: Player, atTime: number?): boolean
 	local entry = EnergyService.ensure(player)
 	if EnergyService.isShieldActive(player) then
 		return false
 	end
-	if not EnergyService.spend(player, Config.Energy.ShieldCost) then
+	if not EnergyService.spend(player, Config.Energy.ShieldCost, atTime) then
 		return false
 	end
 	entry.ShieldActive = true
@@ -2128,12 +2623,14 @@ function EnergyService.deactivateShield(player: Player): ()
 	notify(player, entry)
 end
 
--- 서버 주기 루프가 부르는 자동 충전 갱신 뼈대.
+-- 서버 주기 루프(Heartbeat)가 부르는 자동 충전 갱신.
 --   · 실드 유지 시간이 끝났으면 실드를 끕니다.
---   · 마지막 소모 후 AutoRegenDelaySeconds가 지났으면 AutoRegenPerSecond만큼 회복합니다.
+--   · 마지막 소모 후 AutoRegenDelaySeconds(2.5초)가 지났으면 AutoRegenPerSecond(10/s)만큼 회복합니다.
+--     지연 경계를 넘는 프레임에서는 지연이 끝난 뒤의 시간만큼만 회복합니다(부분 회복).
 --   · inZone이면 구역의 추가 회복량(zoneRegenPerSecond, 없으면 Config.Energy.ZoneRegenPerSecond)을 더합니다.
+--   · 알림은 실드 상태나 표시 반올림(정수) 에너지가 바뀔 때만 보냅니다.
 -- 반환: 갱신된 상태(플레이어 표가 없으면 nil).
-function EnergyService.update(player: Player, deltaSeconds: number, inZone: boolean, zoneRegenPerSecond: number?): Types.EnergyEntry?
+function EnergyService.update(player: Player, deltaSeconds: number, inZone: boolean, zoneRegenPerSecond: number?, atTime: number?): Types.EnergyEntry?
 	local entry: Types.EnergyEntry? = entries[player.UserId]
 	if entry == nil then
 		return nil
@@ -2142,28 +2639,34 @@ function EnergyService.update(player: Player, deltaSeconds: number, inZone: bool
 		return entry
 	end
 
-	local time = now()
-	local changed = false
+	local time = if atTime ~= nil then atTime else now()
+	local notifyNeeded = false
 
 	if entry.ShieldActive and time >= entry.ShieldExpiresAt then
 		entry.ShieldActive = false
 		entry.ShieldExpiresAt = 0
-		changed = true
+		notifyNeeded = true
 	end
 
 	entry.Max = Config.Energy.Max
-	if entry.Current < entry.Max and (time - entry.LastSpentAt) >= Config.Energy.AutoRegenDelaySeconds then
+	local regenStartAt = entry.LastSpentAt + Config.Energy.AutoRegenDelaySeconds
+	if entry.Current < entry.Max and time > regenStartAt then
+		-- 이번 프레임 중 지연이 끝난 뒤의 시간만큼만 회복합니다.
+		local effectiveDelta = math.min(deltaSeconds, time - regenStartAt)
 		local rate = Config.Energy.AutoRegenPerSecond
 		if inZone then
 			rate += if zoneRegenPerSecond ~= nil then zoneRegenPerSecond else Config.Energy.ZoneRegenPerSecond
 		end
-		if rate > 0 then
-			entry.Current = clampEnergy(entry.Current + rate * deltaSeconds)
-			changed = true
+		if rate > 0 and effectiveDelta > 0 then
+			local before = math.floor(entry.Current + 0.5)
+			entry.Current = clampEnergy(entry.Current + rate * effectiveDelta)
+			if math.floor(entry.Current + 0.5) ~= before then
+				notifyNeeded = true
+			end
 		end
 	end
 
-	if changed then
+	if notifyNeeded then
 		notify(player, entry)
 	end
 	return entry
@@ -2203,21 +2706,39 @@ return EnergyService
 	  · 스폰 지점 목록 / 충전 구역 목록 / 특정 좌표가 어느 충전 구역 안인지 /
 	    경기장 경계 안인지 계산합니다. (Config.Maps.GRID의 숫자만 사용)
 
-	1단계에서 하지 않는 일 (2단계)
-	  · GRID 3D 파트 생성(중앙 광장 · 좌우 통로 · 2층 · 엄폐물 · 충전 구역 파트)
-	  · 파트에 CollectionService 태그(Constants.Tags)와 속성(Constants.Attributes) 붙이기
-	  · 실제 스폰 위치로 캐릭터 이동
+	2단계에서 붙인 것
+	  · buildTestZone() — GRID 전체 맵 본구현 전에, 벽·장애물 충돌(대시 거리 클램프)을
+	    Studio에서 바로 테스트할 수 있는 작은 "2단계 테스트용 구역"을 Workspace.PulseTestZone에 만듭니다.
+	    바닥(96×96) · 벽 2 · 엄폐물 2 · 경계벽 4 + SpawnLocation 1개. 수치는 Config.TestZone.
+	    파트에는 CollectionService 태그(TestZone / TestWall / Cover)와 속성(TestZonePart)을 붙입니다.
+
+	2단계에서도 하지 않는 일 (다음 단계)
+	  · GRID 3D 맵 본구현(중앙 광장 · 좌우 통로 · 2층 · 계단 · 실제 충전 구역 파트)
+	  · 실제 스폰 지점 8곳 배정·이동 (MatchService·스폰 시스템)
 
 	좌표 규칙: 원점 (0, 0, 0)이 경기장 바닥 중앙. X = 좌우(가로), Z = 앞뒤(세로), Y = 높이.
 ]]
 
+local CollectionService = game:GetService("CollectionService")
+local Workspace = game:GetService("Workspace")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Config = require(ReplicatedStorage.PulseShared.Config)
+local Constants = require(ReplicatedStorage.PulseShared.Constants)
 local Types = require(ReplicatedStorage.PulseShared.Types)
 
 local MapService = {}
 
 local currentMapId: string = Config.DefaultMap
+
+-- Config.TestZoneMaterials에 적힌 이름표 → Enum.Material
+local MATERIALS: { [string]: Enum.Material } = {
+	Concrete = Enum.Material.Concrete,
+	SmoothPlastic = Enum.Material.SmoothPlastic,
+	Plastic = Enum.Material.Plastic,
+	Metal = Enum.Material.Metal,
+}
+
+local TEST_ZONE_FOLDER_NAME = "PulseTestZone"
 
 -- ────────────────────────────────────────────────────────────────
 -- 공개 API
@@ -2241,8 +2762,97 @@ function MapService.init(): ()
 			.. tostring(#spec.SpawnPoints)
 			.. "곳, 충전 구역 "
 			.. tostring(#spec.EnergyZones)
-			.. "곳). 3D 파트 생성은 2단계에서 합니다."
+			.. "곳). GRID 3D 본구현은 다음 단계, 지금은 2단계 테스트용 구역만 만듭니다."
 	)
+	MapService.buildTestZone()
+end
+
+-- ────────────────────────────────────────────────────────────────
+-- 2단계 테스트용 구역 (벽·장애물 충돌 테스트 전용 — GRID 전체 맵 본구현 아님)
+-- ────────────────────────────────────────────────────────────────
+
+local function makeTestPart(parent: Instance, name: string, size: Types.Vec3, position: Types.Vec3, colorHex: string, materialName: string): Part
+	local part = Instance.new("Part")
+	part.Name = name
+	part.Anchored = true
+	part.CanCollide = true
+	part.Size = Vector3.new(size.X, size.Y, size.Z)
+	part.Position = Vector3.new(position.X, position.Y, position.Z)
+	part.Color = Color3.fromHex(colorHex)
+	part.Material = MATERIALS[materialName] or Enum.Material.SmoothPlastic
+	part.TopSurface = Enum.SurfaceType.Smooth
+	part.BottomSurface = Enum.SurfaceType.Smooth
+	part.Parent = parent
+	return part
+end
+
+-- Workspace.PulseTestZone 폴더를 새로 만들고 Config.TestZone 파트들을 생성합니다.
+-- 반환: 생성한 파트 수 (실패 시 0)
+function MapService.buildTestZone(): number
+	local zone = Config.TestZone
+	local existing = Workspace:FindFirstChild(TEST_ZONE_FOLDER_NAME)
+	if existing ~= nil then
+		existing:Destroy()
+	end
+
+	local folder = Instance.new("Folder")
+	folder.Name = TEST_ZONE_FOLDER_NAME
+	folder.Parent = Workspace
+	CollectionService:AddTag(folder, Constants.Tags.TestZone)
+
+	local floor = makeTestPart(
+		folder,
+		"TestFloor",
+		zone.FloorSize,
+		zone.FloorPosition,
+		zone.FloorColor,
+		"Concrete"
+	)
+	CollectionService:AddTag(floor, Constants.Tags.TestZone)
+	floor:SetAttribute(Constants.Attributes.TestZonePart, "Floor")
+
+	local partCount = 1
+	for _, partSpec in zone.Parts do
+		local part = makeTestPart(folder, partSpec.Name, partSpec.Size, partSpec.Position, partSpec.Color, partSpec.Material)
+		CollectionService:AddTag(part, Constants.Tags.TestZone)
+		part:SetAttribute(Constants.Attributes.TestZonePart, partSpec.Role)
+		if partSpec.Role == "Cover" then
+			CollectionService:AddTag(part, Constants.Tags.Cover)
+		else
+			CollectionService:AddTag(part, Constants.Tags.TestWall)
+		end
+		partCount += 1
+	end
+
+	-- 스폰 지점 1곳(테스트 구역 중앙 바닥 위). Neutral = 팀 없음, Duration = 0(바로 스폰)
+	local floorTopY = zone.FloorPosition.Y + zone.FloorSize.Y / 2
+	local spawn = Instance.new("SpawnLocation")
+	spawn.Name = "TestSpawn"
+	spawn.Anchored = true
+	spawn.CanCollide = false
+	spawn.Neutral = true
+	spawn.Duration = 0
+	spawn.Size = Vector3.new(12, 1, 12)
+	spawn.Position = Vector3.new(zone.SpawnPosition.X, floorTopY + 0.5, zone.SpawnPosition.Z)
+	spawn.Color = Color3.fromHex(Config.UI.EnergyColor)
+	spawn.Material = Enum.Material.SmoothPlastic
+	spawn.TopSurface = Enum.SurfaceType.Smooth
+	spawn.BottomSurface = Enum.SurfaceType.Smooth
+	spawn.Parent = folder
+	CollectionService:AddTag(spawn, Constants.Tags.TestZone)
+
+	print(
+		"[PulseServer] MapService: 2단계 테스트용 구역 생성 — 파트 "
+			.. tostring(partCount)
+			.. "개(바닥 "
+			.. tostring(zone.FloorSize.X)
+			.. "×"
+			.. tostring(zone.FloorSize.Z)
+			.. ", 벽·엄폐물·경계벽) + 스폰 1곳 (Workspace."
+			.. TEST_ZONE_FOLDER_NAME
+			.. ")"
+	)
+	return partCount
 end
 
 function MapService.getCurrentMapId(): string
@@ -2637,15 +3247,608 @@ return MatchService
 ]]></string>
         </Properties>
       </Item>
+      <Item class="ModuleScript" referent="14">
+        <Properties>
+          <string name="Name">MovementService</string>
+          <string name="Source"><![CDATA[--!strict
+--[[
+	PULSE · MovementService (Server / ServerScriptService.PulseServer.MovementService)
+	────────────────────────────────────────────────────────────────────────────────
+	캐릭터 "이동 · 달리기(Sprint) · 펄스 대시(Dash)"의 서버 권위(server-authoritative) 처리입니다.
+	2단계에서 새로 추가된 모듈이며, 클라이언트가 보낸 의도(Dash 방향 · Sprint boolean)를
+	서버에서 다시 검증한 뒤에만 실제 이동과 에너지 소모를 일으킵니다.
+
+	대시 요청 검증 순서 (requestDash)
+	  1) 요청 속도 제한 — 토큰 버킷(Constants.Limits, Config.Dash.RequestRateLimit)
+	  2) 캐릭터 · Humanoid · HumanoidRootPart 존재 여부
+	  3) 생존 — Humanoid.Health > 0
+	  4) 중복 대시 — 이미 대시 중이면 AlreadyDashing
+	  5) 재사용 대기 — 대시 시작 후 Config.Dash.Cooldown(1.1초)이 지나야 다음 대시 가능
+	  6) 공중 대시 허용 여부 — Config.Dash.AllowAirDash
+	  7) 방향 검사 — 유한한 수(NaN/Inf 금지) · 0 벡터 금지 · 과대 길이 금지(Config.Dash.MaxDirectionMagnitude)
+	                → 수평(Y=0) 단위 벡터로 정규화. 방향이 없으면 캐릭터 정면(rootPart.CFrame.LookVector) 사용
+	  8) 에너지 — EnergyService.canSpend(player, Config.Energy.DashCost) (25). 아직 차감하지 않음
+	  9) 벽/장애물 레이캐스트 — 대시 거리(Speed × Duration = 14 studs) + WallRayPadding(2.5)만큼
+	        앞을 raycast 해서, 벽이 있으면 "벽까지 거리 - WallRayPadding"으로 대시 거리를 클램프합니다.
+	        남는 거리가 없으면 DashBlocked(에너지 차감 없음).
+	  10) 통과 → EnergyService.spendDash(player, now)로 에너지 25 차감(+상태 알림) 후 대시 시작.
+
+	대시 이동 (step)
+	  · 대시는 Heartbeat마다 서버가 HumanoidRootPart.CFrame을 대시 방향으로 Speed studs/s만큼
+	    직접 옮기는 "운동학(kinematic) 이동"입니다. 클라이언트 위치를 믿지 않고, 이미 클램프된
+	    거리만큼만 움직이므로 벽을 뚫지 않습니다.
+	  · 대시 중에는 Humanoid.WalkSpeed = 0으로 기본 이동을 막습니다(입력 이동과 겹침 방지).
+	  · 대시가 끝나면 WalkSpeed를 Sprint 여부에 따라 22 또는 16으로 되돌립니다.
+	    대시 중에 들어온 Sprint 요청은 기록만 해 두고(덮어쓰기 방지) 대시가 끝난 뒤 반영합니다.
+
+	에너지 소모는 항상 EnergyService를 통해서만 일어나며(Config.Energy.DashCost = 25),
+	이 모듈은 에너지 값을 직접 바꾸지 않습니다.
+
+	테스트
+	  · Roblox 없이 tests/run_movement_test.py → tests/movement_dash_test.luau가
+	    이 모듈 원문을 Vector3/Raycast 스텁과 함께 실행해 검증합니다.
+	  · 테스트를 위해 requestDash · setSprint · checkRateLimit · getSnapshot은 선택적 atTime을,
+	    벽 검사는 setRaycastProvider(가짜 Raycast)를 받을 수 있습니다.
+]]
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Workspace = game:GetService("Workspace")
+
+local Config = require(ReplicatedStorage.PulseShared.Config)
+local Constants = require(ReplicatedStorage.PulseShared.Constants)
+local Types = require(ReplicatedStorage.PulseShared.Types)
+
+local EnergyService = require(script.Parent.EnergyService)
+
+local MovementService = {}
+
+export type Notifier = (player: Player, snapshot: Types.MovementSnapshot) -> ()
+
+export type RaycastHit = {
+	Distance: number,
+	Position: Vector3?,
+	Normal: Vector3?,
+}
+
+-- (origin, 단위 방향, 최대 거리, 제외할 캐릭터) → 맞은 곳 또는 nil
+export type RaycastProvider = (origin: Vector3, direction: Vector3, maxDistance: number, exclude: Instance?) -> RaycastHit?
+
+export type DashInfo = {
+	distance: number,
+	direction: Vector3,
+	clamped: boolean,
+}
+
+type Entry = {
+	Player: Player,
+	Sprinting: boolean,
+	Dashing: boolean,
+	DashDirection: Vector3,
+	DashRemaining: number,
+	DashTotal: number,
+	NextDashAt: number,
+	Tokens: number,
+	LastRefillAt: number,
+}
+
+local entries: { [number]: Entry } = {}
+local notifier: Notifier? = nil
+local raycastProvider: RaycastProvider? = nil
+
+-- 이보다 짧은 방향 벡터는 "0 벡터"로 보고 거부합니다.
+local MIN_DIRECTION_LENGTH = 0.05
+-- 이보다 짧게 남는 대시 거리는 벽에 막힌 것으로 보고 거부합니다(에너지 미차감).
+local MIN_DASH_DISTANCE = 0.01
+-- 프레임이 크게 튈 때 한 번에 이동하는 시간 상한(초).
+local MAX_STEP_SECONDS = 0.25
+local DASH_EPSILON = 1e-4
+
+-- ────────────────────────────────────────────────────────────────
+-- 내부 도우미
+-- ────────────────────────────────────────────────────────────────
+
+local function now(): number
+	return os.clock()
+end
+
+local function isFiniteNumber(value: any): boolean
+	return type(value) == "number" and value == value and value ~= math.huge and value ~= -math.huge
+end
+
+local function getCharacterParts(player: Player): (Model?, Humanoid?, BasePart?)
+	local character: Model? = player.Character
+	if character == nil then
+		return nil, nil, nil
+	end
+	local humanoid = character:FindFirstChildOfClass("Humanoid")
+	local root = character:FindFirstChild("HumanoidRootPart")
+	local rootPart: BasePart? = nil
+	if root ~= nil and root:IsA("BasePart") then
+		rootPart = root :: BasePart
+	end
+	return character, humanoid, rootPart
+end
+
+local function isAirborne(humanoid: Humanoid?): boolean
+	if humanoid == nil then
+		return false
+	end
+	return humanoid.FloorMaterial == Enum.Material.Air
+end
+
+local function defaultRaycast(origin: Vector3, direction: Vector3, maxDistance: number, exclude: Instance?): RaycastHit?
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	params.FilterDescendantsInstances = if exclude ~= nil then { exclude } else {}
+	params.RespectCanCollide = true
+	local result = Workspace:Raycast(origin, direction * maxDistance, params)
+	if result == nil then
+		return nil
+	end
+	return {
+		Distance = result.Distance,
+		Position = result.Position,
+		Normal = result.Normal,
+	}
+end
+
+local function cast(origin: Vector3, direction: Vector3, maxDistance: number, exclude: Instance?): RaycastHit?
+	local provider = raycastProvider
+	local ok, result = pcall(function()
+		if provider ~= nil then
+			return provider(origin, direction, maxDistance, exclude)
+		end
+		return defaultRaycast(origin, direction, maxDistance, exclude)
+	end)
+	if not ok then
+		-- 레이캐스트 자체가 실패하면 벽 검사를 못 한 것이므로 대시를 허용하지 않습니다(안전 우선).
+		warn("[PulseServer] MovementService 레이캐스트 실패 — 대시를 막습니다: " .. tostring(result))
+		return { Distance = 0 }
+	end
+	return result :: RaycastHit?
+end
+
+local function notify(player: Player): ()
+	local currentNotifier = notifier
+	if currentNotifier == nil then
+		return
+	end
+	local ok, err = pcall(currentNotifier, player, MovementService.getSnapshot(player))
+	if not ok then
+		warn("[PulseServer] MovementService 알림 오류: " .. tostring(err))
+	end
+end
+
+local function ensureEntry(player: Player, time: number): Entry
+	local existing: Entry? = entries[player.UserId]
+	if existing ~= nil then
+		existing.Player = player
+		return existing
+	end
+	local entry: Entry = {
+		Player = player,
+		Sprinting = false,
+		Dashing = false,
+		DashDirection = Vector3.zero,
+		DashRemaining = 0,
+		DashTotal = 0,
+		NextDashAt = 0,
+		Tokens = Constants.Limits.ActionBurstCapacity,
+		LastRefillAt = time,
+	}
+	entries[player.UserId] = entry
+	return entry
+end
+
+-- 토큰 버킷: 1초에 ActionRefillPerSecond개가 차오르고, 최대 ActionBurstCapacity개까지 쌓입니다.
+local function consumeToken(entry: Entry, time: number): boolean
+	local capacity = Constants.Limits.ActionBurstCapacity
+	local refillPerSecond = Constants.Limits.ActionRefillPerSecond
+	local elapsed = time - entry.LastRefillAt
+	if elapsed > 0 then
+		entry.Tokens = math.min(capacity, entry.Tokens + elapsed * refillPerSecond)
+		entry.LastRefillAt = time
+	elseif elapsed < 0 then
+		-- 시계가 거꾸로 가는 비정상 입력은 무시하고 기준 시각만 맞춥니다.
+		entry.LastRefillAt = time
+	end
+	if entry.Tokens < 1 then
+		return false
+	end
+	entry.Tokens -= 1
+	return true
+end
+
+local function finishDash(player: Player, entry: Entry, humanoid: Humanoid?): ()
+	entry.Dashing = false
+	entry.DashRemaining = 0
+	entry.DashDirection = Vector3.zero
+	if humanoid ~= nil and humanoid.Health > 0 then
+		humanoid.WalkSpeed = if entry.Sprinting then Config.Movement.SprintSpeed else Config.Movement.WalkSpeed
+	end
+	notify(player)
+end
+
+-- ────────────────────────────────────────────────────────────────
+-- 공개 API: 초기화 · 정리 · 테스트용 주입
+-- ────────────────────────────────────────────────────────────────
+
+function MovementService.init(): ()
+	entries = {}
+	notifier = nil
+	raycastProvider = nil
+	local movement = Config.Movement
+	local dash = Config.Dash
+	print(
+		"[PulseServer] MovementService 초기화 — 걷기 "
+			.. tostring(movement.WalkSpeed)
+			.. " / 달리기 "
+			.. tostring(movement.SprintSpeed)
+			.. " / 점프 "
+			.. tostring(movement.JumpPower)
+			.. " / 대시 "
+			.. tostring(dash.Speed)
+			.. " studs/s × "
+			.. tostring(dash.Duration)
+			.. "초 (에너지 "
+			.. tostring(Config.Energy.DashCost)
+			.. ", 쿨다운 "
+			.. tostring(dash.Cooldown)
+			.. "초, 벽 여유 "
+			.. tostring(dash.WallRayPadding)
+			.. ")"
+	)
+end
+
+function MovementService.setNotifier(newNotifier: Notifier?): ()
+	notifier = newNotifier
+end
+
+-- 테스트용: 벽 검사에 쓸 Raycast 함수를 바꿉니다. nil이면 기본 Workspace:Raycast로 되돌립니다.
+function MovementService.setRaycastProvider(provider: RaycastProvider?): ()
+	raycastProvider = provider
+end
+
+-- 플레이어의 이동 상태 표를 준비합니다(이미 있으면 그대로).
+function MovementService.ensure(player: Player): ()
+	ensureEntry(player, now())
+end
+
+function MovementService.remove(player: Player): ()
+	entries[player.UserId] = nil
+end
+
+function MovementService.isDashing(player: Player): boolean
+	local entry: Entry? = entries[player.UserId]
+	return entry ~= nil and entry.Dashing
+end
+
+function MovementService.isSprinting(player: Player): boolean
+	local entry: Entry? = entries[player.UserId]
+	return entry ~= nil and entry.Sprinting
+end
+
+function MovementService.getDashCooldownRemaining(player: Player, atTime: number?): number
+	local entry: Entry? = entries[player.UserId]
+	if entry == nil then
+		return 0
+	end
+	local time = if atTime ~= nil then atTime else now()
+	return math.max(0, entry.NextDashAt - time)
+end
+
+function MovementService.getSnapshot(player: Player, atTime: number?): Types.MovementSnapshot
+	local time = if atTime ~= nil then atTime else now()
+	local entry: Entry? = entries[player.UserId]
+	local _, humanoid = getCharacterParts(player)
+	local airborne = isAirborne(humanoid)
+	local dashing = entry ~= nil and entry.Dashing
+	local sprinting = entry ~= nil and entry.Sprinting
+
+	local mode: Types.MovementMode = "Walking"
+	if dashing then
+		mode = "Dashing" :: Types.MovementMode
+	elseif airborne then
+		mode = "Airborne" :: Types.MovementMode
+	elseif sprinting then
+		mode = "Sprinting" :: Types.MovementMode
+	end
+
+	return {
+		Sprinting = sprinting,
+		Dashing = dashing,
+		MoveMode = mode,
+		DashCooldownRemaining = if entry ~= nil then math.max(0, entry.NextDashAt - time) else 0,
+		Airborne = airborne,
+	}
+end
+
+-- ────────────────────────────────────────────────────────────────
+-- 요청 속도 제한
+-- ────────────────────────────────────────────────────────────────
+
+-- 대시 이외의 Action(Sprint 등)에 쓸 요청 속도 검사. 통과하면 true.
+function MovementService.checkRateLimit(player: Player, atTime: number?): boolean
+	local time = if atTime ~= nil then atTime else now()
+	local entry = ensureEntry(player, time)
+	return consumeToken(entry, time)
+end
+
+-- ────────────────────────────────────────────────────────────────
+-- 방향 검증 · 벽 거리 클램프
+-- ────────────────────────────────────────────────────────────────
+
+-- 클라이언트가 보낸 방향 표({X,Y,Z} 또는 nil)를 검증해 수평 단위 Vector3로 정규화합니다.
+-- 반환: (단위 방향 또는 nil, 응답 코드). nil이면 fallbackLookVector(캐릭터 정면)을 사용합니다.
+function MovementService.sanitizeDirection(direction: any, fallbackLookVector: Vector3?): (Vector3?, string)
+	local x: any, y: any, z: any
+	if direction == nil then
+		if fallbackLookVector == nil then
+			return nil, Constants.Errors.InvalidDirection
+		end
+		x, y, z = fallbackLookVector.X, 0, fallbackLookVector.Z
+	elseif type(direction) == "table" then
+		x, y, z = direction.X, direction.Y, direction.Z
+	else
+		return nil, Constants.Errors.InvalidDirection
+	end
+
+	if not (isFiniteNumber(x) and isFiniteNumber(y) and isFiniteNumber(z)) then
+		return nil, Constants.Errors.InvalidDirection
+	end
+
+	local maxLength = Config.Dash.MaxDirectionMagnitude
+	local magnitudeSq = x * x + y * y + z * z
+	if magnitudeSq < MIN_DIRECTION_LENGTH * MIN_DIRECTION_LENGTH then
+		return nil, Constants.Errors.InvalidDirection -- 0에 가까운 벡터
+	end
+	if magnitudeSq > maxLength * maxLength then
+		return nil, Constants.Errors.InvalidDirection -- 과대 길이(비정상적으로 큰 값)
+	end
+
+	-- 대시는 수평 이동만 합니다. 수직 성분(Y)은 버리고 수평 성분을 단위 벡터로 정규화합니다.
+	local horizontalSq = x * x + z * z
+	if horizontalSq < MIN_DIRECTION_LENGTH * MIN_DIRECTION_LENGTH then
+		return nil, Constants.Errors.InvalidDirection -- 위/아래로만 향한 방향
+	end
+	local horizontal = math.sqrt(horizontalSq)
+	return Vector3.new(x / horizontal, 0, z / horizontal), Constants.Errors.Ok
+end
+
+-- origin에서 unitDirection 방향으로 대시할 때 벽/장애물을 피해 실제로 갈 수 있는 거리.
+-- 반환: (클램프된 거리, 벽에 걸렸는지 여부)
+function MovementService.computeClampedDistance(
+	origin: Vector3,
+	unitDirection: Vector3,
+	fullDistance: number,
+	exclude: Instance?
+): (number, boolean)
+	local padding = Config.Dash.WallRayPadding
+	local rayLength = fullDistance + padding
+	local hit = cast(origin, unitDirection, rayLength, exclude)
+	if hit == nil then
+		return fullDistance, false
+	end
+	local hitDistance = hit.Distance
+	if not isFiniteNumber(hitDistance) then
+		return 0, true
+	end
+	local safeDistance = hitDistance - padding
+	if safeDistance < 0 then
+		safeDistance = 0
+	elseif safeDistance > fullDistance then
+		safeDistance = fullDistance
+	end
+	return safeDistance, true
+end
+
+-- ────────────────────────────────────────────────────────────────
+-- 달리기 (Sprint)
+-- ────────────────────────────────────────────────────────────────
+
+-- sprinting=true → SprintSpeed(22), false → WalkSpeed(16).
+-- 대시 중에는 WalkSpeed를 덮어쓰지 않고(대시가 이동을 소유) 요청만 기억해 두었다가 대시 종료 시 반영합니다.
+-- 반환: (성공 여부, 응답 코드)
+function MovementService.setSprint(player: Player, sprinting: boolean, atTime: number?): (boolean, string)
+	if type(sprinting) ~= "boolean" then
+		return false, Constants.Errors.InvalidPayload
+	end
+	local time = if atTime ~= nil then atTime else now()
+	local entry = ensureEntry(player, time)
+
+	local character, humanoid, _ = getCharacterParts(player)
+	if character == nil or humanoid == nil then
+		return false, Constants.Errors.NoCharacter
+	end
+	if humanoid.Health <= 0 then
+		return false, Constants.Errors.Dead
+	end
+
+	local changed = entry.Sprinting ~= sprinting
+	entry.Sprinting = sprinting
+
+	if not entry.Dashing then
+		local targetSpeed = if sprinting then Config.Movement.SprintSpeed else Config.Movement.WalkSpeed
+		if humanoid.WalkSpeed ~= targetSpeed then
+			humanoid.WalkSpeed = targetSpeed
+		end
+	end
+	-- 대시 중이면 WalkSpeed는 건드리지 않습니다(대시 속도·연출 유지). 대시 종료 시 finishDash가 반영합니다.
+
+	if changed then
+		notify(player)
+	end
+	return true, Constants.Errors.Ok
+end
+
+-- ────────────────────────────────────────────────────────────────
+-- 펄스 대시 (Dash)
+-- ────────────────────────────────────────────────────────────────
+
+-- 대시 요청. direction은 nil(캐릭터 정면) 또는 { X, Y, Z } 숫자 표.
+-- 반환: (성공 여부, 응답 코드, 성공 시 DashInfo)
+function MovementService.requestDash(player: Player, direction: any, atTime: number?): (boolean, string, DashInfo?)
+	local time = if atTime ~= nil then atTime else now()
+	local entry = ensureEntry(player, time)
+
+	-- 1) 요청 속도 제한
+	if not consumeToken(entry, time) then
+		return false, Constants.Errors.RateLimited, nil
+	end
+
+	-- 2) 캐릭터 존재
+	local character, humanoid, rootPart = getCharacterParts(player)
+	if character == nil or humanoid == nil or rootPart == nil then
+		return false, Constants.Errors.NoCharacter, nil
+	end
+
+	-- 3) 생존
+	if humanoid.Health <= 0 then
+		return false, Constants.Errors.Dead, nil
+	end
+
+	-- 4) 중복 대시
+	if entry.Dashing then
+		return false, Constants.Errors.AlreadyDashing, nil
+	end
+
+	-- 5) 재사용 대기
+	if time < entry.NextDashAt then
+		return false, Constants.Errors.OnCooldown, nil
+	end
+
+	-- 6) 공중 대시 허용 여부
+	if isAirborne(humanoid) and not Config.Dash.AllowAirDash then
+		return false, Constants.Errors.AirDashDisabled, nil
+	end
+
+	-- 7) 방향 검증 · 정규화 (nil이면 캐릭터 정면)
+	local unitDirection, directionCode = MovementService.sanitizeDirection(direction, rootPart.CFrame.LookVector)
+	if unitDirection == nil then
+		return false, directionCode, nil
+	end
+
+	-- 8) 에너지 확인 (아직 차감하지 않음)
+	local cost = Config.Energy.DashCost
+	if not EnergyService.canSpend(player, cost) then
+		return false, Constants.Errors.NotEnoughEnergy, nil
+	end
+
+	-- 9) 벽/장애물 레이캐스트로 대시 거리 클램프
+	local fullDistance = Config.Dash.Speed * Config.Dash.Duration
+	local origin = rootPart.CFrame.Position
+	local safeDistance, clamped = MovementService.computeClampedDistance(origin, unitDirection, fullDistance, character)
+	if safeDistance <= MIN_DASH_DISTANCE then
+		return false, Constants.Errors.DashBlocked, nil
+	end
+
+	-- 10) 에너지 25 차감 + 대시 시작
+	--     EnergyService.spendDash는 상태 알림을 보내는데, 그 알림에 Dashing=true가 실리도록
+	--     대시 상태를 먼저 적어 둡니다. 차감이 실패하면(경합) 그대로 되돌립니다.
+	local previousNextDashAt = entry.NextDashAt
+	entry.Dashing = true
+	entry.DashDirection = unitDirection
+	entry.DashRemaining = safeDistance
+	entry.DashTotal = safeDistance
+	entry.NextDashAt = time + Config.Dash.Cooldown
+
+	if not EnergyService.spendDash(player, time) then
+		entry.Dashing = false
+		entry.DashDirection = Vector3.zero
+		entry.DashRemaining = 0
+		entry.DashTotal = 0
+		entry.NextDashAt = previousNextDashAt
+		return false, Constants.Errors.NotEnoughEnergy, nil
+	end
+
+	-- 대시 중에는 기본 이동 속도를 0으로 막아 입력 이동과 겹치지 않게 합니다.
+	humanoid.WalkSpeed = 0
+	notify(player)
+
+	return true, Constants.Errors.Accepted, {
+		distance = safeDistance,
+		direction = unitDirection,
+		clamped = clamped,
+	}
+end
+
+-- ────────────────────────────────────────────────────────────────
+-- Heartbeat 이동 처리
+-- ────────────────────────────────────────────────────────────────
+
+-- 서버 Heartbeat 루프가 매 프레임 부릅니다. 진행 중인 대시를 Speed × dt만큼(남은 거리 한도) 옮깁니다.
+-- 반환: 이번 프레임에 이동시킨 대시 수
+function MovementService.step(deltaSeconds: number): number
+	if not isFiniteNumber(deltaSeconds) or deltaSeconds <= 0 then
+		return 0
+	end
+	local dt = math.min(deltaSeconds, MAX_STEP_SECONDS)
+	local movedCount = 0
+
+	for _, entry in entries do
+		if entry.Dashing then
+			local player = entry.Player
+			local character, humanoid, rootPart = getCharacterParts(player)
+			if character == nil or humanoid == nil or rootPart == nil or humanoid.Health <= 0 then
+				-- 캐릭터가 사라졌거나 사망: 대시만 정리합니다.
+				entry.Dashing = false
+				entry.DashRemaining = 0
+				entry.DashDirection = Vector3.zero
+				notify(player)
+				continue
+			end
+
+			local stepDistance = math.min(Config.Dash.Speed * dt, entry.DashRemaining)
+			if stepDistance > 0 then
+				rootPart.CFrame = rootPart.CFrame + entry.DashDirection * stepDistance
+				entry.DashRemaining -= stepDistance
+				movedCount += 1
+			end
+
+			if entry.DashRemaining <= DASH_EPSILON then
+				finishDash(player, entry, humanoid)
+			end
+		end
+	end
+
+	return movedCount
+end
+
+-- ────────────────────────────────────────────────────────────────
+-- 캐릭터 생성/부활
+-- ────────────────────────────────────────────────────────────────
+
+-- 새 캐릭터가 생기면(첫 스폰·부활) 이동 상태를 초기화하고 기본 능력치를 적용합니다.
+function MovementService.onCharacterAdded(player: Player): ()
+	local entry = ensureEntry(player, now())
+	entry.Sprinting = false
+	entry.Dashing = false
+	entry.DashDirection = Vector3.zero
+	entry.DashRemaining = 0
+	entry.DashTotal = 0
+	entry.NextDashAt = 0
+
+	local _, humanoid, _ = getCharacterParts(player)
+	if humanoid ~= nil then
+		humanoid.UseJumpPower = Config.Movement.UseJumpPower
+		humanoid.JumpPower = Config.Movement.JumpPower
+		humanoid.WalkSpeed = Config.Movement.WalkSpeed
+	end
+end
+
+return MovementService
+]]></string>
+        </Properties>
+      </Item>
     </Item>
   </Item>
-  <Item class="StarterGui" referent="14">
+  <Item class="StarterGui" referent="15">
     <Properties>
       <string name="Name">StarterGui</string>
       <token name="ScreenOrientation">2</token>
     </Properties>
   </Item>
-  <Item class="StarterPlayer" referent="15">
+  <Item class="StarterPlayer" referent="16">
     <Properties>
       <string name="Name">StarterPlayer</string>
       <float name="CharacterJumpPower">50</float>
@@ -2653,11 +3856,11 @@ return MatchService
       <float name="CharacterWalkSpeed">16</float>
       <bool name="EnableMouseLockOption">true</bool>
     </Properties>
-    <Item class="StarterPlayerScripts" referent="16">
+    <Item class="StarterPlayerScripts" referent="17">
       <Properties>
         <string name="Name">StarterPlayerScripts</string>
       </Properties>
-      <Item class="LocalScript" referent="17">
+      <Item class="LocalScript" referent="18">
         <Properties>
           <string name="Name">PulseClient</string>
           <string name="Source"><![CDATA[--!strict
@@ -2669,17 +3872,23 @@ return MatchService
 	부팅 순서
 	  1) Net.waitForServerReady() — 서버가 Remote를 다 만들 때까지 기다림
 	  2) Remote 조회 (ActionRequest / ActionResponse / PlayerStateChanged / MatchStateChanged)
-	  3) 컨트롤러 초기화: HudController → InputController → EffectsController
-	  4) 서버 → 클라이언트 상태 수신을 HUD에 반영
-	  5) ActionRequest로 "상태 요청"을 보내 1단계 원격 경로가 살아 있는지 확인
+	  3) 컨트롤러 초기화: HudController → EffectsController → InputController(ActionRequest 전송 함수 주입)
+	  4) 서버 → 클라이언트 상태 수신을 HUD·연출에 반영
+	  5) RequestState로 서버 요청 경로(핸드셰이크) 확인 + 현재 상태 받기
+	  6) 매 프레임: 이동 상태 문구(걷기/달리기/대시/공중)와 대시 쿨다운 표시를 갱신
 
-	역할 경계
-	  · 클라이언트는 입력·화면·연출만 담당합니다.
-	  · 에너지·피해·점수·매치 결과는 서버가 정하고, 클라이언트는 받아서 보여 주기만 합니다.
-	  · 1단계에서는 게임 조작(이동·대시·발사)이 실제로 동작하지 않습니다.
+	2단계에서 실제로 도는 것
+	  · Shift → Sprint 요청, Q/대시 버튼 → Dash 요청 (InputController → sendAction)
+	  · 서버 PlayerStateChanged(에너지·실드·달리기·대시·쿨다운)를 HUD에 표시
+	  · 대시가 시작되면 EffectsController.playDash, 실패 응답이 오면 playDashFailed
+	  · 에너지·대시 가능 여부는 서버 값만 사용합니다(클라이언트가 임의로 바꾸지 않음).
+
 	자식 ModuleScript:
 	    InputController · HudController · EffectsController
 ]]
+
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Config = require(ReplicatedStorage.PulseShared.Config)
@@ -2710,21 +3919,66 @@ local matchStateChanged = Net.getRemoteEvent(Constants.Remotes.Events.MatchState
 
 -- ────────────────────────────── 3) 컨트롤러 초기화 ──────────────────────────────
 
+local function sendAction(action: string, payload: { [string]: any }?): ()
+	actionRequest:FireServer({
+		action = action,
+		payload = payload,
+		clientTime = os.clock(),
+	})
+end
+
+local localPlayer = Players.LocalPlayer
+
+local function getLocalHumanoid(): Humanoid?
+	if localPlayer == nil then
+		return nil
+	end
+	local character = localPlayer.Character
+	if character == nil then
+		return nil
+	end
+	return character:FindFirstChildOfClass("Humanoid")
+end
+
 HudController.init()
-InputController.init()
 EffectsController.init()
+InputController.init({ sendAction = sendAction })
 
 -- ────────────────────────────── 4) 서버 → 클라이언트 반영 ──────────────────────────────
+
+local energyCurrent = Config.Energy.Max
+local serverSprinting = false
+local serverDashing = false
+local wasDashing = false
+local dashCooldownUntil = 0
 
 playerStateChanged.OnClientEvent:Connect(function(state: any)
 	if type(state) ~= "table" then
 		return
 	end
 	if type(state.energy) == "number" and type(state.maxEnergy) == "number" then
+		energyCurrent = state.energy
 		HudController.setEnergy(state.energy, state.maxEnergy)
 	end
 	if type(state.shieldActive) == "boolean" then
 		HudController.setShield(state.shieldActive)
+	end
+	if type(state.sprinting) == "boolean" then
+		serverSprinting = state.sprinting
+	end
+	if type(state.dashing) == "boolean" then
+		serverDashing = state.dashing
+		if state.dashing and not wasDashing then
+			-- 서버가 대시를 승인해 상태가 "대시 중"으로 바뀐 순간 연출 (PC·모바일 공통)
+			EffectsController.playDash()
+		end
+		wasDashing = state.dashing
+	end
+	if type(state.dashCooldownRemaining) == "number" then
+		local targetUntil = os.clock() + math.max(0, state.dashCooldownRemaining)
+		if targetUntil > dashCooldownUntil then
+			dashCooldownUntil = targetUntil
+		end
 	end
 end)
 
@@ -2745,8 +3999,43 @@ actionResponse.OnClientEvent:Connect(function(response: any)
 	if type(response) ~= "table" then
 		return
 	end
+	local action = response.action
+
+	if action == Constants.Actions.Dash then
+		if response.ok == true then
+			if type(response.dashCooldownRemaining) == "number" then
+				dashCooldownUntil = math.max(dashCooldownUntil, os.clock() + response.dashCooldownRemaining)
+			end
+			log("대시 승인 — 거리 " .. tostring(response.distance) .. " studs")
+		else
+			EffectsController.playDashFailed(tostring(response.code))
+			log("대시 거부 — " .. tostring(response.code))
+		end
+		return
+	end
+
+	if action == Constants.Actions.Sprint then
+		if response.ok ~= true then
+			log("달리기 요청 거부 — " .. tostring(response.code))
+		end
+		return
+	end
+
+	if action == Constants.Actions.RequestState then
+		if response.ok == true then
+			log(
+				"서버 요청 경로 확인 완료 — RequestState (에너지 "
+					.. tostring(response.energy)
+					.. " / "
+					.. tostring(response.maxEnergy)
+					.. ")"
+			)
+		end
+		return
+	end
+
 	if response.code == Constants.Errors.NotImplemented then
-		log("서버 요청 경로 확인 완료 — " .. tostring(response.action) .. " (실제 처리는 2단계 예정)")
+		log("서버 요청 경로 확인 완료 — " .. tostring(action) .. " (3~4단계 예정)")
 	elseif response.ok ~= true then
 		log("요청 거부 — " .. tostring(response.code))
 	end
@@ -2754,37 +4043,74 @@ end)
 
 -- ────────────────────────────── 5) 연결 확인용 상태 요청 ──────────────────────────────
 
-actionRequest:FireServer({
-	action = Constants.Actions.RequestState,
-	clientTime = os.clock(),
-})
+sendAction(Constants.Actions.RequestState, nil)
 
-HudController.setMatchInfo("PULSE v" .. Config.Version .. " · 1단계 HUD 뼈대")
-log("1단계 구조 초기화 완료 — HUD 뼈대 · 입력 대기 · 연출 대기")
+HudController.setMatchInfo("PULSE v" .. Config.Version .. " · 2단계 이동·대시")
+
+-- ────────────────────────────── 6) 매 프레임 HUD 상태 갱신 ──────────────────────────────
+
+RunService.RenderStepped:Connect(function()
+	-- 이동 상태: 서버가 알려준 대시·달리기 여부 + 로컬 Humanoid의 공중 여부
+	local humanoid = getLocalHumanoid()
+	local airborne = humanoid ~= nil and humanoid.Health > 0 and humanoid.FloorMaterial == Enum.Material.Air
+
+	local modeText: string
+	if serverDashing then
+		modeText = "이동: 대시"
+	elseif airborne then
+		modeText = "이동: 공중"
+	elseif serverSprinting then
+		modeText = "이동: 달리기"
+	else
+		modeText = "이동: 걷기"
+	end
+	HudController.setMovementState(modeText)
+
+	local cooldownRemaining = math.max(0, dashCooldownUntil - os.clock())
+	local hasEnoughEnergy = energyCurrent >= Config.Energy.DashCost
+	HudController.setDashStatus(cooldownRemaining, hasEnoughEnergy)
+	InputController.setDashStatus(cooldownRemaining, hasEnoughEnergy)
+end)
+
+log(
+	"2단계 초기화 완료 — "
+		.. (if InputController.isMobile() then "모바일 조이스틱·점프·대시 버튼" else "PC WASD·Shift 달리기·Q 대시·Space 점프")
+		.. " · 대시 "
+		.. tostring(Config.Dash.Speed)
+		.. " studs/s × "
+		.. tostring(Config.Dash.Duration)
+		.. "초 (에너지 "
+		.. tostring(Config.Energy.DashCost)
+		.. ")"
+)
 ]]></string>
         </Properties>
-        <Item class="ModuleScript" referent="18">
+        <Item class="ModuleScript" referent="19">
           <Properties>
             <string name="Name">EffectsController</string>
             <string name="Source"><![CDATA[--!strict
 --[[
 	PULSE · EffectsController (Client / StarterPlayerScripts.PulseClient.EffectsController)
 	────────────────────────────────────────────────────────────────────────
-	펄스 색상 · 대시 · 실드 · 피격 · 무기 발사 같은 "보이는 연출"을 맡는 뼈대입니다.
+	펄스 색상 · 대시 · 실드 · 피격 · 무기 발사 같은 "보이는 연출"을 맡습니다.
 
-	1단계에서 하는 일
-	  · 플레이어의 펄스 색상("#RRGGBB")을 검증해 Color3로 기억하고 돌려줍니다.
-	  · 연출 재생 함수들의 공개 시그니처만 열어 둡니다(지금은 호출해도 아무 일도 하지 않음).
+	2단계에서 붙인 것 (외부 에셋 ID 없이 Roblox 기본 인스턴스만 사용)
+	  · playDash(character?) — 대시 발동: 캐릭터에 펄스 색 Highlight(서서히 사라짐) +
+	    HumanoidRootPart에 Trail(펄스 색, 0.25초 잔상)을 잠깐 붙였다가 정리합니다.
+	  · playDashFailed(reason?) — 대시 실패(에너지 부족 · 쿨다운 · 벽 막힘 등):
+	    캐릭터에 붉은 색 Highlight를 아주 짧게(0.18초) 번쩍여 가벼운 피드백을 줍니다.
+	  · clear() — 위 연출로 만든 인스턴스를 모두 정리합니다.
 
-	1단계에서 하지 않는 일 (2~3단계)
-	  · Trail · Beam · ParticleEmitter · PointLight · Highlight 생성과 재생
-	  · 카메라 흔들림, 사운드 재생, 피격/제거 숫자 표시
-	  · 서버 CombatFeedback(RemoteEvent) 수신 연결
+	아직 하지 않는 것 (3~4단계)
+	  · 실드 켜짐/꺼짐, 무기 발사 총구 섬광, 피격·제거 연출, 카메라 흔들림, 사운드
 
 	원칙
 	  · 연출은 "보이는 것"만 담당합니다. 피해량·에너지·점수 같은 게임 값은 절대 바꾸지 않습니다.
-	  · 연출이 실패해도 게임 진행에는 영향이 없어야 합니다.
+	  · 연출이 실패해도 게임 진행에는 영향이 없어야 합니다(pcall + nil 확인).
 ]]
+
+local Players = game:GetService("Players")
+local TweenService = game:GetService("TweenService")
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Config = require(ReplicatedStorage.PulseShared.Config)
@@ -2793,6 +4119,61 @@ local EffectsController = {}
 
 local pulseColor: Color3 = Color3.fromHex(Config.Appearance.DefaultPulseColor)
 local initialized = false
+local activeInstances: { Instance } = {}
+
+-- ────────────────────────────────────────────────────────────────
+-- 내부 도우미
+-- ────────────────────────────────────────────────────────────────
+
+local function getLocalCharacter(): Model?
+	local player = Players.LocalPlayer
+	if player == nil then
+		return nil
+	end
+	return player.Character
+end
+
+local function track(instance: Instance): Instance
+	table.insert(activeInstances, instance)
+	return instance
+end
+
+local function destroyLater(instance: Instance, delaySeconds: number): ()
+	task.delay(delaySeconds, function()
+		if instance.Parent ~= nil then
+			instance:Destroy()
+		end
+		local index = table.find(activeInstances, instance)
+		if index ~= nil then
+			table.remove(activeInstances, index)
+		end
+	end)
+end
+
+local function fadeOutAndDestroy(instance: Instance, duration: number, goals: { [string]: any }): ()
+	local tween = TweenService:Create(instance, TweenInfo.new(duration, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), goals)
+	tween:Play()
+	destroyLater(instance, duration + 0.05)
+end
+
+local function makeHighlight(character: Model, name: string, color: Color3, fillTransparency: number): Highlight?
+	local ok, result = pcall(function()
+		local highlight = Instance.new("Highlight")
+		highlight.Name = name
+		highlight.Adornee = character
+		highlight.FillColor = color
+		highlight.OutlineColor = color
+		highlight.FillTransparency = fillTransparency
+		highlight.OutlineTransparency = 0.1
+		highlight.Parent = character
+		return highlight
+	end)
+	if not ok then
+		warn("[PulseClient] EffectsController: Highlight 생성 실패 — " .. tostring(result))
+		return nil
+	end
+	return track(result :: Highlight) :: Highlight
+end
 
 -- ────────────────────────────────────────────────────────────────
 -- 공개 API: 초기화 · 펄스 색상
@@ -2800,11 +4181,12 @@ local initialized = false
 
 function EffectsController.init(): ()
 	pulseColor = Color3.fromHex(Config.Appearance.DefaultPulseColor)
+	activeInstances = {}
 	initialized = true
 	print(
 		"[PulseClient] EffectsController 초기화 — 펄스 색상 "
 			.. EffectsController.getPulseColorHex()
-			.. " (실제 연출 재생은 2~3단계에서 연결)"
+			.. " (대시 Highlight·Trail 연출 준비 완료)"
 	)
 end
 
@@ -2835,17 +4217,107 @@ function EffectsController.getPulseColorHex(): string
 end
 
 -- ────────────────────────────────────────────────────────────────
--- 공개 API: 연출 재생 (1단계에서는 빈 함수 — 2~3단계에서 구현)
+-- 공개 API: 2단계 대시 연출
 -- ────────────────────────────────────────────────────────────────
 
--- 대시 궤적 연출
-function EffectsController.playDash(_position: Vector3?): ()
-	-- 2단계: Trail/파티클을 펄스 색상으로 잠깐 보여 줍니다.
+-- 대시 발동 연출: 펄스 색 Highlight 페이드 + HumanoidRootPart에 Trail 잔상.
+function EffectsController.playDash(character: Model?): ()
+	if not initialized then
+		return
+	end
+	local target = if character ~= nil then character else getLocalCharacter()
+	if target == nil then
+		return
+	end
+
+	local dashDuration = Config.Dash.Duration
+
+	-- 1) 펄스 색 Highlight (대시 시간 + 살짝 여운)
+	local highlight = makeHighlight(target, "PulseDashHighlight", pulseColor, 0.35)
+	if highlight ~= nil then
+		fadeOutAndDestroy(highlight, dashDuration + 0.12, { FillTransparency = 1, OutlineTransparency = 1 })
+	end
+
+	-- 2) Trail 잔상 (Attachment 2개 + Trail, 대시 시간 + 0.35초 뒤 정리)
+	local ok, err = pcall(function()
+		local root = target:FindFirstChild("HumanoidRootPart")
+		if root == nil or not root:IsA("BasePart") then
+			return
+		end
+		if root:FindFirstChild("PulseDashTrail") ~= nil then
+			return
+		end
+
+		local top = Instance.new("Attachment")
+		top.Name = "PulseDashAttachTop"
+		top.Position = Vector3.new(0, 1.5, 0)
+		top.Parent = root
+
+		local bottom = Instance.new("Attachment")
+		bottom.Name = "PulseDashAttachBottom"
+		bottom.Position = Vector3.new(0, -1.5, 0)
+		bottom.Parent = root
+
+		local trail = Instance.new("Trail")
+		trail.Name = "PulseDashTrail"
+		trail.Attachment0 = top
+		trail.Attachment1 = bottom
+		trail.Color = ColorSequence.new(pulseColor)
+		trail.Transparency = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 0.15),
+			NumberSequenceKeypoint.new(0.6, 0.6),
+			NumberSequenceKeypoint.new(1, 1),
+		})
+		trail.Lifetime = 0.25
+		trail.LightEmission = 0.8
+		trail.Parent = root
+
+		track(top)
+		track(bottom)
+		track(trail)
+
+		local cleanupDelay = dashDuration + 0.4
+		task.delay(cleanupDelay, function()
+			for _, instance in { trail, top, bottom } do
+				if instance.Parent ~= nil then
+					instance:Destroy()
+				end
+				local index = table.find(activeInstances, instance)
+				if index ~= nil then
+					table.remove(activeInstances, index)
+				end
+			end
+		end)
+	end)
+	if not ok then
+		warn("[PulseClient] EffectsController: 대시 Trail 생성 실패 — " .. tostring(err))
+	end
 end
+
+-- 대시 실패(에너지 부족 · 쿨다운 · 벽 막힘 · 방향 오류 등) 가벼운 피드백: 붉은 Highlight 짧게.
+function EffectsController.playDashFailed(_reason: string?): ()
+	if not initialized then
+		return
+	end
+	local target = getLocalCharacter()
+	if target == nil then
+		return
+	end
+	local denyColor = Color3.fromHex(Config.UI.EnergyLowColor)
+	local highlight = makeHighlight(target, "PulseDashDenied", denyColor, 0.45)
+	if highlight ~= nil then
+		highlight.OutlineTransparency = 0.1
+		fadeOutAndDestroy(highlight, 0.18, { FillTransparency = 1, OutlineTransparency = 1 })
+	end
+end
+
+-- ────────────────────────────────────────────────────────────────
+-- 공개 API: 3~4단계에서 구현할 연출 (시그니처만 유지)
+-- ────────────────────────────────────────────────────────────────
 
 -- 실드 켜짐/꺼짐 연출
 function EffectsController.playShield(_active: boolean, _position: Vector3?): ()
-	-- 2단계: 구형 Highlight/Beam과 펄스 색광을 켜고 끕니다.
+	-- 3단계: 구형 Highlight/Beam과 펄스 색광을 켜고 끕니다.
 end
 
 -- 무기 발사 연출
@@ -2870,32 +4342,40 @@ end
 
 -- 진행 중인 연출을 모두 정리합니다.
 function EffectsController.clear(): ()
-	-- 2~3단계: 생성한 트레일·파티클·사운드를 정리합니다.
+	for _, instance in activeInstances do
+		if instance.Parent ~= nil then
+			instance:Destroy()
+		end
+	end
+	activeInstances = {}
 end
 
 return EffectsController
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="19">
+        <Item class="ModuleScript" referent="20">
           <Properties>
             <string name="Name">HudController</string>
             <string name="Source"><![CDATA[--!strict
 --[[
 	PULSE · HudController (Client / StarterPlayerScripts.PulseClient.HudController)
 	────────────────────────────────────────────────────────────────────────
-	"단순하고 깔끔한" HUD의 뼈대입니다. 모바일 우선(가로 화면 · 노치 여백 · 큰 글자)으로
-	펄스 에너지 바, 현재 무기, 매치/버전 안내 문구를 화면 위에 만듭니다.
+	"단순하고 깔끔한" HUD입니다. 모바일 우선(가로 화면 · 노치 여백 · 큰 글자)으로
+	펄스 에너지 바, 현재 무기, 이동 상태(걷기/달리기/대시/공중), 대시 상태
+	(준비됨/쿨다운/에너지 부족), 매치·버전 안내 문구를 화면 위에 표시합니다.
 
-	1단계에서 하는 일
-	  · PlayerGui 안에 ScreenGui "PulseHud"를 만들고 에너지 바(채움 비율·경고색),
-	    무기 이름, 상태 문구를 표시합니다.
-	  · setEnergy / setShield / setWeapon / setMatchInfo / setVisible 로 갱신합니다.
-	  · 서버가 보낸 에너지·실드 값(init.client.luau)을 받아 화면에 반영합니다.
+	2단계에서 붙인 것
+	  · 실시간 에너지 바 — 서버가 보낸 에너지 값(energyTarget)을 향해 표시 값을 매 프레임
+	    부드럽게 보간(lerp)해서 바 폭·숫자가 천천히 따라갑니다. 0~100 숫자와 바 폭 모두 표시 전용.
+	  · 대시 상태 문구 — 쿨다운 남은 초 / 에너지 부족(<25, 필요량 표시) / 준비됨.
+	  · 현재 이동 상태 문구 — 걷기 / 달리기 / 대시 / 공중 (init.client가 서버 상태 + 로컬 Humanoid로 판정).
+	  · 화면 크기(ViewportSize)가 바뀌면 UIScale을 다시 계산해 반응형으로 조정합니다.
+	  · PC에서는 키 안내(WASD·Shift·Q·Space)를 왼쪽 아래에 표시하고, 모바일에서는 숨깁니다.
+	    (모바일 조이스틱·점프·대시 버튼은 InputController가 만듭니다.)
 
-	1단계에서 하지 않는 일 (2단계)
-	  · 터치 버튼(발사·대시·실드·무기 전환), 가상 조이스틱, 점수판·매치 결과 화면
-	  · 실제 에너지 소모에 따른 애니메이션·피격 표시·킬 피드
+	아직 하지 않는 것 (3~4단계)
+	  · 터치 버튼(발사·실드·무기 전환), 점수판·매치 결과 화면, 피격 표시·킬 피드
 
 	원칙
 	  · HUD는 서버가 알려준 값만 표시합니다. 여기서 에너지나 점수를 계산해 바꾸지 않습니다.
@@ -2903,7 +4383,9 @@ return EffectsController
 ]]
 
 local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
+local Workspace = game:GetService("Workspace")
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Config = require(ReplicatedStorage.PulseShared.Config)
@@ -2911,27 +4393,44 @@ local Config = require(ReplicatedStorage.PulseShared.Config)
 local HudController = {}
 
 local screenGui: ScreenGui? = nil
+local uiScale: UIScale? = nil
 local energyBarFill: Frame? = nil
 local energyLabel: TextLabel? = nil
 local weaponLabel: TextLabel? = nil
+local movementLabel: TextLabel? = nil
+local dashStatusLabel: TextLabel? = nil
 local statusLabel: TextLabel? = nil
+local frameConnection: RBXScriptConnection? = nil
+local viewportConnection: RBXScriptConnection? = nil
 
-local energyCurrent = Config.Energy.Max
+local energyDisplayed = Config.Energy.Max
+local energyTarget = Config.Energy.Max
 local energyMax = Config.Energy.Max
 local shieldActive = false
 local weaponId: string = Config.DefaultWeapon
+local movementText = "이동: 걷기"
+local dashText = "대시: 준비됨"
+local dashColorHex = Config.UI.EnergyColor
 
 -- ────────────────────────────────────────────────────────────────
 -- 내부 도우미
 -- ────────────────────────────────────────────────────────────────
 
-local function addCorner(parent: Instance, radius: number): ()
+local function addCorner(parent: Instance, radius: number): UICorner
 	local corner = Instance.new("UICorner")
 	corner.CornerRadius = UDim.new(0, radius)
 	corner.Parent = parent
+	return corner
 end
 
-local function makeTextLabel(name: string, parent: Instance, size: UDim2, position: UDim2, anchor: Vector2, textSize: number): TextLabel
+local function makeTextLabel(
+	name: string,
+	parent: Instance,
+	size: UDim2,
+	position: UDim2,
+	anchor: Vector2,
+	textSize: number
+): TextLabel
 	local label = Instance.new("TextLabel")
 	label.Name = name
 	label.BackgroundTransparency = 1
@@ -2947,8 +4446,23 @@ local function makeTextLabel(name: string, parent: Instance, size: UDim2, positi
 	return label
 end
 
+local function computeResponsiveScale(): number
+	local base = if UserInputService.TouchEnabled then Config.UI.MobileScale else Config.UI.DesktopScale
+	local camera = Workspace.CurrentCamera
+	local viewport = if camera ~= nil then camera.ViewportSize else Vector2.new(1280, 720)
+	local factor = math.clamp(math.min(viewport.X / 800, viewport.Y / 420), 0.9, 1.25)
+	return base * factor
+end
+
+local function refreshScale(): ()
+	local scale = uiScale
+	if scale ~= nil then
+		scale.Scale = computeResponsiveScale()
+	end
+end
+
 local function refreshEnergy(): ()
-	local ratio = if energyMax > 0 then math.clamp(energyCurrent / energyMax, 0, 1) else 0
+	local ratio = if energyMax > 0 then math.clamp(energyDisplayed / energyMax, 0, 1) else 0
 
 	local fill = energyBarFill
 	if fill ~= nil then
@@ -2963,7 +4477,11 @@ local function refreshEnergy(): ()
 	local label = energyLabel
 	if label ~= nil then
 		local suffix = if shieldActive then "  ·  실드 ON" else ""
-		label.Text = "펄스 에너지  " .. tostring(math.floor(energyCurrent + 0.5)) .. " / " .. tostring(math.floor(energyMax + 0.5)) .. suffix
+		label.Text = "펄스 에너지  "
+			.. tostring(math.floor(energyDisplayed + 0.5))
+			.. " / "
+			.. tostring(math.floor(energyMax + 0.5))
+			.. suffix
 	end
 end
 
@@ -2978,6 +4496,33 @@ local function refreshWeapon(): ()
 	else
 		label.Text = "무기: " .. spec.DisplayName .. " (" .. spec.Role .. ")"
 	end
+end
+
+local function refreshMovement(): ()
+	local movement = movementLabel
+	if movement ~= nil then
+		movement.Text = movementText
+	end
+	local dash = dashStatusLabel
+	if dash ~= nil then
+		dash.Text = dashText
+		dash.TextColor3 = Color3.fromHex(dashColorHex)
+	end
+end
+
+local function onFrame(deltaSeconds: number): ()
+	if deltaSeconds <= 0 then
+		return
+	end
+	-- 표시 에너지를 목표 값으로 부드럽게 보간 (프레임률과 무관한 지수 감쇠)
+	local difference = energyTarget - energyDisplayed
+	if math.abs(difference) > 0.03 then
+		local alpha = 1 - math.exp(-14 * deltaSeconds)
+		energyDisplayed += difference * alpha
+	elseif difference ~= 0 then
+		energyDisplayed = energyTarget
+	end
+	refreshEnergy()
 end
 
 -- ────────────────────────────────────────────────────────────────
@@ -2997,6 +4542,14 @@ function HudController.init(): ()
 	end
 	local playerGui = playerGuiInstance :: PlayerGui
 
+	if frameConnection ~= nil then
+		frameConnection:Disconnect()
+		frameConnection = nil
+	end
+	if viewportConnection ~= nil then
+		viewportConnection:Disconnect()
+		viewportConnection = nil
+	end
 	if screenGui ~= nil then
 		screenGui:Destroy()
 		screenGui = nil
@@ -3010,11 +4563,10 @@ function HudController.init(): ()
 	gui.DisplayOrder = 10
 	gui.Parent = playerGui
 
-	-- 모바일/PC에 맞춘 배율 (UIScale)
+	-- 모바일/PC + 화면 크기에 맞춘 배율 (UIScale)
 	local scale = Instance.new("UIScale")
-	local isMobile = UserInputService.TouchEnabled
-	scale.Scale = if isMobile then Config.UI.MobileScale else Config.UI.DesktopScale
 	scale.Parent = gui
+	uiScale = scale
 
 	-- 상단 중앙: 펄스 에너지 바
 	local barHolder = Instance.new("Frame")
@@ -3043,7 +4595,7 @@ function HudController.init(): ()
 	addCorner(fill, Config.UI.EnergyBarHeight)
 
 	-- 에너지 수치 라벨 (바 위에 겹쳐 표시)
-	energyLabel = makeTextLabel(
+	local energyText = makeTextLabel(
 		"EnergyLabel",
 		barHolder,
 		UDim2.fromScale(1, 1),
@@ -3051,9 +4603,10 @@ function HudController.init(): ()
 		Vector2.new(0, 0),
 		16
 	)
-	energyLabel.TextXAlignment = Enum.TextXAlignment.Center
+	energyText.TextXAlignment = Enum.TextXAlignment.Center
+	energyLabel = energyText
 
-	-- 그 아래: 무기 이름
+	-- 그 아래: 무기 이름 → 이동 상태 → 대시 상태
 	local weapon = makeTextLabel(
 		"WeaponLabel",
 		barHolder,
@@ -3063,6 +4616,27 @@ function HudController.init(): ()
 		15
 	)
 	weaponLabel = weapon
+
+	local movement = makeTextLabel(
+		"MovementLabel",
+		barHolder,
+		UDim2.fromOffset(Config.UI.EnergyBarWidth, 20),
+		UDim2.new(0.5, 0, 1, 26),
+		Vector2.new(0.5, 0),
+		14
+	)
+	movement.TextColor3 = Color3.fromHex(Config.UI.EnergyColor)
+	movementLabel = movement
+
+	local dashStatus = makeTextLabel(
+		"DashStatusLabel",
+		barHolder,
+		UDim2.fromOffset(Config.UI.EnergyBarWidth, 20),
+		UDim2.new(0.5, 0, 1, 46),
+		Vector2.new(0.5, 0),
+		14
+	)
+	dashStatusLabel = dashStatus
 
 	-- 하단 중앙: 상태/매치 안내 문구
 	local status = makeTextLabel(
@@ -3076,32 +4650,61 @@ function HudController.init(): ()
 	status.TextColor3 = Color3.fromHex(Config.UI.EnergyColor)
 	statusLabel = status
 
+	-- PC 키 안내 (모바일에서는 숨김)
+	local keyHint = makeTextLabel(
+		"KeyHintLabel",
+		gui,
+		UDim2.fromOffset(360, 20),
+		UDim2.new(0, Config.UI.SafeAreaPadding, 1, -Config.UI.SafeAreaPadding),
+		Vector2.new(0, 1),
+		13
+	)
+	keyHint.Text = "WASD 이동 · Shift 달리기 · Q 대시 · Space 점프"
+	keyHint.TextXAlignment = Enum.TextXAlignment.Left
+	keyHint.Visible = not UserInputService.TouchEnabled
+
 	screenGui = gui
 	energyBarFill = fill
-	energyCurrent = Config.Energy.Max
+	energyDisplayed = Config.Energy.Max
+	energyTarget = Config.Energy.Max
 	energyMax = Config.Energy.Max
 	shieldActive = false
 	weaponId = Config.DefaultWeapon
+	movementText = "이동: 걷기"
+	dashText = "대시: 준비됨"
+	dashColorHex = Config.UI.EnergyColor
+
+	refreshScale()
 	refreshEnergy()
 	refreshWeapon()
-	status.Text = "PULSE v" .. Config.Version
+	refreshMovement()
+	status.Text = "PULSE v" .. Config.Version .. " · 2단계 이동·대시"
+
+	-- 화면 크기 변화 시 배율 재계산
+	local camera = Workspace.CurrentCamera
+	if camera ~= nil then
+		viewportConnection = camera:GetPropertyChangedSignal("ViewportSize"):Connect(refreshScale)
+	end
+	frameConnection = RunService.RenderStepped:Connect(onFrame)
 
 	print(
-		"[PulseClient] HudController 초기화 — HUD 뼈대 생성 ("
-			.. (if isMobile then "모바일" else "PC")
+		"[PulseClient] HudController 초기화 — HUD 생성 ("
+			.. (if UserInputService.TouchEnabled then "모바일" else "PC")
 			.. ", 에너지 바 "
 			.. tostring(Config.UI.EnergyBarWidth)
 			.. "×"
 			.. tostring(Config.UI.EnergyBarHeight)
+			.. ", 배율 "
+			.. tostring(math.floor(computeResponsiveScale() * 1000) / 1000)
 			.. ")"
 	)
 end
 
--- 서버가 알려준 에너지 값으로 바를 갱신합니다(범위는 0~max로 잘라 표시).
+-- 서버가 알려준 에너지 값(목표)으로 바를 갱신합니다(범위는 0~max로 잘라 표시).
+-- 실제 표시는 RenderStepped에서 부드럽게 따라갑니다.
 function HudController.setEnergy(current: number, max: number): ()
 	energyMax = math.max(0, max)
-	energyCurrent = math.clamp(current, 0, energyMax)
-	refreshEnergy()
+	energyTarget = math.clamp(current, 0, energyMax)
 end
 
 function HudController.setShield(active: boolean): ()
@@ -3121,6 +4724,37 @@ function HudController.setMatchInfo(text: string): ()
 	end
 end
 
+-- 현재 이동 상태 문구 (예: "이동: 걷기" / "이동: 달리기" / "이동: 대시" / "이동: 공중")
+function HudController.setMovementState(text: string): ()
+	if movementText == text then
+		return
+	end
+	movementText = text
+	refreshMovement()
+end
+
+-- 대시 상태 문구: 쿨다운 남은 초 / 에너지 부족(<25) / 준비됨
+function HudController.setDashStatus(cooldownRemaining: number, energyEnough: boolean): ()
+	local text: string
+	local colorHex: string
+	if not energyEnough then
+		text = "대시: 에너지 부족 (필요 " .. tostring(Config.Energy.DashCost) .. ")"
+		colorHex = Config.UI.EnergyLowColor
+	elseif cooldownRemaining > 0.05 then
+		text = "대시: 쿨다운 " .. string.format("%.1f", cooldownRemaining) .. "초"
+		colorHex = Config.UI.TextColor
+	else
+		text = "대시: 준비됨 (Q / 대시 버튼)"
+		colorHex = Config.UI.EnergyColor
+	end
+	if dashText == text and dashColorHex == colorHex then
+		return
+	end
+	dashText = text
+	dashColorHex = colorHex
+	refreshMovement()
+end
+
 function HudController.setVisible(visible: boolean): ()
 	local gui = screenGui
 	if gui ~= nil then
@@ -3128,19 +4762,35 @@ function HudController.setVisible(visible: boolean): ()
 	end
 end
 
+-- 현재 화면에 그려지고 있는(보간 중인) 에너지 값. 테스트·디버그용.
+function HudController.getDisplayedEnergy(): number
+	return energyDisplayed
+end
+
 function HudController.isReady(): boolean
 	return screenGui ~= nil
 end
 
 function HudController.destroy(): ()
+	if frameConnection ~= nil then
+		frameConnection:Disconnect()
+		frameConnection = nil
+	end
+	if viewportConnection ~= nil then
+		viewportConnection:Disconnect()
+		viewportConnection = nil
+	end
 	local gui = screenGui
 	if gui ~= nil then
 		gui:Destroy()
 	end
 	screenGui = nil
+	uiScale = nil
 	energyBarFill = nil
 	energyLabel = nil
 	weaponLabel = nil
+	movementLabel = nil
+	dashStatusLabel = nil
 	statusLabel = nil
 end
 
@@ -3148,53 +4798,520 @@ return HudController
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="20">
+        <Item class="ModuleScript" referent="21">
           <Properties>
             <string name="Name">InputController</string>
             <string name="Source"><![CDATA[--!strict
 --[[
 	PULSE · InputController (Client / StarterPlayerScripts.PulseClient.InputController)
 	────────────────────────────────────────────────────────────────────────
-	모바일(터치·가상 조이스틱·버튼)과 PC(키보드·마우스) 입력을 하나의 인터페이스로
-	묶는 "입력 어댑터" 뼈대입니다. 모바일을 우선으로 설계합니다.
+	모바일(터치·가상 조이스틱·버튼)과 PC(키보드) 입력을 하나의 인터페이스로 묶는 입력 어댑터입니다.
+	모바일(가로 화면)을 우선 설계합니다.
 
-	1단계에서 하는 일
-	  · 기기 종류(플랫폼)를 판별해 Mobile / Desktop 중 하나로 기억합니다.
-	  · 입력 활성/비활성 상태와 이동·조준 벡터 조회 인터페이스(지금은 항상 0 벡터)를 제공합니다.
-	  · Config.Input.Desktop의 키 설정을 조회하는 getBindings()를 제공합니다.
-
-	1단계에서 하지 않는 일 (2단계)
-	  · 실제 키 입력·터치·조이스틱 이벤트 바인딩 (ContextActionService / UserInputService)
-	  · 대시·실드·발사 버튼 UI 생성 (HudController와 함께 2단계에서)
-	  · 입력을 ActionRequest로 서버에 보내는 것
+	2단계에서 실제로 연결한 것
+	  · PC
+	      - WASD 이동 · Space 점프 : Roblox 기본 캐릭터 이동/점프를 그대로 사용합니다(방해하지 않음)
+	      - Shift(LeftShift/RightShift) 누르는 동안 : 서버에 Sprint(true) 요청, 떼면 Sprint(false) 요청
+	      - Q : 서버에 Dash 요청. 방향은 ①지금 이동 중인 방향(Humanoid.MoveDirection 수평) →
+	             ②없으면 카메라가 보는 방향(수평) 순으로 정합니다.
+	  · 모바일 (UserInputService.TouchEnabled → Mobile)
+	      - 왼쪽 가상 조이스틱(터치 드래그 → 아날로그 이동 벡터 → 카메라 기준 상대 방향으로 Humanoid:Move)
+	      - 오른쪽 점프 버튼(누르면 Humanoid.Jump = true)
+	      - 오른쪽 대시 버튼(서버에 Dash 요청, 쿨다운 중 남은 초 / 에너지 부족 시 "부족" + 어두운 오버레이)
+	      - 공격(발사) 버튼은 3단계에서 추가합니다.
+	  · 기본 Roblox 모바일 TouchGui(썸네일 스틱·점프 버튼)와 겹치지 않도록
+	    PlayerScripts의 PlayerModule:GetControls():Disable()로 기본 모바일 컨트롤을 끕니다.
+	    (카메라 터치 회전은 Roblox 기본 CameraModule이 그대로 담당합니다. 실패하면 경고만 남기고 계속 진행)
+	  · PC 화면(TouchEnabled=false)에서는 조이스틱·터치 버튼을 아예 만들지 않습니다.
+	  · Studio의 기기 에뮬레이터에서 TouchEnabled=true이면 모바일 UI가 보입니다.
 
 	원칙
-	  · 이 모듈은 "무엇을 누르고 있는지"만 읽습니다. 이동·대시·발사 같은 게임 결과는
-	    클라이언트가 직접 만들지 않고 서버 요청 → 서버 검증을 거칩니다.
+	  · 이 모듈은 "무엇을 누르고 있는지"만 읽어 의도(ActionRequest)를 보냅니다.
+	    이동 속도·에너지·대시 가능 여부는 서버가 정하고, 클라이언트는 서버가 정한 값을 그대로 씁니다.
 ]]
 
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
+local Workspace = game:GetService("Workspace")
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Config = require(ReplicatedStorage.PulseShared.Config)
+local Constants = require(ReplicatedStorage.PulseShared.Constants)
 
 local InputController = {}
 
 export type Platform = "Mobile" | "Desktop"
+export type SendActionFn = (action: string, payload: { [string]: any }?) -> ()
+export type InitOptions = {
+	sendAction: SendActionFn?,
+}
+
+-- 서버에 ActionRequest를 보내는 함수(init.client가 주입)
+local sendAction: SendActionFn? = nil
 
 local enabled = false
 local platform: Platform = "Desktop"
 local moveVector: Vector3 = Vector3.zero
 local aimDirection: Vector3 = Vector3.zero
 
+local sprintHeld = false
+local joystickInput: Vector2 = Vector2.zero
+local activeTouch: InputObject? = nil
+local wasMoving = false
+local lastDashRequestAt = 0
+
+local dashStatusCooldown = 0
+
+-- 터치 UI 인스턴스
+local touchGui: ScreenGui? = nil
+local touchScale: UIScale? = nil
+local currentTouchScale = 1
+local joystickBase: Frame? = nil
+local joystickKnob: Frame? = nil
+local jumpButton: TextButton? = nil
+local dashButton: TextButton? = nil
+local dashOverlay: Frame? = nil
+local dashLabel: TextLabel? = nil
+
+local connections: { RBXScriptConnection } = {}
+
+-- PlayerModule은 런타임에만 존재하는 Roblox 내부 모듈이라 정적 분석이 경로를 알 수 없습니다.
+-- any로 받아 동적 require합니다(기본 모바일 컨트롤을 끄는 용도).
+local requireAny: any = require :: any
+
 -- 액션 이름 → PC 기본 키 목록 (Config.Input.Desktop에서 가져옴)
 local desktopBindings: { [string]: { string } } = {
 	Jump = Config.Input.Desktop.Jump,
+	Sprint = Config.Input.Desktop.Sprint,
 	Dash = Config.Input.Desktop.Dash,
 	Shield = Config.Input.Desktop.Shield,
 	Fire = Config.Input.Desktop.Fire,
 	SwitchWeapon = Config.Input.Desktop.SwitchWeapon,
 }
+
+-- Config.Input.Desktop에 적힌 키 이름표 → Enum.KeyCode
+local KEY_CODES: { [string]: Enum.KeyCode } = {
+	LeftShift = Enum.KeyCode.LeftShift,
+	RightShift = Enum.KeyCode.RightShift,
+	Q = Enum.KeyCode.Q,
+}
+
+-- ────────────────────────────────────────────────────────────────
+-- 내부 도우미
+-- ────────────────────────────────────────────────────────────────
+
+local function track(connection: RBXScriptConnection): ()
+	table.insert(connections, connection)
+end
+
+local function disconnectAll(): ()
+	for _, connection in connections do
+		connection:Disconnect()
+	end
+	connections = {}
+end
+
+local function matchesBinding(input: InputObject, keys: { string }): boolean
+	for _, keyName in keys do
+		local code = KEY_CODES[keyName]
+		if code ~= nil and input.KeyCode == code then
+			return true
+		end
+	end
+	return false
+end
+
+local function getLocalHumanoid(): Humanoid?
+	local player = Players.LocalPlayer
+	if player == nil then
+		return nil
+	end
+	local character = player.Character
+	if character == nil then
+		return nil
+	end
+	return character:FindFirstChildOfClass("Humanoid")
+end
+
+local function computeResponsiveScale(): number
+	local base = if platform == "Mobile" then Config.UI.MobileScale else Config.UI.DesktopScale
+	local camera = Workspace.CurrentCamera
+	local viewport = if camera ~= nil then camera.ViewportSize else Vector2.new(1280, 720)
+	-- 터치 버튼이 64px 아래로 작아지지 않도록 최소 배율을 0.9로 잡습니다.
+	local factor = math.clamp(math.min(viewport.X / 800, viewport.Y / 420), 0.9, 1.25)
+	return base * factor
+end
+
+-- 대시 방향: ①지금 이동 중이면 그 방향(수평) ②아니면 카메라가 보는 방향(수평) ③그것도 없으면 -Z
+local function computeDashDirection(): Vector3
+	local humanoid = getLocalHumanoid()
+	if humanoid ~= nil then
+		local move = humanoid.MoveDirection
+		local flatMove = Vector3.new(move.X, 0, move.Z)
+		if flatMove.Magnitude > 0.1 then
+			return flatMove.Unit
+		end
+	end
+	local camera = Workspace.CurrentCamera
+	if camera ~= nil then
+		local look = camera.CFrame.LookVector
+		local flatLook = Vector3.new(look.X, 0, look.Z)
+		if flatLook.Magnitude > 0.01 then
+			return flatLook.Unit
+		end
+	end
+	return Vector3.new(0, 0, -1)
+end
+
+local function makeCorner(parent: Instance, radius: number): UICorner
+	local corner = Instance.new("UICorner")
+	corner.CornerRadius = UDim.new(0, radius)
+	corner.Parent = parent
+	return corner
+end
+
+-- 키보드 핸들러(아래 connectPCInput)가 먼저 정의되는 동안 참조하므로 미리 선언해 둡니다.
+local resetJoystick: () -> ()
+
+local function setSprint(active: boolean): ()
+	if sprintHeld == active then
+		return
+	end
+	sprintHeld = active
+	local send = sendAction
+	if enabled and send ~= nil then
+		send(Constants.Actions.Sprint, { sprinting = active })
+	end
+end
+
+local function doJump(): ()
+	if not enabled then
+		return
+	end
+	local humanoid = getLocalHumanoid()
+	if humanoid == nil or humanoid.Health <= 0 then
+		return
+	end
+	humanoid.Jump = true
+end
+
+-- ────────────────────────────────────────────────────────────────
+-- PC 입력
+-- ────────────────────────────────────────────────────────────────
+
+local function connectPCInput(): ()
+	track(UserInputService.InputBegan:Connect(function(input: InputObject, gameProcessedEvent: boolean)
+		if not enabled or gameProcessedEvent then
+			return
+		end
+		if matchesBinding(input, Config.Input.Desktop.Sprint) then
+			setSprint(true)
+		elseif matchesBinding(input, Config.Input.Desktop.Dash) then
+			InputController.requestDash()
+		end
+	end))
+
+	track(UserInputService.InputEnded:Connect(function(input: InputObject, _gameProcessedEvent: boolean)
+		if matchesBinding(input, Config.Input.Desktop.Sprint) then
+			setSprint(false)
+		end
+	end))
+
+	-- 창 포커스를 잃으면 Shift를 누른 채로 나간 것으로 남지 않게 풉니다.
+	track(UserInputService.WindowFocusReleased:Connect(function()
+		setSprint(false)
+		if platform == "Mobile" then
+			resetJoystick()
+		end
+	end))
+end
+
+-- ────────────────────────────────────────────────────────────────
+-- 모바일 터치 UI
+-- ────────────────────────────────────────────────────────────────
+
+local function buildTouchControls(): ()
+	local player = Players.LocalPlayer
+	if player == nil then
+		return
+	end
+	local playerGuiInstance = player:WaitForChild("PlayerGui")
+	if not playerGuiInstance:IsA("PlayerGui") then
+		return
+	end
+	local playerGui = playerGuiInstance :: PlayerGui
+
+	local gui = Instance.new("ScreenGui")
+	gui.Name = "PulseTouchControls"
+	gui.ResetOnSpawn = false
+	gui.IgnoreGuiInset = true
+	gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+	gui.DisplayOrder = 20
+	gui.Parent = playerGui
+
+	local uiScale = Instance.new("UIScale")
+	uiScale.Parent = gui
+	touchGui = gui
+	touchScale = uiScale
+
+	local ui = Config.UI
+	local safe = ui.SafeAreaPadding
+	local buttonSize = ui.TouchButtonSize
+	local gap = ui.TouchButtonGap
+
+	-- ── 왼쪽: 가상 조이스틱 ──
+	local baseDiameter = ui.JoystickRadius * 2
+	local base = Instance.new("Frame")
+	base.Name = "JoystickBase"
+	base.AnchorPoint = Vector2.new(0, 1)
+	base.Position = UDim2.new(0, safe + 16, 1, -(safe + 16))
+	base.Size = UDim2.fromOffset(baseDiameter, baseDiameter)
+	base.BackgroundColor3 = Color3.fromHex(ui.PanelColor)
+	base.BackgroundTransparency = 0.5
+	base.BorderSizePixel = 0
+	base.Active = true
+	base.Parent = gui
+	makeCorner(base, baseDiameter)
+
+	local knobSize = ui.JoystickKnobSize
+	local knob = Instance.new("Frame")
+	knob.Name = "JoystickKnob"
+	knob.AnchorPoint = Vector2.new(0.5, 0.5)
+	knob.Position = UDim2.fromScale(0.5, 0.5)
+	knob.Size = UDim2.fromOffset(knobSize, knobSize)
+	knob.BackgroundColor3 = Color3.fromHex(ui.EnergyColor)
+	knob.BackgroundTransparency = 0.15
+	knob.BorderSizePixel = 0
+	knob.Parent = base
+	makeCorner(knob, knobSize / 2)
+
+	joystickBase = base
+	joystickKnob = knob
+
+	-- ── 오른쪽 아래: 점프 버튼 ──
+	local jump = Instance.new("TextButton")
+	jump.Name = "JumpButton"
+	jump.AnchorPoint = Vector2.new(1, 1)
+	jump.Position = UDim2.new(1, -safe, 1, -safe)
+	jump.Size = UDim2.fromOffset(buttonSize, buttonSize)
+	jump.BackgroundColor3 = Color3.fromHex(ui.JumpButtonColor)
+	jump.BackgroundTransparency = 0.1
+	jump.BorderSizePixel = 0
+	jump.AutoButtonColor = true
+	jump.Font = Enum.Font.GothamBold
+	jump.TextSize = 18
+	jump.TextColor3 = Color3.fromHex(ui.PanelColor)
+	jump.Text = "점프"
+	jump.Parent = gui
+	makeCorner(jump, buttonSize / 2)
+	jumpButton = jump
+
+	-- ── 오른쪽 아래(점프 왼쪽): 대시 버튼 (+ 어두운 오버레이, 쿨다운/부족 숫자) ──
+	local dash = Instance.new("TextButton")
+	dash.Name = "DashButton"
+	dash.AnchorPoint = Vector2.new(1, 1)
+	dash.Position = UDim2.new(1, -(safe + buttonSize + gap), 1, -safe)
+	dash.Size = UDim2.fromOffset(buttonSize, buttonSize)
+	dash.BackgroundColor3 = Color3.fromHex(ui.DashButtonColor)
+	dash.BackgroundTransparency = 0.05
+	dash.BorderSizePixel = 0
+	dash.AutoButtonColor = true
+	dash.Text = ""
+	dash.Parent = gui
+	makeCorner(dash, buttonSize / 2)
+	dashButton = dash
+
+	local overlay = Instance.new("Frame")
+	overlay.Name = "DashCooldownOverlay"
+	overlay.Size = UDim2.fromScale(1, 1)
+	overlay.BackgroundColor3 = Color3.fromHex(ui.CooldownOverlayColor)
+	overlay.BackgroundTransparency = 1
+	overlay.BorderSizePixel = 0
+	overlay.ZIndex = 1
+	overlay.Parent = dash
+	makeCorner(overlay, buttonSize / 2)
+	dashOverlay = overlay
+
+	local label = Instance.new("TextLabel")
+	label.Name = "DashLabel"
+	label.Size = UDim2.fromScale(1, 1)
+	label.BackgroundTransparency = 1
+	label.Font = Enum.Font.GothamBold
+	label.TextSize = 18
+	label.TextColor3 = Color3.fromHex(ui.TextColor)
+	label.TextScaled = false
+	label.Text = "대시"
+	label.ZIndex = 2
+	label.Parent = dash
+	dashLabel = label
+end
+
+local function updateJoystick(touchPosition: Vector3): ()
+	local base = joystickBase
+	local knob = joystickKnob
+	if base == nil or knob == nil then
+		return
+	end
+	local center = base.AbsolutePosition + base.AbsoluteSize / 2
+	local radius = math.max(1, base.AbsoluteSize.X / 2)
+	local offset = Vector2.new(touchPosition.X - center.X, touchPosition.Y - center.Y)
+	local magnitude = offset.Magnitude
+	if magnitude > radius then
+		offset = offset / magnitude * radius
+	end
+	local scale = math.max(0.1, currentTouchScale)
+	knob.Position = UDim2.new(0.5, offset.X / scale, 0.5, offset.Y / scale)
+
+	local input = Vector2.new(offset.X / radius, -offset.Y / radius)
+	if input.Magnitude < 0.12 then
+		input = Vector2.zero -- 손떨림 방지(데드존)
+	end
+	joystickInput = input
+end
+
+function resetJoystick(): ()
+	activeTouch = nil
+	joystickInput = Vector2.zero
+	local knob = joystickKnob
+	if knob ~= nil then
+		knob.Position = UDim2.fromScale(0.5, 0.5)
+	end
+end
+
+local function isPressInput(input: InputObject): boolean
+	return input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseButton1
+end
+
+local function connectMobileInput(): ()
+	local base = joystickBase
+	if base ~= nil then
+		track(base.InputBegan:Connect(function(input: InputObject)
+			if not enabled or not isPressInput(input) then
+				return
+			end
+			activeTouch = input
+			updateJoystick(input.Position)
+		end))
+	end
+
+	track(UserInputService.TouchMoved:Connect(function(input: InputObject)
+		if not enabled or activeTouch == nil or input ~= activeTouch then
+			return
+		end
+		updateJoystick(input.Position)
+	end))
+
+	track(UserInputService.TouchEnded:Connect(function(input: InputObject)
+		if activeTouch == nil or input ~= activeTouch then
+			return
+		end
+		resetJoystick()
+	end))
+
+	-- 앱 포커스를 잃을 때 조이스틱이 붙잡힌 채 남지 않게 위 WindowFocusReleased 핸들러가 resetJoystick을 부릅니다.
+	local jump = jumpButton
+	if jump ~= nil then
+		track(jump.InputBegan:Connect(function(input: InputObject)
+			if not enabled or not isPressInput(input) then
+				return
+			end
+			doJump()
+		end))
+	end
+
+	local dash = dashButton
+	if dash ~= nil then
+		track(dash.InputBegan:Connect(function(input: InputObject)
+			if not enabled or not isPressInput(input) then
+				return
+			end
+			InputController.requestDash()
+		end))
+	end
+end
+
+-- Roblox 기본 모바일 컨트롤(썸네일 스틱·점프 버튼)을 끕니다.
+-- 이유: 우리가 만든 조이스틱·점프 버튼과 화면에서 겹치고, 두 입력이 동시에 캐릭터를 움직이면
+--       이동이 튀기 때문입니다. 카메라 터치 회전은 기본 CameraModule이 그대로 담당합니다.
+local function disableDefaultTouchControls(): ()
+	local ok, err = pcall(function()
+		local player = Players.LocalPlayer
+		if player == nil then
+			return
+		end
+		local playerScripts = player:WaitForChild("PlayerScripts", 5)
+		if playerScripts == nil then
+			return
+		end
+		local moduleInstance = playerScripts:WaitForChild("PlayerModule", 5)
+		if moduleInstance == nil then
+			return
+		end
+		local playerModule: any = requireAny(moduleInstance)
+		local controls: any = playerModule:GetControls()
+		controls:Disable()
+	end)
+	if not ok then
+		warn("[PulseClient] 기본 모바일 컨트롤을 끄지 못했습니다 — 커스텀 조이스틱과 겹칠 수 있습니다: " .. tostring(err))
+	end
+end
+
+-- ────────────────────────────────────────────────────────────────
+-- 프레임마다: 모바일은 조이스틱 → Humanoid:Move, PC는 이동 벡터 갱신
+-- ────────────────────────────────────────────────────────────────
+
+local function onFrame(_deltaSeconds: number): ()
+	if not enabled then
+		return
+	end
+	local humanoid = getLocalHumanoid()
+	if platform == "Mobile" then
+		if humanoid == nil then
+			return
+		end
+		if joystickInput.Magnitude <= 0 then
+			if wasMoving then
+				humanoid:Move(Vector3.zero, false)
+				wasMoving = false
+			end
+			moveVector = Vector3.zero
+			return
+		end
+
+		-- 카메라 기준 상대 방향: 카메라가 보는 수평 방향 = 앞, 그 오른쪽 = 오른쪽
+		local flatLook = Vector3.new(0, 0, -1)
+		local camera = Workspace.CurrentCamera
+		if camera ~= nil then
+			local look = camera.CFrame.LookVector
+			local horizontal = Vector3.new(look.X, 0, look.Z)
+			if horizontal.Magnitude > 0.01 then
+				flatLook = horizontal.Unit
+			end
+		end
+		local flatRight = Vector3.new(-flatLook.Z, 0, flatLook.X)
+		local worldMove = flatLook * joystickInput.Y + flatRight * joystickInput.X
+		if worldMove.Magnitude > 1 then
+			worldMove = worldMove.Unit
+		end
+		humanoid:Move(worldMove, false)
+		wasMoving = true
+		moveVector = worldMove
+	else
+		if humanoid ~= nil then
+			local md = humanoid.MoveDirection
+			moveVector = Vector3.new(md.X, 0, md.Z)
+		end
+	end
+end
+
+local function refreshTouchScale(): ()
+	currentTouchScale = computeResponsiveScale()
+	local scale = touchScale
+	if scale ~= nil then
+		scale.Scale = currentTouchScale
+	end
+end
 
 -- ────────────────────────────────────────────────────────────────
 -- 공개 API
@@ -3208,17 +5325,53 @@ function InputController.detectPlatform(): Platform
 	return "Desktop"
 end
 
-function InputController.init(): ()
+function InputController.init(options: InitOptions?): ()
+	disconnectAll()
+	if touchGui ~= nil then
+		touchGui:Destroy()
+	end
+	touchGui = nil
+	touchScale = nil
+	joystickBase = nil
+	joystickKnob = nil
+	jumpButton = nil
+	dashButton = nil
+	dashOverlay = nil
+	dashLabel = nil
+
 	platform = InputController.detectPlatform()
 	enabled = true
 	moveVector = Vector3.zero
 	aimDirection = Vector3.zero
+	sprintHeld = false
+	joystickInput = Vector2.zero
+	activeTouch = nil
+	wasMoving = false
+	lastDashRequestAt = 0
+	dashStatusCooldown = 0
+	sendAction = if options ~= nil then options.sendAction else nil
+
+	if platform == "Mobile" then
+		buildTouchControls()
+		connectMobileInput()
+		disableDefaultTouchControls()
+	end
+	connectPCInput()
+	refreshTouchScale()
+	track(RunService.RenderStepped:Connect(onFrame))
+
+	local camera = Workspace.CurrentCamera
+	if camera ~= nil then
+		track(camera:GetPropertyChangedSignal("ViewportSize"):Connect(refreshTouchScale))
+	end
+
 	print(
 		"[PulseClient] InputController 초기화 — 플랫폼 "
 			.. platform
-			.. " (실제 키·터치 바인딩은 2단계에서 연결, 1인당 초당 요청 상한 "
+			.. (if platform == "Mobile" then " (가상 조이스틱·점프·대시 버튼 생성)" else " (WASD·Space 기본, Shift 달리기, Q 대시)")
+			.. ", 1인당 초당 요청 상한 "
 			.. tostring(Config.Input.MaxActionsPerSecond)
-			.. "회)"
+			.. "회"
 	)
 end
 
@@ -3234,16 +5387,26 @@ function InputController.isEnabled(): boolean
 	return enabled
 end
 
+function InputController.isSprinting(): boolean
+	return sprintHeld
+end
+
 -- 입력을 끄면 이동·조준 벡터를 즉시 0으로 되돌립니다(메뉴·매치 종료 시 사용 예정).
 function InputController.setEnabled(value: boolean): ()
 	enabled = value
 	if not enabled then
 		moveVector = Vector3.zero
 		aimDirection = Vector3.zero
+		resetJoystick()
+		sprintHeld = false
+		local humanoid = getLocalHumanoid()
+		if humanoid ~= nil then
+			humanoid:Move(Vector3.zero, false)
+		end
+		wasMoving = false
 	end
 end
 
--- 2단계에서 실제 입력 상태가 채워집니다. 지금은 항상 0 벡터.
 function InputController.getMoveVector(): Vector3
 	if not enabled then
 		return Vector3.zero
@@ -3251,7 +5414,7 @@ function InputController.getMoveVector(): Vector3
 	return moveVector
 end
 
--- 2단계에서 실제 조준 방향이 채워집니다. 지금은 항상 0 벡터.
+-- 2단계: 조준 방향은 아직 "카메라가 보는 방향(수평)"을 가리킵니다(무기 조준은 3단계).
 function InputController.getAimDirection(): Vector3
 	if not enabled then
 		return Vector3.zero
@@ -3259,7 +5422,7 @@ function InputController.getAimDirection(): Vector3
 	return aimDirection
 end
 
--- 액션에 연결된 PC 키 목록을 돌려줍니다(없으면 nil). HUD 키 안내 등에 사용 예정.
+-- 액션에 연결된 PC 키 목록을 돌려줍니다(없으면 nil). HUD 키 안내 등에 사용합니다.
 function InputController.getBindings(action: string): { string }?
 	local keys: { string }? = desktopBindings[action]
 	return keys
@@ -3274,10 +5437,79 @@ function InputController.getJoystickRadius(): number
 	return Config.Input.Mobile.JoystickRadius
 end
 
+-- 대시 요청을 서버로 보냅니다. (PC Q / 모바일 대시 버튼 공용)
+-- 반환: 실제로 요청을 보냈으면 true (짧은 연속 탭은 0.15초 디바운스로 무시)
+function InputController.requestDash(): boolean
+	if not enabled then
+		return false
+	end
+	local send = sendAction
+	if send == nil then
+		return false
+	end
+	local now = os.clock()
+	if now - lastDashRequestAt < 0.15 then
+		return false
+	end
+	lastDashRequestAt = now
+
+	local direction = computeDashDirection()
+	aimDirection = direction
+	send(Constants.Actions.Dash, {
+		direction = { X = direction.X, Y = direction.Y, Z = direction.Z },
+	})
+	return true
+end
+
+-- 대시 버튼 표시 갱신: 쿨다운 중이면 남은 초, 에너지가 부족하면 "부족" + 어둡게.
+function InputController.setDashStatus(cooldownRemaining: number, energyEnough: boolean): ()
+	dashStatusCooldown = cooldownRemaining
+	local button = dashButton
+	local overlay = dashOverlay
+	local label = dashLabel
+	if button == nil or overlay == nil or label == nil then
+		return
+	end
+
+	local ui = Config.UI
+	if not energyEnough then
+		label.Text = "부족"
+		label.TextColor3 = Color3.fromHex(ui.EnergyLowColor)
+		button.BackgroundColor3 = Color3.fromHex(ui.TouchButtonDisabledColor)
+		overlay.BackgroundTransparency = 0.45
+	elseif dashStatusCooldown > 0.05 then
+		label.Text = string.format("%.1f", dashStatusCooldown)
+		label.TextColor3 = Color3.fromHex(ui.TextColor)
+		button.BackgroundColor3 = Color3.fromHex(ui.TouchButtonDisabledColor)
+		overlay.BackgroundTransparency = 0.35
+	else
+		label.Text = "대시"
+		label.TextColor3 = Color3.fromHex(ui.TextColor)
+		button.BackgroundColor3 = Color3.fromHex(ui.DashButtonColor)
+		overlay.BackgroundTransparency = 1
+	end
+end
+
 function InputController.destroy(): ()
+	disconnectAll()
+	local gui = touchGui
+	if gui ~= nil then
+		gui:Destroy()
+	end
+	touchGui = nil
+	touchScale = nil
+	joystickBase = nil
+	joystickKnob = nil
+	jumpButton = nil
+	dashButton = nil
+	dashOverlay = nil
+	dashLabel = nil
 	enabled = false
 	moveVector = Vector3.zero
 	aimDirection = Vector3.zero
+	joystickInput = Vector2.zero
+	activeTouch = nil
+	sprintHeld = false
 end
 
 return InputController
@@ -3287,7 +5519,7 @@ return InputController
       </Item>
     </Item>
   </Item>
-  <Item class="Workspace" referent="21">
+  <Item class="Workspace" referent="22">
     <Properties>
       <string name="Name">Workspace</string>
       <float name="Gravity">196.2</float>

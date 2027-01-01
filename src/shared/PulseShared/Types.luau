@@ -25,9 +25,12 @@ export type TeamId = "Free" | "TeamA" | "TeamB"
 
 export type MatchPhase = "Idle" | "Waiting" | "Starting" | "InProgress" | "Ended"
 
+export type MovementMode = "Walking" | "Sprinting" | "Dashing" | "Airborne"
+
 -- 클라이언트 → 서버로 보낼 수 있는 요청 종류 (Constants.Actions와 이름이 같습니다)
 export type ActionName =
 	"Dash"
+	| "Sprint"
 	| "Shield"
 	| "Fire"
 	| "SwitchWeapon"
@@ -171,6 +174,10 @@ export type ActionResponse = {
 	code: string,
 	action: string?,
 	message: string?,
+	distance: number?,
+	dashCooldownRemaining: number?,
+	energy: number?,
+	maxEnergy: number?,
 }
 
 -- 클라이언트가 보내는 "의도" — 서버가 반드시 검증한 뒤에만 처리합니다.
@@ -183,8 +190,36 @@ export type FireIntent = {
 }
 
 export type DashIntent = {
-	direction: Vector3,
+	-- 방향은 클라이언트가 보낸 표({ X, Y, Z })입니다. 서버는 이 값을 그대로 믿지 않고
+	-- 유한한 수인지 · 길이가 너무 크지 않은지(과대 길이) 확인한 뒤 수평 단위 벡터로 정규화합니다.
+	direction: Vec3,
 	clientTime: number,
+}
+
+export type SprintIntent = {
+	sprinting: boolean,
+	clientTime: number,
+}
+
+-- 서버 → 클라이언트 PlayerStateChanged 로 실려 가는 상태 (2단계 확장)
+export type PlayerStateUpdate = {
+	userId: number,
+	energy: number,
+	maxEnergy: number,
+	shieldActive: boolean,
+	sprinting: boolean?,
+	dashing: boolean?,
+	moveMode: string?,
+	dashCooldownRemaining: number?,
+}
+
+-- 서버 MovementService가 돌려주는 이동 상태 스냅샷 (서버 전용)
+export type MovementSnapshot = {
+	Sprinting: boolean,
+	Dashing: boolean,
+	MoveMode: string,
+	DashCooldownRemaining: number,
+	Airborne: boolean,
 }
 
 export type CombatFeedback = {

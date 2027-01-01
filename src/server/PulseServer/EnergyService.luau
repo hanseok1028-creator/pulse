@@ -11,10 +11,17 @@
 	    Config.Energy 수치 그대로 수행합니다.
 	  · 값이 바뀌면 setNotifier로 등록한 함수(서버 부트스트랩이 RemoteEvent 전송을 연결)를 부릅니다.
 
-	1단계에서 하지 않는 일 (2단계)
-	  · 매 프레임/주기 루프를 돌려 실제로 update()를 호출하는 것 (서버 부트스트랩에서 연결)
-	  · 클라이언트 요청 검증·속도 제한 (CombatService · init.server에서 연결)
-	  · 대시 이동·실드 이펙트 같은 실제 게임 동작
+	2단계에서 붙인 것
+	  · init.server.luau의 Heartbeat 루프가 매 프레임 update()를 호출해
+	    대시(25) 소모 후 2.5초 지연 뒤 10/s로 실제 자동 충전을 돌립니다.
+	  · MovementService가 대시 시 spendDash로 에너지 25를 차감합니다(서버 검증 통과 후에만).
+	  · 자동 충전(update)은 소수점이 바뀔 때마다 매 프레임 알림을 보내지 않고,
+	    표시 반올림 값이나 실드 상태가 바뀔 때만 알림을 보냅니다(RemoteEvent 폭주 방지).
+	  · 테스트/재현을 위해 소모·충전 함수가 선택적 atTime(기준 시각)을 받을 수 있습니다.
+
+	2단계에서도 하지 않는 일 (3~4단계)
+	  · 실드 데미지 규칙·충전 구역 실제 맵 파트 연동(GRID 본구현)
+	  · 클라이언트 요청 검증·속도 제한 (init.server · MovementService에서 연결)
 
 	원칙
 	  · 클라이언트는 에너지를 직접 바꿀 수 없습니다. 모든 변경은 서버의 이 모듈을 통해서만 일어납니다.
@@ -136,7 +143,8 @@ function EnergyService.canSpend(player: Player, cost: number): boolean
 end
 
 -- cost만큼 소모합니다. 부족하면 false를 돌려주고 아무것도 바꾸지 않습니다.
-function EnergyService.spend(player: Player, cost: number): boolean
+-- atTime을 주면 그 시각을 "마지막 소모 시각"으로 기록합니다(테스트·재현용, 없으면 os.clock()).
+function EnergyService.spend(player: Player, cost: number, atTime: number?): boolean
 	if cost <= 0 or cost ~= cost then
 		return false
 	end
@@ -145,18 +153,18 @@ function EnergyService.spend(player: Player, cost: number): boolean
 		return false
 	end
 	entry.Current = clampEnergy(entry.Current - cost)
-	entry.LastSpentAt = now()
+	entry.LastSpentAt = if atTime ~= nil then atTime else now()
 	notify(player, entry)
 	return true
 end
 
--- 대시 1회: 에너지 25를 소모합니다. (실제 이동은 2단계 이동 시스템이 처리)
+-- 대시 1회: 에너지 25를 소모합니다. (실제 이동은 MovementService가 처리)
 function EnergyService.canDash(player: Player): boolean
 	return EnergyService.canSpend(player, Config.Energy.DashCost)
 end
 
-function EnergyService.spendDash(player: Player): boolean
-	return EnergyService.spend(player, Config.Energy.DashCost)
+function EnergyService.spendDash(player: Player, atTime: number?): boolean
+	return EnergyService.spend(player, Config.Energy.DashCost, atTime)
 end
 
 -- 실드: 에너지 40을 소모하고 ShieldDurationSeconds 동안 유지됩니다.
@@ -167,12 +175,12 @@ function EnergyService.canActivateShield(player: Player): boolean
 	return EnergyService.canSpend(player, Config.Energy.ShieldCost)
 end
 
-function EnergyService.activateShield(player: Player): boolean
+function EnergyService.activateShield(player: Player, atTime: number?): boolean
 	local entry = EnergyService.ensure(player)
 	if EnergyService.isShieldActive(player) then
 		return false
 	end
-	if not EnergyService.spend(player, Config.Energy.ShieldCost) then
+	if not EnergyService.spend(player, Config.Energy.ShieldCost, atTime) then
 		return false
 	end
 	entry.ShieldActive = true
@@ -201,12 +209,14 @@ function EnergyService.deactivateShield(player: Player): ()
 	notify(player, entry)
 end
 
--- 서버 주기 루프가 부르는 자동 충전 갱신 뼈대.
+-- 서버 주기 루프(Heartbeat)가 부르는 자동 충전 갱신.
 --   · 실드 유지 시간이 끝났으면 실드를 끕니다.
---   · 마지막 소모 후 AutoRegenDelaySeconds가 지났으면 AutoRegenPerSecond만큼 회복합니다.
+--   · 마지막 소모 후 AutoRegenDelaySeconds(2.5초)가 지났으면 AutoRegenPerSecond(10/s)만큼 회복합니다.
+--     지연 경계를 넘는 프레임에서는 지연이 끝난 뒤의 시간만큼만 회복합니다(부분 회복).
 --   · inZone이면 구역의 추가 회복량(zoneRegenPerSecond, 없으면 Config.Energy.ZoneRegenPerSecond)을 더합니다.
+--   · 알림은 실드 상태나 표시 반올림(정수) 에너지가 바뀔 때만 보냅니다.
 -- 반환: 갱신된 상태(플레이어 표가 없으면 nil).
-function EnergyService.update(player: Player, deltaSeconds: number, inZone: boolean, zoneRegenPerSecond: number?): Types.EnergyEntry?
+function EnergyService.update(player: Player, deltaSeconds: number, inZone: boolean, zoneRegenPerSecond: number?, atTime: number?): Types.EnergyEntry?
 	local entry: Types.EnergyEntry? = entries[player.UserId]
 	if entry == nil then
 		return nil
@@ -215,28 +225,34 @@ function EnergyService.update(player: Player, deltaSeconds: number, inZone: bool
 		return entry
 	end
 
-	local time = now()
-	local changed = false
+	local time = if atTime ~= nil then atTime else now()
+	local notifyNeeded = false
 
 	if entry.ShieldActive and time >= entry.ShieldExpiresAt then
 		entry.ShieldActive = false
 		entry.ShieldExpiresAt = 0
-		changed = true
+		notifyNeeded = true
 	end
 
 	entry.Max = Config.Energy.Max
-	if entry.Current < entry.Max and (time - entry.LastSpentAt) >= Config.Energy.AutoRegenDelaySeconds then
+	local regenStartAt = entry.LastSpentAt + Config.Energy.AutoRegenDelaySeconds
+	if entry.Current < entry.Max and time > regenStartAt then
+		-- 이번 프레임 중 지연이 끝난 뒤의 시간만큼만 회복합니다.
+		local effectiveDelta = math.min(deltaSeconds, time - regenStartAt)
 		local rate = Config.Energy.AutoRegenPerSecond
 		if inZone then
 			rate += if zoneRegenPerSecond ~= nil then zoneRegenPerSecond else Config.Energy.ZoneRegenPerSecond
 		end
-		if rate > 0 then
-			entry.Current = clampEnergy(entry.Current + rate * deltaSeconds)
-			changed = true
+		if rate > 0 and effectiveDelta > 0 then
+			local before = math.floor(entry.Current + 0.5)
+			entry.Current = clampEnergy(entry.Current + rate * effectiveDelta)
+			if math.floor(entry.Current + 0.5) ~= before then
+				notifyNeeded = true
+			end
 		end
 	end
 
-	if changed then
+	if notifyNeeded then
 		notify(player, entry)
 	end
 	return entry

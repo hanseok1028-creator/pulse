@@ -11,8 +11,11 @@
 	  3) 무기 3종(BLASTER · RAPID · CHARGER)의 존재·특징 분리·공정 밸런스
 	  4) 모드 4종(FFA · Duel · Duo · Practice)의 인원·점수·시간 설정
 	  5) 맵 GRID 메타(크기·스폰 8곳·충전 구역 3곳·경계)
-	  6) UI·입력 기본값(색상 형식·터치 버튼 크기 등)
+	  6) UI·입력 기본값(색상 형식·터치 버튼 크기·PC 키 설정)
 	  7) 저장 데이터 기본값(SchemaVersion 1)
+	  8) Constants(Remote · Action · 오류 코드 · 속성/태그 키)
+	  9) 2단계 이동(Movement)·펄스 대시(Dash) 수치와 Character 별칭 일치
+	 10) 2단계 테스트용 구역(TestZone) 데이터
 ]]
 
 local passed = 0
@@ -238,19 +241,41 @@ check(Config.UI.EnergyColor ~= Config.UI.EnergyLowColor, "정상색과 경고색
 check(Config.UI.EnergyLowThreshold > 0 and Config.UI.EnergyLowThreshold <= 0.5, "경고 임계값이 0~50% 사이")
 check(Config.UI.EnergyBarWidth >= 200 and Config.UI.EnergyBarHeight >= 12, "에너지 바 크기 적절")
 check(Config.UI.TouchButtonSize >= 48, "터치 버튼 48px 이상 (모바일 최소 터치 영역)")
+check(Config.UI.TouchButtonSize >= 64, "터치 버튼 64px 이상 (2단계 요구: 손가락으로 누르기 편한 크기)")
 check(Config.UI.TouchButtonSize <= 120, "터치 버튼 120px 이하 (화면 가림 방지)")
 check(Config.UI.JoystickRadius >= 32, "조이스틱 반지름 32px 이상")
 check(Config.UI.MobileScale > 0 and Config.UI.DesktopScale > 0, "UI 배율 양수")
+check(Config.UI.JoystickKnobSize > 0 and Config.UI.JoystickKnobSize < Config.UI.JoystickRadius * 2, "조이스틱 손잡이 크기가 받침 안에 들어감")
+check(isHex(Config.UI.TouchButtonColor) and isHex(Config.UI.JumpButtonColor) and isHex(Config.UI.DashButtonColor), "터치 버튼 색상 형식 #RRGGBB")
+check(isHex(Config.UI.TouchButtonDisabledColor) and isHex(Config.UI.CooldownOverlayColor), "대시 비활성·오버레이 색상 형식 #RRGGBB")
 check(Config.Input.Mobile.UseVirtualJoystick, "모바일 가상 조이스틱 사용")
 check(Config.Input.Mobile.UseTouchButtons, "모바일 터치 버튼 사용")
+check(Config.Input.Mobile.DashButton, "모바일 대시 버튼 사용")
 check(#Config.Input.Desktop.Fire >= 1, "PC 발사 키 설정 있음")
 check(#Config.Input.Desktop.Dash >= 1, "PC 대시 키 설정 있음")
+check(#Config.Input.Desktop.Sprint >= 1, "PC 달리기 키 설정 있음")
 check(#Config.Input.Desktop.Shield >= 1, "PC 실드 키 설정 있음")
 check(#Config.Input.Desktop.SwitchWeapon == 3, "PC 무기 전환 키 3개 (1·2·3)")
 check(Config.Input.MaxActionsPerSecond > 0, "초당 요청 상한 양수")
 for _, key in Config.Input.Desktop.Fire do
 	check(#key > 0, "발사 키 이름 비어 있지 않음")
 end
+
+-- 2단계 PC 키: Shift = 달리기, Q = 대시, Space = 점프, WASD = 이동 (2단계 요구사항)
+local function contains(list: { string }, value: string): boolean
+	for _, item in list do
+		if item == value then
+			return true
+		end
+	end
+	return false
+end
+check(contains(Config.Input.Desktop.Sprint, "LeftShift"), "PC 달리기 키에 LeftShift 포함")
+check(contains(Config.Input.Desktop.Sprint, "RightShift"), "PC 달리기 키에 RightShift 포함")
+check(#Config.Input.Desktop.Dash == 1 and contains(Config.Input.Desktop.Dash, "Q"), "PC 대시 키는 Q 하나 (Shift와 겹치지 않음)")
+check(contains(Config.Input.Desktop.Jump, "Space"), "PC 점프 키는 Space")
+check(contains(Config.Input.Desktop.MoveForward, "W") and contains(Config.Input.Desktop.MoveBackward, "S"), "PC 이동 WAS")
+check(contains(Config.Input.Desktop.MoveLeft, "A") and contains(Config.Input.Desktop.MoveRight, "D"), "PC 이동 AD")
 
 -- ────────────────────────────── 7) 저장 데이터 ──────────────────────────────
 print("[7] 저장 데이터 기본값")
@@ -301,9 +326,10 @@ for _, actionName in Constants.Actions do
 	actionCount += 1
 	check(#actionName > 0, "Action 값 비어 있지 않음: " .. actionName)
 end
-checkEqual(actionCount, 5, "Action 종류 수")
+checkEqual(actionCount, 6, "Action 종류 수")
 check(Constants.Actions.Dash == "Dash" and Constants.Actions.Shield == "Shield" and Constants.Actions.Fire == "Fire", "대시·실드·발사 Action 이름")
 check(Constants.Actions.SwitchWeapon == "SwitchWeapon" and Constants.Actions.RequestState == "RequestState", "무기 전환·상태 요청 Action 이름")
+check(Constants.Actions.Sprint == "Sprint", "2단계 달리기 Action 이름")
 
 local errorCount = 0
 local errorCodes: { [string]: boolean } = {}
@@ -314,6 +340,9 @@ for _, code in Constants.Errors do
 end
 check(errorCount >= 10, "응답 코드 10종 이상")
 check(errorCodes["NOT_IMPLEMENTED_PHASE_2"] == true, "1단계 예정 응답 코드 존재")
+check(errorCodes["INVALID_DIRECTION"] == true, "2단계 방향 오류 코드 존재")
+check(errorCodes["ALREADY_DASHING"] == true and errorCodes["DASH_BLOCKED"] == true, "2단계 대시 거부 코드 존재")
+check(errorCodes["AIR_DASH_DISABLED"] == true and errorCodes["NO_CHARACTER"] == true, "2단계 공중 대시·캐릭터 없음 코드 존재")
 
 for _, key in Constants.Attributes do
 	check(string.sub(key, 1, 6) == "Pulse_", "속성 키가 Pulse_ 로 시작: " .. key)
@@ -328,6 +357,88 @@ check(#Constants.DataStore.KeyPrefix > 0, "저장 키 접두사 비어 있지 �
 check(Constants.DataStore.MaxRetries >= 1 and Constants.DataStore.AutosaveIntervalSeconds >= 30, "저장 재시도·자동 저장 간격 적절")
 check(Constants.Limits.ActionBurstCapacity > 0 and Constants.Limits.ActionRefillPerSecond > 0, "요청 속도 제한 상한 양수")
 check(Constants.Limits.ActionBurstCapacity == Config.Input.MaxActionsPerSecond, "속도 제한 상한이 Config.Input.MaxActionsPerSecond와 일치")
+
+-- ────────────────────────────── 9) 2단계 이동 · 대시 ──────────────────────────────
+print("[9] 2단계 이동(Movement) · 펄스 대시(Dash)")
+checkEqual(Config.Phase, 2, "Config.Phase")
+checkEqual(Config.Version, "0.2.0-phase2", "Config.Version")
+checkEqual(Constants.Version, Config.Version, "Constants.Version = Config.Version")
+
+local movement = Config.Movement
+local dash = Config.Dash
+check(movement ~= nil, "Config.Movement 존재")
+check(dash ~= nil, "Config.Dash 존재")
+if movement ~= nil and dash ~= nil then
+	checkEqual(movement.WalkSpeed, 16, "Movement.WalkSpeed")
+	checkEqual(movement.SprintSpeed, 22, "Movement.SprintSpeed")
+	checkEqual(movement.JumpPower, 50, "Movement.JumpPower")
+	checkEqual(movement.UseJumpPower, true, "Movement.UseJumpPower")
+	check(type(movement.AirControl) == "number" and movement.AirControl >= 0 and movement.AirControl <= 1, "Movement.AirControl 참고값 0~1")
+
+	check(dash.Speed >= 65 and dash.Speed <= 75, "Dash.Speed 65~75 studs/s (" .. tostring(dash.Speed) .. ")")
+	check(dash.Duration >= 0.18 and dash.Duration <= 0.22, "Dash.Duration 0.18~0.22초 (" .. tostring(dash.Duration) .. ")")
+	check(dash.Cooldown >= 1.0 and dash.Cooldown <= 1.2, "Dash.Cooldown 1.0~1.2초 (" .. tostring(dash.Cooldown) .. ")")
+	check(dash.WallRayPadding >= 2.0 and dash.WallRayPadding <= 2.5, "Dash.WallRayPadding 2.0~2.5 studs (" .. tostring(dash.WallRayPadding) .. ")")
+	checkEqual(dash.AllowAirDash, true, "Dash.AllowAirDash")
+	checkEqual(dash.RequestRateLimit, Config.Input.MaxActionsPerSecond, "Dash.RequestRateLimit = Input.MaxActionsPerSecond")
+	checkEqual(dash.RequestRateLimit, Constants.Limits.ActionRefillPerSecond, "Dash.RequestRateLimit = Constants.Limits.ActionRefillPerSecond")
+	checkEqual(Constants.Limits.ActionBurstCapacity, Config.Input.MaxActionsPerSecond, "ActionBurstCapacity = MaxActionsPerSecond")
+	check(dash.MaxDirectionMagnitude >= 1 and dash.MaxDirectionMagnitude <= 4, "Dash.MaxDirectionMagnitude 1~4")
+
+	-- 에너지 소모는 Config.Energy.DashCost(25)을 그대로 참조하고 Dash에 중복 정의하지 않습니다.
+	checkEqual(Config.Energy.DashCost, 25, "Energy.DashCost = 25")
+	check(dash.EnergyCost == nil, "Dash에 EnergyCost를 중복 정의하지 않음")
+	check(dash.Energy == nil, "Dash에 Energy 표를 중복 정의하지 않음")
+
+	local maxDashDistance = dash.Speed * dash.Duration
+	check(maxDashDistance >= 10 and maxDashDistance <= 20, "대시 1회 최대 거리 10~20 studs (" .. tostring(math.floor(maxDashDistance * 100) / 100) .. ")")
+	check(dash.Cooldown > dash.Duration, "대시 쿨다운 > 대시 지속 시간")
+	check(maxDashDistance - dash.WallRayPadding > 0, "벽 앞 여유 거리를 빼도 대시 거리가 남음")
+
+	-- Character는 Movement·Dash를 가리키는 별칭 (중복 정의 금지)
+	checkEqual(Config.Character.WalkSpeed, movement.WalkSpeed, "Character.WalkSpeed = Movement.WalkSpeed")
+	checkEqual(Config.Character.JumpPower, movement.JumpPower, "Character.JumpPower = Movement.JumpPower")
+	checkEqual(Config.Character.DashDurationSeconds, dash.Duration, "Character.DashDurationSeconds = Dash.Duration")
+	checkEqual(Config.Character.DashCooldownSeconds, dash.Cooldown, "Character.DashCooldownSeconds = Dash.Cooldown")
+	check(math.abs(Config.Character.DashDistanceStuds - maxDashDistance) < 1e-9, "Character.DashDistanceStuds = Speed × Duration")
+end
+
+-- ────────────────────────────── 10) 2단계 테스트용 구역 ──────────────────────────────
+print("[10] 2단계 테스트용 구역(TestZone)")
+local testZone = Config.TestZone
+check(testZone ~= nil, "Config.TestZone 존재")
+if testZone ~= nil then
+	check(testZone.FloorSize.X > 0 and testZone.FloorSize.Z > 0 and testZone.FloorSize.Y > 0, "테스트 구역 바닥 크기 양수")
+	check(isHex(testZone.FloorColor), "테스트 구역 바닥 색상 #RRGGBB")
+	local floorTop = testZone.FloorPosition.Y + testZone.FloorSize.Y / 2
+	checkEqual(floorTop, 0, "테스트 구역 바닥 윗면 Y (0)")
+	check(math.abs(testZone.SpawnPosition.X) <= testZone.FloorSize.X / 2 and math.abs(testZone.SpawnPosition.Z) <= testZone.FloorSize.Z / 2, "테스트 구역 스폰이 바닥 안에 있음")
+	check(testZone.SpawnPosition.Y > floorTop, "테스트 구역 스폰이 바닥 위에 있음")
+
+	local wallCount = 0
+	local coverCount = 0
+	local boundaryCount = 0
+	for _, part in testZone.Parts do
+		if part.Role == "Wall" then
+			wallCount += 1
+		elseif part.Role == "Cover" then
+			coverCount += 1
+		elseif part.Role == "Boundary" then
+			boundaryCount += 1
+		end
+		check(isHex(part.Color), "테스트 파트 색상 #RRGGBB: " .. part.Name)
+		check(contains(Config.TestZoneMaterials, part.Material), "테스트 파트 Material 허용 목록: " .. part.Name)
+		check(math.abs(part.Position.X) + part.Size.X / 2 <= testZone.FloorSize.X / 2 + 1e-6, "테스트 파트 X가 바닥 안: " .. part.Name)
+		check(math.abs(part.Position.Z) + part.Size.Z / 2 <= testZone.FloorSize.Z / 2 + 1e-6, "테스트 파트 Z가 바닥 안: " .. part.Name)
+	end
+	check(wallCount >= 1, "테스트 구역 벽(Wall) 최소 1개")
+	check(coverCount >= 1, "테스트 구역 엄폐물(Cover) 최소 1개")
+	check(boundaryCount == 4, "테스트 구역 경계벽 4개")
+	check(#testZone.Parts == 8, "테스트 구역 파트 8개 (벽 2 · 엄폐물 2 · 경계벽 4)")
+end
+check(Constants.Tags.TestZone == "Pulse_TestZone" and Constants.Tags.TestWall == "Pulse_TestWall", "테스트 구역 태그 키")
+check(Constants.Attributes.TestZonePart == "Pulse_TestZonePart", "테스트 구역 파트 속성 키")
+check(Constants.Attributes.Sprinting == "Pulse_Sprinting" and Constants.Attributes.Dashing == "Pulse_Dashing", "이동 상태 속성 키")
 
 -- ────────────────────────────── 결과 ──────────────────────────────
 print("────────────────────────────────────────")

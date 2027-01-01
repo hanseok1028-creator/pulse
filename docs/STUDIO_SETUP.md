@@ -54,7 +54,7 @@ rojo --version
 
 ## 3. 프로젝트 파일 준비하기
 
-1. `PULSE-phase1.zip` 압축을 풀어 `C:\Projects\pulse` 폴더에 둡니다.
+1. `PULSE-phase2.zip` 압축을 풀어 `C:\Projects\pulse` 폴더에 둡니다.
    - 폴더 안에 `default.project.json`, `src`, `docs`, `Pulse.rbxlx`, `README.md`가 바로 보여야 합니다.
    - (GitHub에 올린 뒤에는 `git clone`으로 받아도 됩니다 — 아래 8번 참고)
 2. PowerShell에서 프로젝트 폴더로 이동해 파일을 확인합니다.
@@ -90,8 +90,10 @@ rojo serve
 4. 주소가 `localhost:34872`인지 확인하고 Connect를 누릅니다.
 5. 오른쪽 Explorer 창에서 다음이 보이면 성공입니다.
    - `ReplicatedStorage` → `PulseShared` (Config · Constants · Net · Types)
-   - `ServerScriptService` → `PulseServer` (Script + DataService · MapService · EnergyService · MatchService · CombatService)
+   - `ServerScriptService` → `PulseServer` (Script + DataService · MapService · EnergyService · MovementService · MatchService · CombatService)
    - `StarterPlayer` → `StarterPlayerScripts` → `PulseClient` (LocalScript + InputController · HudController · EffectsController)
+
+> 새 Baseplate를 쓴 경우 기본 바닥·스폰 지점이 남아 있습니다. 2단계 테스트용 구역(`Workspace.PulseTestZone`, Play 때 서버가 생성)도 원점 근처에 생기므로 그대로 테스트할 수 있습니다. 깔끔하게 보려면 방법 B(`Pulse.rbxlx`)를 쓰세요.
 6. 이제 VS Code에서 `.luau` 파일을 저장하면 Studio에 자동으로 반영됩니다.
 
 > 나중에 Studio를 껐다 켜면: `rojo serve` 다시 실행 → Studio에서 Plugins → Rojo → Connect.
@@ -110,37 +112,41 @@ rojo build default.project.json -o Pulse.rbxlx
 
 ---
 
-## 5. 1단계 동작 확인하기 (Output 창)
+## 5. 2단계 동작 확인하기 (Output 창 + 조작)
 
 1. Studio 상단 **View** 탭 → **Output**을 눌러 Output 창을 띄웁니다.
 2. 상단의 **Play** 버튼(▶)을 누릅니다. (서버 + 클라이언트가 함께 실행됩니다)
-3. Output 창에 아래 로그가 보이면 1단계 구조가 정상입니다.
+3. Output 창에 아래 로그가 보이면 2단계 구조가 정상입니다.
 
 **서버 로그 (`[PulseServer]`)**
 
 ```
-[PulseServer] DataService 초기화 — 저장 스키마 v1, 1단계에서는 메모리 프로필만 사용합니다(DataStore 실연동은 2단계).
-[PulseServer] MapService 초기화 — 맵 GRID (160×112 studs, 스폰 8곳, 충전 구역 3곳). 3D 파트 생성은 2단계에서 합니다.
+[PulseServer] DataService 초기화 — 저장 스키마 v1, 아직은 메모리 프로필만 사용합니다(DataStore 실연동은 5단계 예정).
+[PulseServer] MapService 초기화 — 맵 GRID (160×112 studs, 스폰 8곳, 충전 구역 3곳). GRID 3D 본구현은 다음 단계, 지금은 2단계 테스트용 구역만 만듭니다.
 [PulseServer] EnergyService 초기화 — 최대 100, 대시 25, 실드 40, 자동 충전 10/s
+[PulseServer] MovementService 초기화 — 걷기 16 / 달리기 22 / 점프 50 / 대시 70 studs/s × 0.2초 (에너지 25, 쿨다운 1.1초, 벽 여유 2.5)
 [PulseServer] MatchService 초기화 — 기본 모드 개인전, 기본 맵 GRID, 모드 4종
-[PulseServer] CombatService 초기화 — 무기 3종(BLASTER, RAPID, CHARGER), 1단계에서는 요청 검증과 에너지 소모까지만 수행합니다.
-[PulseServer] 1단계 구조 초기화 완료 — PULSE v0.1.0-phase1 / 무기 3종 / 모드 4종 / 맵 GRID
+[PulseServer] CombatService 초기화 — 무기 3종(BLASTER, RAPID, CHARGER), 발사·명중·피해는 3단계에서 구현합니다(대시는 MovementService가 담당).
+[PulseServer] MapService: 2단계 테스트용 구역 생성 — 파트 9개(바닥 96×96, 벽·엄폐물·경계벽) + 스폰 1곳 (Workspace.PulseTestZone)
+[PulseServer] 2단계 초기화 완료 — PULSE v0.2.0-phase2 / 걷기 16 · 달리기 22 · 점프 50 / 대시 70 studs/s × 0.2초 (에너지 25, 쿨다운 1.1초) / 무기 3종 / 모드 4종 / 맵 GRID
 [PulseServer] 플레이어 준비 완료 — (내 캐릭터 이름) (펄스 색상 #22D3EE)
+[PulseServer] 캐릭터 스폰 준비 — (내 캐릭터 이름) (걷기 16, 점프 50)
 ```
 
 **클라이언트 로그 (`[PulseClient]`)**
 
 ```
-[PulseClient] HudController 초기화 — HUD 뼈대 생성 (PC, 에너지 바 300×20)
-[PulseClient] InputController 초기화 — 플랫폼 Desktop (실제 키·터치 바인딩은 2단계에서 연결, 1인당 초당 요청 상한 20회)
-[PulseClient] EffectsController 초기화 — 펄스 색상 #22D3EE (실제 연출 재생은 2~3단계에서 연결)
-[PulseClient] 서버 요청 경로 확인 완료 — RequestState (실제 처리는 2단계 예정)
-[PulseClient] 1단계 구조 초기화 완료 — HUD 뼈대 · 입력 대기 · 연출 대기
+[PulseClient] HudController 초기화 — HUD 생성 (PC, 에너지 바 300×20, 배율 ...)
+[PulseClient] EffectsController 초기화 — 펄스 색상 #22D3EE (대시 Highlight·Trail 연출 준비 완료)
+[PulseClient] InputController 초기화 — 플랫폼 Desktop (WASD·Space 기본, Shift 달리기, Q 대시), 1인당 초당 요청 상한 20회
+[PulseClient] 서버 요청 경로 확인 완료 — RequestState (에너지 100 / 100)
+[PulseClient] 2단계 초기화 완료 — PC WASD·Shift 달리기·Q 대시·Space 점프 · 대시 70 studs/s × 0.2초 (에너지 25)
 ```
 
-4. 화면 위쪽 가운데에 **펄스 에너지 바(100 / 100)**, 그 아래 **무기: 블래스터 (균형형)**, 화면 아래쪽에 **PULSE v0.1.0-phase1 · 1단계 HUD 뼈대** 문구가 보이면 HUD 뼈대도 정상입니다.
-   - 1단계에는 이동·대시·실드·발사가 실제로 동작하지 않습니다. (입력 바인딩과 게임 로직은 2단계)
-5. **모바일 화면 확인 (선택)**: Studio 상단 **Test** 탭 → **Device**에서 휴대폰을 고르고 ▶ Play. 세로로 보이면 기기를 가로로 돌려 보세요. (StarterGui가 가로 방향으로 설정돼 있습니다)
+4. 화면 위쪽 가운데에 **펄스 에너지 바(100 / 100)**, 그 아래 **무기: 블래스터 (균형형)** → **이동: 걷기** → **대시: 준비됨 (Q / 대시 버튼)**, 아래쪽에 `PULSE v0.2.0-phase2 · 2단계 이동·대시` 문구와 왼쪽 아래 키 안내가 보이면 정상입니다.
+5. **PC 조작 확인**: 앞으로 걸으며 `Shift` → `이동: 달리기`(빨라짐), `Q` → 에너지 100→75, `이동: 대시` 잠깐 표시, `대시: 쿨다운 1.1초`가 줄어듦. `Workspace.PulseTestZone`의 벽(TestWall_Front z=-16, TestWall_Side x=-24) 앞에서 대시하면 벽을 뚫지 않고 벽 앞 2.5 studs 여유에서 멈춥니다. 벽에 바짝 붙어 대시하면 `대시 거부 — DASH_BLOCKED`와 붉은 깜빡임, 에너지는 그대로.
+6. **자동 충전 확인**: 대시 후 2.5초 동안 에너지가 그대로다가, 그 뒤 1초에 10씩 차오릅니다.
+7. **모바일 화면 확인 (선택)**: Studio 상단 **Test** 탭 → **Device**에서 휴대폰을 고르고 ▶ Play. 왼쪽 아래 가상 조이스틱, 오른쪽 아래 점프·대시 버튼이 보이고, Roblox 기본 썸네일 스틱/점프 버튼은 보이지 않아야 합니다. 대시 버튼이 쿨다운 중에는 숫자와 어두운 오버레이로 바뀝니다. (StarterGui가 가로 방향으로 설정돼 있습니다)
 
 ---
 
@@ -177,7 +183,7 @@ git push -u origin main
 ```
 
 > 명령줄(git) 처음 사용이면 GitHub 로그인 창이 뜨거나 Personal Access Token을 물을 수 있습니다. GitHub Desktop 앱으로 폴더를 추가해 Push해도 됩니다.
-> `Pulse.rbxlx`와 문서는 함께 올라가고, `PULSE-phase1.zip`과 `sourcemap.json`은 `.gitignore`로 제외됩니다.
+> `Pulse.rbxlx`와 문서는 함께 올라가고, `PULSE-phase1.zip` · `PULSE-phase2.zip`과 `sourcemap.json`은 `.gitignore`로 제외됩니다.
 
 ### 다른 PC에서 이어서 할 때
 
@@ -190,13 +196,16 @@ rojo serve
 
 ---
 
-## 8. Studio에서 프로젝트가 준비됐는지 최종 확인 목록
+## 8. Studio에서 프로젝트가 준비됐는지 최종 확인 목록 (2단계)
 
 - [ ] Explorer에 `ReplicatedStorage.PulseShared`의 모듈 4개(Config, Types, Constants, Net)가 있다
-- [ ] `ServerScriptService.PulseServer`가 Script이고 자식 모듈 5개가 있다
+- [ ] `ServerScriptService.PulseServer`가 Script이고 자식 모듈 6개(DataService, MapService, EnergyService, MovementService, MatchService, CombatService)가 있다
 - [ ] `StarterPlayer.StarterPlayerScripts.PulseClient`가 LocalScript이고 자식 모듈 3개가 있다
-- [ ] ▶ Play 시 `[PulseServer] 1단계 구조 초기화 완료 ...` 로그가 나온다
-- [ ] ▶ Play 시 `[PulseClient] 1단계 구조 초기화 완료 ...` 로그가 나온다
+- [ ] ▶ Play 시 `[PulseServer] 2단계 초기화 완료 ...` 와 `[PulseServer] MapService: 2단계 테스트용 구역 생성 ...` 로그가 나온다
+- [ ] ▶ Play 시 `[PulseClient] 2단계 초기화 완료 ...` 로그가 나온다
 - [ ] `[PulseClient] 서버 요청 경로 확인 완료 — RequestState ...` 로그가 나온다
-- [ ] 화면 위쪽에 펄스 에너지 바(100 / 100)와 무기 이름이 보인다
+- [ ] 화면 위쪽에 펄스 에너지 바(100 / 100) · 무기 이름 · 이동 상태 · 대시 상태가 보인다
+- [ ] Shift로 달리기(16→22), Q로 대시(에너지 −25, 14 studs, 쿨다운 1.1초), 2.5초 뒤 자동 충전이 동작한다
+- [ ] 벽 앞 대시가 벽을 뚫지 않고 멈춘다 (`Workspace.PulseTestZone`)
+- [ ] 모바일 에뮬레이터(가로)에서 조이스틱·점프·대시 버튼이 보이고 기본 썸네일 스틱이 보이지 않는다
 - [ ] Output 창에 빨간 오류가 없다
