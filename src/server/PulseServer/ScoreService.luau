@@ -125,8 +125,12 @@ local function broadcastKillFeed(entry: Types.KillFeedEntry): ()
 	end
 end
 
--- 경기 종료 시 현재 통계를 스냅샷으로 남깁니다(나간 플레이어 기록도 합칩니다).
+-- 경기 준비(Starting) 때 이전 경기 기록을 비우고, 경기 종료(Ended) 때 통계를 스냅샷으로 남깁니다.
 local function onMatchStateChanged(matchState: Types.MatchState): ()
+	if matchState.Phase == Constants.MatchPhase.Starting then
+		ScoreService.resetForMatch()
+		return
+	end
 	if matchState.Phase ~= Constants.MatchPhase.Ended then
 		return
 	end
@@ -254,12 +258,34 @@ function ScoreService.recordKill(killer: Player?, victim: Player, weaponId: stri
 		scoreAwarded = if killerEntry ~= nil then Config.Scoring.KillScore else 0,
 	}
 	broadcastKillFeed(info)
+
+	-- 5단계: 매치 점수 반영(처치 × 모드 KillPoints · 목표 점수 도달 시 즉시 종료) + 리스폰 타이머 시작.
+	--   · MatchService.onKillRecorded는 참가자·진행 중일 때만 점수를 올립니다.
+	--   · 목표 점수 도달로 매치가 끝났으면 onPlayerDied는 무시됩니다(경기 종료 후 리스폰 중단).
+	local okKill, errKill = pcall(MatchService.onKillRecorded, killer, victim, weaponId)
+	if not okKill then
+		warn("[PulseServer] ScoreService 매치 점수 반영 오류: " .. tostring(errKill))
+	end
+	if MatchService.getPhase() == Constants.MatchPhase.InProgress then
+		local okDeath, errDeath = pcall(MatchService.onPlayerDied, victim)
+		if not okDeath then
+			warn("[PulseServer] ScoreService 리스폰 예약 오류: " .. tostring(errDeath))
+		end
+	end
 	return info
 end
 
 -- ────────────────────────────────────────────────────────────────
 -- 부활 · 경기 종료 통계 · 퇴장 정리
 -- ────────────────────────────────────────────────────────────────
+
+-- 5단계: 새 경기 시작 시 이전 경기 기록을 비웁니다(연속 매치 독립성).
+-- 이전 경기 결과 스냅샷(lastSummary)은 새 경기가 시작될 때까지 유지하고 여기서 비웁니다.
+function ScoreService.resetForMatch(): ()
+	entries = {}
+	departed = {}
+	lastSummary = {}
+end
 
 -- 부활: 사망 표시를 풀어 다시 처치 기록을 받을 수 있게 합니다(누적 통계는 유지).
 function ScoreService.resetForRespawn(player: Player): ()

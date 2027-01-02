@@ -112,61 +112,62 @@ rojo build default.project.json -o Pulse.rbxlx
 
 ---
 
-## 5. 4단계 동작 확인하기 (Output 창 + 조작)
+## 5. 5단계 동작 확인하기 (로비 → 매치 → 결과)
 
 1. Studio 상단 **View** 탭 → **Output**을 눌러 Output 창을 띄웁니다.
 2. 상단의 **Play** 버튼(▶)을 누릅니다. (서버 + 클라이언트가 함께 실행됩니다)
-3. Output 창에 아래 로그가 보이면 4단계 구조가 정상입니다.
+3. Output 창에 아래 로그가 보이면 5단계 구조가 정상입니다.
 
-**서버 로그 (`[PulseServer]`)**
+**서버 로그 (`[PulseServer]`)** — 대표 문구 (정확한 문장은 실행 시점 기준)
 
 ```
-[PulseServer] DataService 초기화 — 저장 스키마 v1, 아직은 메모리 프로필만 사용합니다(DataStore 실연동은 6단계 예정).
-[PulseServer] MapService 초기화 — 맵 GRID (160×112 studs, 스폰 8곳, 충전 구역 3곳). ...
-[PulseServer] EnergyService 초기화 — 최대 100, 대시 25, 실드 40 (3.5초 유지 + 2.5초 대기), 자동 충전 10/s, 충전 구역 A 30/s 가산
-[PulseServer] MovementService 초기화 — 걷기 16 / 달리기 22 / 점프 50 / 대시 70 studs/s × 0.2초 (에너지 25, 쿨다운 1.1초, 벽 여유 2.5)
-[PulseServer] MatchService 초기화 — 기본 모드 개인전, 기본 맵 GRID, 모드 4종
-[PulseServer] ScoreService 초기화 — 처치 점수 100 · 처치/사망/점수/연속 처치/피해량/명중/실드 방어 기록 준비
-[PulseServer] CombatService 초기화 — 무기 3종(BLASTER, RAPID, CHARGER), 서버 발사 판정(토큰 버킷 · 무기별 쿨다운 · 방향 검증 · 벡터 레이캐스트 · 실드 연동 · CHARGER 서버 충전 · 처치/점수 연동) 준비 완료
-[PulseServer] ShieldVisualService 초기화 — 3D 실드 구체(지름 7 studs, 투명도 0.55, ForceField + WeldConstraint, 플레이어 PulseColor 반영)
-[PulseServer] ActionService 초기화 — ActionRequest 검증·분배 준비(Dash · Sprint · Shield · Fire · SwitchWeapon · ChargeStart · ChargeCancel · RequestState)
-[PulseServer] MapService: 2단계 테스트용 구역 생성 — 파트 9개 ... (Workspace.PulseTestZone)
+[PulseServer] DataService 초기화 — 저장 스키마 v1, 아직은 메모리 프로필만 사용합니다...
+[PulseServer] MapService 초기화 — 맵 GRID (160×112×32 studs, 스폰 8곳, 충전 구역 3곳, 구성 파트 42개). 5단계: GRID 3D 본 맵과 ...
+[PulseServer] MapService: GRID 3D 맵 생성 — 구성 파트 43개(경계벽 4 · 2층 2 · 램프 4 · 난간 10 · 엄폐물 14 · 장식 4) + 스폰 표시 8곳 (Workspace.PulseGridMap)
 [PulseServer] MapService: 충전 구역 3곳 생성 — A 중앙 광장(30/s) · B 좌측 통로(20/s) · C 우측 통로(20/s) (Workspace.PulseEnergyZones)
-[PulseServer] 4단계 초기화 완료 — PULSE v0.4.0-phase4 / 걷기 16 · 달리기 22 · 점프 50 / 대시 70 studs/s × 0.2초 (에너지 25, 쿨다운 1.1초) / 실드 40 (지속 3.5초 + 재사용 대기 2.5초) / 충전 구역 3곳(A 30/s · B/C 20/s) / 무기 3종(BLASTER 25 · RAPID 8 · CHARGER 20~60) · 처치 점수 100 / 맵 GRID
+[PulseServer] EnergyService 초기화 — 최대 100, 대시 25, 실드 40 ...
+[PulseServer] MovementService 초기화 — 걷기 16 / 달리기 22 / 점프 50 / 대시 70 ...
+[PulseServer] MatchService 초기화(5단계) — 기본 모드 개인전, 기본 맵 GRID, 모드 4종 · 카운트다운 3초 · 목표 점수 15점 · 경기 시간 180초 · 결과 표시 10초
+[PulseServer] ScoreService 초기화 — 처치 점수 100 ...
+[PulseServer] CombatService 초기화 — 무기 3종(BLASTER, RAPID, CHARGER) ...
+[PulseServer] ShieldVisualService 초기화 — 3D 실드 구체 ...
+[PulseServer] ActionService 초기화 — ActionRequest 검증·분배 준비(...)
+[PulseServer] LobbyService 초기화 — 로비 요청 검증 준비(SelectMode · Play · Leave · ReturnToLobby · NextMatch · 허용 모드 4종)
+[PulseServer] 5단계 초기화 완료 — PULSE v0.5.0-phase5 / 걷기 16 ... / 매치 5단계: 카운트다운 3초 · 목표 점수 15 · 경기 180초 · 로비/결과 UI · GRID 3D 맵 준비 완료
 [PulseServer] 플레이어 준비 완료 — (내 캐릭터 이름) (펄스 색상 #22D3EE)
 [PulseServer] 캐릭터 스폰 준비 — (내 캐릭터 이름) (걷기 16, 점프 50)
 ```
 
-**클라이언트 로그 (`[PulseClient]`)**
+**클라이언트 로그 (`[PulseClient]`)** — 대표 문구
 
 ```
 [PulseClient] HudController 초기화 — HUD 생성 (PC, 에너지 바 300×20, 실드 게이지 6px, 배율 ...)
-[PulseClient] EffectsController 초기화 — 펄스 색상 #22D3EE (대시 Highlight·Trail, 실드 강조 훅, 발사 빔·히트 스파크·제거 연출 준비 완료)
+[PulseClient] EffectsController 초기화 — 펄스 색상 #22D3EE ...
 [PulseClient] InputController 초기화 — 플랫폼 Desktop (WASD·Space 기본, Shift 달리기, Q 대시, E 실드, 좌클릭 공격, 1/2/3 무기), 1인당 초당 요청 상한 20회
+[PulseClient] LobbyController 초기화 — 로비 패널 760×380 (모드 4종 · PLAY · 연습장 입장 · 참여 취소)
+[PulseClient] ResultController 초기화 — 결과 패널 760×392 (승패·점수표 8행·로비 복귀·다음 경기)
 [PulseClient] 서버 요청 경로 확인 완료 — RequestState (에너지 100 / 100)
-[PulseClient] 4단계 초기화 완료 — PC WASD·Shift 달리기·Q 대시·E 실드·좌클릭 공격·1/2/3 무기·Space 점프 · 실드 40 (3.5초 유지 + 2.5초 대기) · 충전 구역 A 30/s · B/C 20/s · 무기 3종(BLASTER 25 · RAPID 8 · CHARGER 20~60)
+[PulseClient] 5단계 초기화 완료 — ... · 매치 5단계(로비·모드 4종·카운트다운 3초·목표 15점·3분·결과 화면)
 ```
 
-4. **화면 위쪽**: 가운데 에너지 바 `펄스 에너지  100 / 100`, 그 아래 `무기: 블래스터 (균형형) · 준비` → `이동: 걷기` → `대시: 가능` → `실드: 가능` (충전 게이지는 CHARGER 충전 중에만). 왼쪽 위 `처치 0 · 사망 0 · 점수 0 · 연속 0`. PC 왼쪽 아래 `WASD 이동 · Shift 달리기 · Q 대시 · E 실드 · 좌클릭 공격 · 1/2/3 무기 · Space 점프`. 아래쪽 `PULSE v0.4.0-phase4 · 4단계 무기·전투·점수`.
-5. **매치 먼저 시작하기(중요)**: 매치 시작 UI가 아직 없어(5단계) Play 직후에는 `MatchService`가 Idle/Waiting이라 `Fire`가 `NOT_IN_MATCH`로 거부됩니다. Studio에서 전투를 보려면 서버 Command Bar에서 참가자 등록과 매치 시작을 직접 호출하세요:
-   ```lua
-   local Players = game:GetService("Players")
-   local server = game:GetService("ServerScriptService").PulseServer
-   local MatchService = require(server.MatchService)
-   for _, p in Players:GetPlayers() do MatchService.registerPlayer(p) end
-   MatchService.startMatch()
-   ```
-   (FFA는 2명 이상, 연습장은 `MatchService.setMode("Practice")` 후 1명일 때 시작됩니다.)
-6. **발사(좌클릭)**: 카메라 정면으로 빔이 나가고 `무기: 블래스터 · 쿨다운 0.4초` → `준비`. 에너지 `100 → 95`. 빈 곳이면 `[PulseClient] 발사 — 빗나감 (BLASTER)`.
-7. **무기 교체(1/2/3)**: `무기: 래피드 (근접 연사형) · 준비` / `무기: 차저 (고위력 저격형) · 준비`. 0.2초 안에 다시 바꾸면 `ON_COOLDOWN`.
-8. **RAPID**: 좌클릭을 누르고 있으면 0.1초마다 주황색 얇은 빔이 연속으로 나가고 에너지가 3씩 줄어듭니다.
-9. **CHARGER**: 누르고 있으면 `충전 62% · 2단계`처럼 게이지가 오르고 걷기 속도가 16→12.8로 느려집니다. 떼면 발사 — 1.2초 이상이면 완충 60, 짧으면 최소 20에 가까운 피해.
-10. **실드 연동(2명)**: 한 명이 E로 실드를 켠 상태에서 다른 사람이 쏘면 피해 0 — 공격자 `실드에 막힘!`, 방어자 `공격 방어!`, 보라 소구. 실드가 3.5초 뒤 꺼진 뒤 쏘면 정상 피해(예: BLASTER 25 → 체력 75).
-11. **처치·점수**: 상대 체력을 0으로 만들면 공격자 `처치! …` + 히트마커 `처치!`, 모두의 킬 피드 `공격자 → 대상 · 블래스터 (· 연속 2!)`, 왼쪽 위 `처치 1 · 점수 100 · 연속 1`, 대상 화면 `탈락 — 곧 부활합니다`.
-12. **모바일 화면 확인 (선택)**: Studio 상단 **Test** 탭 → **Device**에서 휴대폰을 고르고 ▶ Play. 왼쪽 조이스틱, 오른쪽 아래 점프·대시·**공격 버튼(빨간색, 대시 왼쪽)**, 점프 위 실드, 오른쪽 위 **무기 칩 3개**가 보이고 기본 썸네일 스틱은 없어야 합니다. 공격 버튼은 무기별로 1발/연속/충전%, 무기 칩은 누르면 무기가 바뀝니다.
-13. **기존 3단계 회귀**: 실드 3D 구체(`PulseShieldSphere` + `PulseShieldWeld`), 충전 구역 A/B/C 회복(40/30/30/s)·점유 표시, 대시 25·달리기 22가 이전과 같이 동작합니다.
+4. **로비 화면 (Play 직후)**: `PulseLobby` 패널이 뜹니다. `PULSE` 제목 · 모드 버튼 4개(**개인전 · 2~8명** / **1대1 · 2명** / **2대2 · 4명** / **연습장 · 1명**) · `선택한 모드: …` 설명 · `대기 중: 0명 / 최소 2명 (최대 8명)` · `PLAY` · `연습장 입장` · (참가 중일 때만) `참여 취소`. 이때 조작 HUD와 터치 버튼은 숨겨집니다.
+5. **혼자 연습장 먼저 확인**: `연습장 입장` 클릭 → `3 → 2 → 1` 카운트다운(이동 고정) → HUD 등장 → 왼쪽 위 `연습장 · 시간 제한 없음 · 자유 연습`, 좌클릭으로 발사, `1/2/3` 무기 교체, `E` 실드, `Q` 대시, 충전 구역 A/B/C 회복, 쓰러져도 1초 뒤 리스폰(설정: 연습장 리스폰 1초). `Esc`/메뉴로 나가지 말고 결과 화면을 보려면 연습장에서도 서버 매치를 종료해야 합니다(아래 2클라이언트 테스트로 결과 화면까지 확인).
+6. **2명 이상 매치 — Studio Local Server (Command Bar 불필요)**
+   - Studio 상단 **Test** 탭 → **Local Server** → **Players: 2** (또는 4) → ▶ Play. 창이 2개(클라이언트) + 서버 1개가 뜹니다.
+   - 두 클라이언트 모두 로비에서 **개인전**을 선택하고 **PLAY** 클릭 → 두 번째 PLAY에서 인원이 차는 순간 서버가 자동으로 3초 카운트다운 → `InProgress`.
+   - **1대1**: 모드 `1대1` 선택 후 정확히 2명 PLAY. 1명만 PLAY하면 `대기 중` 유지(자동 시작 안 함).
+   - **2대2**: 모드 `2대2` 선택 후 4명 PLAY (Local Server Players 4). 자동으로 TeamA/TeamB 2:2 배정. 3명이면 시작하지 않음.
+   - 같은 팀을 향해 쏘면 `[PulseClient] 발사 거부 — FRIENDLY_FIRE`(에너지 그대로·상대 체력 그대로), 상대 팀은 정상 피해.
+7. **경기 HUD**: 왼쪽 위 `개인전 · 02:58 · 점수 0 / 15 · 1위` (팀전은 `2대2 · 02:58 · 우리 팀 0 : 0 상대 팀`) · 아래 `처치 0 · 사망 0 · 연속 0` · 가운데 에너지 바·무기·이동/대시/실드/충전 상태(4단계 그대로) · 가운데 카운트다운 숫자는 Countdown 단계에만.
+8. **점수·승패·결과**: 처치가 쌓이면 왼쪽 위 `점수 N / 15 · N위`가 갱신되고, 15점에 먼저 닿으면 즉시 종료(TimeUp 전이라도). 180초가 지나면 점수 높은 쪽 승리, 동점이면 무승부. 결과 패널에서 **승리!/패배/무승부** · `최종 점수(우리 팀 N : M 상대 팀 또는 내 점수 N점 · 최고 N점) · 경기 시간` · 8행 점수표(처치·사망·연속 처치(최고)·점수) 확인. **로비 복귀** → 로비, **다음 경기** → 인원이 충분하면 새 카운트다운(점수·처치·리스폰 초기화). 아무도 누르지 않으면 10초 뒤 자동으로 로비로 돌아갑니다.
+9. **리스폰**: 처치된 플레이어가 3초 뒤 자동으로 **적과 가장 먼 스폰**에서 부활(에너지 100 · 실드 해제 · 충전/쿨다운 정리 · 점수/처치 기록 유지). 적 바로 옆에서 부활하지 않는지 확인.
+10. **GRID 맵**: Explorer → `Workspace.PulseGridMap` — 바닥 160×112 · 경계벽 4(높이 26) · 남북 2층(윗면 Y=14) · 램프 4 · 난간 10 · 광장 커버 4 · 기둥 6 · 좌우 통로 배리어 4(좌 보라/우 주황) · 측면 크레이트 4 · 네온 스트립 4 · `SpawnPad_1..8`. 2층에 램프로 올라가 보고, 2층 난간과 경계벽으로 맵 밖으로 못 나가는지, 벽·엄폐물 너머 공격이 막히는지 확인.
+11. **모바일 화면 확인 (선택)**: Studio 상단 **Test** 탭 → **Device**에서 휴대폰(가로)을 고르고 ▶ Play. 로비 버튼(모드 361×58 · PLAY 250×56 · 연습장 230×56)이 손가락으로 눌리는지, 경기 중에는 조이스틱·점프·대시·실드·공격 버튼·무기 칩 3개가 보이는지, 결과 버튼(210×54)과 점수표 8행이 잘리지 않는지 확인.
+12. **기존 4단계 회귀**: 실드 3D 구체·충전 구역 A/B/C(40/30/30/s)·대시 25·달리기 22·무기 3종(BLASTER 25 · RAPID 8 · CHARGER 20~60)·실드 차단 알림·킬 피드·히트마커가 새 매치 흐름에서도 그대로 동작합니다.
 
----
+### 예전 방법(Command Bar)에 대해
+
+4단계까지는 매치 시작 UI가 없어 Studio Command Bar에서 `MatchService.registerPlayer`/`startMatch`를 직접 호출해야 했습니다. **5단계부터는 로비 UI의 PLAY로 매치가 시작되므로 Command Bar 호출이 필요 없습니다.** (테스트용으로 `MatchService.startMatch()`를 직접 부르는 것은 여전히 가능하지만, 로비 queue를 건너뛰므로 PLAY 흐름 확인에는 로비 UI를 쓰세요.)
 
 ## 6. 자주 나는 오류와 해결 방법
 
@@ -181,6 +182,9 @@ rojo build default.project.json -o Pulse.rbxlx
 | HUD가 안 보임 | 화면이 세로이거나 다른 GUI에 가려짐 | 기기를 가로로 회전. Output의 HudController 로그 확인 |
 | `Pulse.rbxlx`가 안 열림 | 파일이 손상됐거나 Studio 연결 문제 | `rojo build default.project.json -o Pulse.rbxlx`로 다시 생성 |
 | 파일을 고쳤는데 Studio에 반영이 안 됨 | 방법 B(파일 열기)로 열었거나 Serve가 꺼짐 | 방법 A(`rojo serve` + Connect)로 열고 저장했는지 확인 |
+| 로비에서 PLAY해도 시작 안 됨 | 인원 미달(개인전 2 · 1대1 2 · 2대2 4) 또는 이미 진행 중 | 대기 인원 표시 확인. 다른 클라이언트도 같은 모드로 PLAY. Output의 `[PulseServer] LobbyRequest 처리 오류` 확인 |
+| `INVALID_MODE` / `NOT_IN_LOBBY` | 허용되지 않은 모드 · 로비/결과 화면이 아닌 단계에서 요청 | 모드 버튼 4개 중 하나만, 로비/결과 화면에서만 버튼 사용 |
+| `FRIENDLY_FIRE` | 팀전에서 같은 팀을 향해 발사 | 아군이 사선에 있으면 요청이 거부됩니다(에너지 소모 없음) — 적을 향해 쏘세요 |
 | 실드 구체가 캐릭터를 따라오지 않음 | `WeldConstraint`가 붙지 않았거나 캐릭터에 스크립트가 물리를 바꾼 경우 | Explorer에서 `PulseShieldWeld`(Part0 = HumanoidRootPart, Part1 = PulseShieldSphere) 확인. Output의 `ShieldVisualService` 경고 확인 |
 | 충전 표시가 안 바뀜 | 구역 판정은 `HumanoidRootPart.Position` 기준 | 원판(청록·보라·주황) 위에 실제로 서 있는지, Output에 오류가 없는지 확인 |
 | Studio 테스트 중 DataStore 경고 | (2단계 이후) API 액세스 꺼짐 | Studio → Home → Game Settings → Security → Enable Studio Access to API Services 켜기. 1단계에서는 DataStore를 부르지 않으므로 나오지 않아야 정상 |
@@ -203,7 +207,7 @@ git push -u origin main
 ```
 
 > 명령줄(git) 처음 사용이면 GitHub 로그인 창이 뜨거나 Personal Access Token을 물을 수 있습니다. GitHub Desktop 앱으로 폴더를 추가해 Push해도 됩니다.
-> `Pulse.rbxlx`와 문서는 함께 올라가고, `PULSE-phase1.zip` ~ `PULSE-phase4.zip`과 `sourcemap.json`은 `.gitignore`로 제외됩니다.
+> `Pulse.rbxlx`와 문서는 함께 올라가고, `PULSE-phase1.zip` ~ `PULSE-phase5.zip`과 `sourcemap.json`은 `.gitignore`로 제외됩니다.
 
 ### 다른 PC에서 이어서 할 때
 
@@ -216,23 +220,22 @@ rojo serve
 
 ---
 
-## 8. Studio에서 프로젝트가 준비됐는지 최종 확인 목록 (4단계)
+## 8. Studio에서 프로젝트가 준비됐는지 최종 확인 목록 (5단계)
 
 - [ ] Explorer에 `ReplicatedStorage.PulseShared`의 모듈 4개(Config, Types, Constants, Net)가 있다
-- [ ] `ServerScriptService.PulseServer`가 Script이고 자식 모듈 9개(DataService, MapService, EnergyService, MovementService, MatchService, **ScoreService**, CombatService, ShieldVisualService, ActionService)가 있다
-- [ ] `StarterPlayer.StarterPlayerScripts.PulseClient`가 LocalScript이고 자식 모듈 3개가 있다
-- [ ] ▶ Play 시 `[PulseServer] 4단계 초기화 완료 ...` 와 `[PulseServer] MapService: 충전 구역 3곳 생성 ... (Workspace.PulseEnergyZones)` 로그가 나온다
-- [ ] ▶ Play 시 `[PulseServer] ScoreService 초기화 ...` · `[PulseServer] CombatService 초기화 ...` · `[PulseServer] ActionService 초기화 ...` 로그가 나온다
-- [ ] ▶ Play 시 `[PulseClient] 4단계 초기화 완료 ...` 로그가 나온다
-- [ ] `[PulseClient] 서버 요청 경로 확인 완료 — RequestState ...` 로그가 나온다
-- [ ] 화면 위쪽에 에너지 바 · 무기(`무기: 블래스터 (균형형) · 준비`) · 이동/대시/실드 상태, 왼쪽 위 `처치 0 · 사망 0 · 점수 0 · 연속 0`이 보인다
-- [ ] 매치 시작 후 좌클릭으로 빔이 나가고 에너지가 5 줄어든다 (`발사 — 빗나감 (BLASTER)` 또는 명중 로그)
-- [ ] `1`/`2`/`3`으로 BLASTER·RAPID·CHARGER가 바뀌고 HUD 무기 이름이 따라 바뀐다
-- [ ] RAPID를 누르고 있으면 0.1초마다 연속 발사, CHARGER를 누르고 있으면 충전 게이지(%)·이동 속도 저하, 떼면 발사
-- [ ] CHARGER 풀 충전(1.2초) 60 피해 · 짧게 떼면 최소 20 근처 피해 (`charge=1.0` 같은 조작은 `INVALID_PAYLOAD`)
-- [ ] 실드 대상 공격: 피해 0 · `실드에 막힘!`(공격자) / `공격 방어!`(방어자) · 실드 종료 후 정상 피해
-- [ ] 처치 시 히트마커 `처치!`, 킬 피드, `처치 1 · 점수 100 · 연속 1` 갱신, 중복 처치 없음
-- [ ] `E`로 실드(100→60, 3D 구체, 3.5초 뒤 만료 → 쿨다운 2.5초), 충전 구역 A/B/C(+30/+20/+20 · 합산 40/30/30), 점유 표시가 3단계와 같이 동작한다
-- [ ] Shift 달리기(16→22), Q 대시(에너지 −25, 14 studs, 쿨다운 1.1초), 벽 앞 대시 정지가 그대로 동작한다
-- [ ] 모바일 에뮬레이터(가로)에서 조이스틱·점프·대시·실드·**공격 버튼**·**무기 칩 3개**가 보이고 기본 썸네일 스틱이 보이지 않는다
+- [ ] `ServerScriptService.PulseServer`가 Script이고 자식 모듈 **11개**(DataService, MapService, EnergyService, MovementService, MatchService, ScoreService, CombatService, ShieldVisualService, ActionService, **LobbyService**)가 있다 (init 스크립트 포함 시 12개 노드)
+- [ ] `StarterPlayer.StarterPlayerScripts.PulseClient`가 LocalScript이고 자식 모듈 **5개**(InputController, HudController, EffectsController, **LobbyController**, **ResultController**)가 있다
+- [ ] ▶ Play 시 `[PulseServer] MapService: GRID 3D 맵 생성 — 구성 파트 43개 ... (Workspace.PulseGridMap)` 로그와 Explorer의 `Workspace.PulseGridMap`(바닥 · 경계벽 4 · 2층 2 · 램프 4 · 난간 10 · 엄폐물 18 · 장식 4 · SpawnPad_1..8)가 있다
+- [ ] ▶ Play 시 `[PulseServer] 5단계 초기화 완료 — PULSE v0.5.0-phase5 ...` 와 `[PulseServer] MatchService 초기화(5단계) ...` · `[PulseServer] LobbyService 초기화 ...` 로그가 나온다
+- [ ] ▶ Play 시 `[PulseClient] LobbyController 초기화 ...` · `[PulseClient] ResultController 초기화 ...` · `[PulseClient] 5단계 초기화 완료 ...` 로그가 나온다
+- [ ] Play 직후 **로비 패널**(`PulseLobby`)이 보이고 HUD·터치 버튼은 숨겨져 있다 — 모드 4개 · PLAY · 연습장 입장 · `대기 중: 0명 / 최소 2명 (최대 8명)`
+- [ ] `연습장 입장` → 3초 카운트다운(이동·점프·대시 고정) → HUD 등장 · 왼쪽 위 `연습장 · 시간 제한 없음 · 자유 연습` · 좌클릭 발사 승인
+- [ ] Local Server Players 2에서 둘 다 개인전 PLAY → 자동 카운트다운 → InProgress · 왼쪽 위 `개인전 · 02:5x · 점수 0 / 15 · N위`
+- [ ] 처치 시 점수 +1 · 리스폰 3초 후 적과 먼 스폰 · 15점 즉시 종료 또는 180초 TimeUp · 동점 무승부
+- [ ] 결과 패널(`PulseResult`): 승리!/패배/무승부 · 최종 점수 · 처치·사망·연속(최고)·점수 표 · 로비 복귀/다음 경기 버튼
+- [ ] **로비 복귀** → 로비 화면 / **다음 경기** → (인원 충족 시) 새 카운트다운, 이전 점수·킬·리스폰 잔류 없음
+- [ ] Players 4 Local Server에서 2대2 → 자동 2:2 팀 배정, 같은 팀 공격 시 `FRIENDLY_FIRE` 거부(에너지·체력 변화 없음), 상대 팀은 정상 피해
+- [ ] 진행 중 관전자(참가 안 한 클라이언트) 공격 → `NOT_IN_MATCH` · 경기 종료 후 공격/충전 → `NOT_IN_MATCH`
+- [ ] 모바일 에뮬레이터(가로): 로비 버튼이 터치되고, 경기 중 4단계 터치 버튼·무기 칩이 보이며, 결과 화면이 잘리지 않는다
+- [ ] `E` 실드 · `Q` 대시 · `Shift` 달리기 · 충전 구역 A/B/C · 무기 3종 · 킬 피드가 4단계와 같이 동작한다
 - [ ] Output 창에 빨간 오류가 없다

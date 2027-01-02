@@ -39,6 +39,12 @@
 	  · 무기별 쿨다운을 따로 기억해 교체로 쿨다운을 우회할 수 없고, 교체 자체에도
 	    Config.Combat.SwitchCooldownSeconds(0.2초) 재사용 대기를 둡니다.
 
+	5단계 팀킬 방지
+	  · 대상 탐색(findTarget)에서 같은 팀(areTeammates)은 제외합니다.
+	  · 사선에 아군이 먼저 걸리면 requestFire가 FriendlyFire로 요청 자체를 거부합니다(에너지 미소모 · 피해 0).
+	  · validateHit도 같은 팀이면 (false, 0, FriendlyFire, false) — 팀전에서만 적용, 개인전·연습장은 팀이 없습니다.
+	  · 5단계 resetForMatch: 경기 준비 때 무기(기본 무기)·충전·쿨다운·토큰을 초기화합니다.
+
 	보안 원칙
 	  · 클라이언트는 "어느 방향으로 쏘겠다"는 의도만 보냅니다. 피해량·명중·충전 비율·에너지는
 	    서버가 설정(Config)과 서버 시각으로만 계산합니다.
@@ -286,13 +292,21 @@ local function collectCharacterExclude(): { Instance }
 	return list
 end
 
--- 조준선에서 가장 가까운 "다른 생존 플레이어" 1명 찾기.
--- 반환: (대상, 조준선 위 거리, 대상 루트 위치)
-local function findTarget(origin: Vector3, direction: Vector3, maxDistance: number, attackerUserId: number): (Player?, number?, Vector3?)
+-- 조준선에서 가장 가까운 "다른 생존 플레이어(적)" 1명 찾기.
+-- 5단계: 같은 팀(아군)은 대상 탐색에서 제외하고, 사선에 걸린 가장 가까운 아군 거리(teammateAlong)를 따로 돌려줍니다.
+-- 반환: (적 대상, 조준선 위 거리, 대상 루트 위치, 사선에 걸린 가장 가까운 아군 거리 또는 nil)
+local function findTarget(
+	origin: Vector3,
+	direction: Vector3,
+	maxDistance: number,
+	attacker: Player
+): (Player?, number?, Vector3?, number?)
 	local bestPlayer: Player? = nil
 	local bestAlong = math.huge
 	local bestPosition: Vector3? = nil
+	local teammateAlong: number? = nil
 	local hitRadius = Config.Combat.TargetHitRadius
+	local attackerUserId = attacker.UserId
 
 	for _, other in Players:GetPlayers() do
 		if other.UserId ~= attackerUserId then
@@ -311,10 +325,16 @@ local function findTarget(origin: Vector3, direction: Vector3, maxDistance: numb
 					local along = toTarget:Dot(direction)
 					if along >= 0 and along <= maxDistance then
 						local perpendicular = (toTarget - direction * along).Magnitude
-						if perpendicular <= hitRadius and along < bestAlong then
-							bestPlayer = other
-							bestAlong = along
-							bestPosition = rootPosition
+						if perpendicular <= hitRadius then
+							if MatchService.isFriendlyFireBlocked(attacker, other) then
+								if teammateAlong == nil or along < teammateAlong then
+									teammateAlong = along
+								end
+							elseif along < bestAlong then
+								bestPlayer = other
+								bestAlong = along
+								bestPosition = rootPosition
+							end
 						end
 					end
 				end
@@ -323,9 +343,9 @@ local function findTarget(origin: Vector3, direction: Vector3, maxDistance: numb
 	end
 
 	if bestPlayer == nil then
-		return nil, nil, nil
+		return nil, nil, nil, teammateAlong
 	end
-	return bestPlayer, bestAlong, bestPosition
+	return bestPlayer, bestAlong, bestPosition, teammateAlong
 end
 
 -- ────────────────────────────────────────────────────────────────
@@ -482,6 +502,25 @@ function CombatService.onCharacterAdded(player: Player): ()
 	entry.ChargeWeaponId = nil
 	entry.NextFireAt = {}
 	entry.NextSwitchAt = 0
+	MovementService.setMoveSpeedMultiplier(player, 1)
+	notify(player)
+end
+
+-- 5단계: 경기 준비(Starting) 때 무기·충전·쿨다운·토큰을 초기 상태로 되돌립니다(무기 초기화 = 기본 무기).
+function CombatService.resetForMatch(player: Player): ()
+	local entry = ensureEntry(player, now())
+	if entry.Charging then
+		clearChargeState(player, entry)
+	end
+	entry.WeaponId = Config.DefaultWeapon
+	entry.NextFireAt = {}
+	entry.NextSwitchAt = 0
+	entry.Charging = false
+	entry.ChargeStartedAt = 0
+	entry.ChargeWeaponId = nil
+	entry.Tokens = Constants.Limits.ActionBurstCapacity
+	entry.LastRefillAt = now()
+	entry.ShotCount = 0
 	MovementService.setMoveSpeedMultiplier(player, 1)
 	notify(player)
 end
@@ -651,6 +690,10 @@ function CombatService.validateHit(
 	end
 	if attacker.UserId == target.UserId then
 		return false, 0, Constants.Errors.InvalidPayload, false
+	end
+	-- 5단계: 팀전에서 같은 팀(아군) 공격은 차단 — 피해 0 · 요청 거부(개인전·연습장은 팀이 없어 적용되지 않음)
+	if MatchService.isFriendlyFireBlocked(attacker, target) then
+		return false, 0, Constants.Errors.FriendlyFire, false
 	end
 	if not isAlive(attacker) or not isAlive(target) then
 		return false, 0, Constants.Errors.Dead, false
@@ -868,24 +911,17 @@ function CombatService.requestFire(player: Player, direction: any, atTime: numbe
 	local chargeStage = if spec.ChargeTimeSeconds > 0 then CombatService.getChargeStage(chargeRatio) else 0
 	local shotDamage = CombatService.computeChargeDamage(spec, chargeRatio)
 
-	-- 9) 에너지 차감 (여기서부터는 발사 확정)
-	if not EnergyService.spend(player, spec.EnergyCost, time) then
-		return false, Constants.Errors.NotEnoughEnergy, nil
-	end
-	clearChargeState(player, entry)
-	entry.NextFireAt[weaponId] = time + spec.CooldownSeconds
-	entry.ShotCount += 1
-	ScoreService.recordShotFired(player)
-
-	-- 10) 서버 결정적 확산
+	-- 9) 서버 결정적 확산 (사선을 먼저 계산 — 아군 차단 시 요청을 통째로 거부하기 위함)
+	--    ShotCount는 발사가 확정될 때만 +1 하므로 여기서는 다음 값(+1)으로 seed를 만듭니다.
+	local nextShotCount = entry.ShotCount + 1
 	local aimDirection = unitDirection
 	if spreadEnabled and spec.SpreadDegrees > 0 then
-		local seedA = entry.ShotCount * 131 + player.UserId * 17
-		local seedB = entry.ShotCount * 271 + player.UserId * 29
+		local seedA = nextShotCount * 131 + player.UserId * 17
+		local seedB = nextShotCount * 271 + player.UserId * 29
 		aimDirection = CombatService.computeSpreadDirection(unitDirection, spec.SpreadDegrees, seedA, seedB)
 	end
 
-	-- 11) 벽/장애물 레이캐스트 (캐릭터 제외 · CanCollide=false 파트 비충돌)
+	-- 10) 벽/장애물 레이캐스트 (캐릭터 제외 · CanCollide=false 파트 비충돌)
 	local origin = rootPart.CFrame.Position
 	local excludeList = collectCharacterExclude()
 	local wallHit = castObstacle(origin, aimDirection, spec.Range, excludeList)
@@ -898,8 +934,27 @@ function CombatService.requestFire(player: Player, direction: any, atTime: numbe
 		end
 	end
 
-	-- 12) 대상 탐색 (다른 생존 플레이어 · 본인 제외)
-	local foundTarget, along, targetPosition = findTarget(origin, aimDirection, spec.Range, player.UserId)
+	-- 11) 대상 탐색 (다른 생존 플레이어 · 본인 제외 · 같은 팀은 대상에서 제외)
+	local foundTarget, along, targetPosition, teammateAlong = findTarget(origin, aimDirection, spec.Range, player)
+
+	-- 11-1) 같은 팀(아군)이 사선에 먼저 걸리면 요청 자체를 차단합니다.
+	--       (피해 0 · 에너지 미소모 · 발사/쿨다운 없음 · 쿨다운 없음 → 서버 판정)
+	if
+		teammateAlong ~= nil
+		and teammateAlong <= wallDistance + 1e-4
+		and (along == nil or teammateAlong < (along :: number))
+	then
+		return false, Constants.Errors.FriendlyFire, nil
+	end
+
+	-- 12) 에너지 차감 (여기서부터는 발사 확정)
+	if not EnergyService.spend(player, spec.EnergyCost, time) then
+		return false, Constants.Errors.NotEnoughEnergy, nil
+	end
+	clearChargeState(player, entry)
+	entry.NextFireAt[weaponId] = time + spec.CooldownSeconds
+	entry.ShotCount = nextShotCount
+	ScoreService.recordShotFired(player)
 
 	-- 13) 판정
 	local hit = false

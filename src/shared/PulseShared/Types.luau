@@ -23,7 +23,8 @@ export type GameModeId = "FFA" | "Duel" | "Duo" | "Practice"
 export type MapId = "GRID"
 export type TeamId = "Free" | "TeamA" | "TeamB"
 
-export type MatchPhase = "Idle" | "Waiting" | "Starting" | "InProgress" | "Ended"
+-- 5단계: 매치 상태 8단계 (대기 · 인원 확인 · 경기 준비 · 카운트다운 · 경기 진행 · 경기 종료 · 결과 표시 · 로비 복귀)
+export type MatchPhase = "Idle" | "Waiting" | "Starting" | "Countdown" | "InProgress" | "Ended" | "Result" | "Returning"
 
 export type MovementMode = "Walking" | "Sprinting" | "Dashing" | "Airborne"
 
@@ -99,6 +100,7 @@ export type ModeSpec = {
 	RespawnSeconds: number,
 	FriendlyFire: boolean,
 	IsPractice: boolean,
+	KillPoints: number, -- 5단계: 처치 1회당 매치 점수 (FFA·1대1·2대2 = 1, 연습장 = 0)
 }
 
 export type EnergyZoneSpec = {
@@ -117,6 +119,19 @@ export type SpawnPointSpec = {
 	Position: Vec3,
 }
 
+-- 5단계: GRID 3D 맵 구성 파트 1개 (벽 · 엄폐물 · 2층 · 램프 · 난간 · 장식)
+export type MapPartSpec = {
+	Name: string,
+	Role: string, -- "Boundary"|"Cover"|"SecondFloor"|"Ramp"|"Railing"|"Pillar"|"Barrier"|"Decor"
+	Size: Vec3,
+	Position: Vec3,
+	Color: string, -- "#RRGGBB"
+	Material: string, -- Config.MapMaterials 중 하나
+	Rotation: Vec3?, -- 오일러 각(도) — 램프 경사에 사용. 없으면 회전 없음
+	Solid: boolean?, -- false면 CanCollide=false 장식(네온 스트립 등). 기본 true
+	Transparency: number?, -- 0~1 (기본 0)
+}
+
 export type MapSpec = {
 	Id: string,
 	DisplayName: string,
@@ -125,9 +140,12 @@ export type MapSpec = {
 	Size: Vec3,
 	FloorY: number,
 	SecondFloorHeight: number,
+	FloorColor: string, -- 5단계: 바닥 색 "#RRGGBB"
+	FloorThickness: number, -- 5단계: 바닥 두께(studs) — 윗면은 FloorY
 	Features: { string },
 	EnergyZones: { EnergyZoneSpec },
 	SpawnPoints: { SpawnPointSpec },
+	Parts: { MapPartSpec }, -- 5단계: GRID 3D 구성 파트 (MapService.buildGridMap이 생성)
 }
 
 -- ────────────────────────────────────────────────────────────────
@@ -150,7 +168,35 @@ export type PlayerState = {
 	Score: number,
 }
 
--- 매치 전체 상태 스냅샷 (서버 MatchService가 소유)
+-- 5단계: 점수판 1명 기록 (매치 점수 = 처치 × 모드 KillPoints)
+export type ScoreboardEntry = {
+	userId: number,
+	displayName: string,
+	teamId: TeamId,
+	kills: number,
+	deaths: number,
+	score: number,
+	streak: number,
+	maxStreak: number,
+}
+
+-- 5단계: 경기 결과 (승리/패배/무승부 · 점수표 · 처치/사망/연속 처치)
+export type MatchResult = {
+	modeId: string,
+	modeName: string,
+	ranked: boolean, -- false = 연습장·중단(전적에 기록하지 않음)
+	cancelled: boolean, -- 인원 부족 등으로 중단된 경기
+	draw: boolean,
+	winnerTeam: TeamId?,
+	winnerUserIds: { number },
+	topScore: number,
+	teamScores: { [string]: number },
+	players: { ScoreboardEntry },
+	reason: string,
+	durationSeconds: number,
+}
+
+-- 매치 전체 상태 스냅샷 (서버 MatchService가 소유 · 5단계 확장: 로비/점수/결과 포함)
 export type MatchState = {
 	Phase: MatchPhase,
 	ModeId: GameModeId,
@@ -160,6 +206,15 @@ export type MatchState = {
 	ScoreLimit: number,
 	PlayerCount: number,
 	StartedAt: number?,
+	-- 5단계: 로비·점수·결과 UI가 이 스냅샷만 보고 표시합니다.
+	MinPlayers: number,
+	MaxPlayers: number,
+	IsPractice: boolean,
+	CountdownRemaining: number, -- Countdown 단계 남은 시간(초)
+	TeamScores: { [string]: number }, -- 팀전 { TeamA, TeamB } · 개인전·연습장은 빈 표
+	Scoreboard: { ScoreboardEntry }, -- 참가자별 점수판 (점수 내림차순)
+	Participants: { number }, -- 참가(PLAY) 중인 UserId 목록
+	Result: MatchResult?, -- Ended·Result 단계에서 결과
 }
 
 -- 에너지 서비스가 돌려주는 내부 상태 (서버 전용 · 3단계 확장)

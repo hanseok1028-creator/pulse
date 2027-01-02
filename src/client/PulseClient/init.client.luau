@@ -45,6 +45,8 @@ local Net = require(ReplicatedStorage.PulseShared.Net)
 local InputController = require(script:WaitForChild("InputController"))
 local HudController = require(script:WaitForChild("HudController"))
 local EffectsController = require(script:WaitForChild("EffectsController"))
+local LobbyController = require(script:WaitForChild("LobbyController"))
+local ResultController = require(script:WaitForChild("ResultController"))
 
 local function log(message: string): ()
 	print("[PulseClient] " .. message)
@@ -65,6 +67,10 @@ local playerStateChanged = Net.getRemoteEvent(Constants.Remotes.Events.PlayerSta
 local matchStateChanged = Net.getRemoteEvent(Constants.Remotes.Events.MatchStateChanged)
 local combatFeedback = Net.getRemoteEvent(Constants.Remotes.Events.CombatFeedback)
 local killFeed = Net.getRemoteEvent(Constants.Remotes.Events.KillFeed)
+-- 5단계: 경기 결과(서버 → 클라이언트) · 로비 요청(클라이언트 → 서버 RemoteFunction) · 매치 상태 조회
+local matchResult = Net.getRemoteEvent(Constants.Remotes.Events.MatchResult)
+local lobbyRequest = Net.getRemoteFunction(Constants.Remotes.Functions.LobbyRequest)
+local getMatchState = Net.getRemoteFunction(Constants.Remotes.Functions.GetMatchState)
 
 -- ────────────────────────────── 3) 컨트롤러 초기화 ──────────────────────────────
 
@@ -78,6 +84,22 @@ end
 
 local localPlayer = Players.LocalPlayer
 local localUserId = if localPlayer ~= nil then localPlayer.UserId else 0
+
+-- 5단계: 로비 요청 전송 (모드 선택 · PLAY · 참여 취소 · 로비 복귀 · 다음 경기)
+local function sendLobbyRequest(action: string, payload: { [string]: any }?): { [string]: any }
+	local ok, response = pcall(function()
+		return lobbyRequest:InvokeServer({
+			action = action,
+			payload = payload,
+			clientTime = os.clock(),
+		})
+	end)
+	if not ok or type(response) ~= "table" then
+		warn("[PulseClient] 로비 요청 실패 — " .. tostring(action) .. ": " .. tostring(response))
+		return { ok = false, code = Constants.Errors.InvalidPayload }
+	end
+	return response :: { [string]: any }
+end
 
 local function getLocalHumanoid(): Humanoid?
 	if localPlayer == nil then
@@ -93,6 +115,14 @@ end
 HudController.init()
 EffectsController.init()
 InputController.init({ sendAction = sendAction })
+LobbyController.init({ sendLobbyRequest = sendLobbyRequest })
+ResultController.init({ sendLobbyRequest = sendLobbyRequest })
+
+-- 5단계: 시작 상태 — 첫 매치 스냅샷이 오기 전까지 로비를 보여 주고 조작/HUD는 숨깁니다.
+HudController.setVisible(false)
+InputController.setVisible(false)
+InputController.setEnabled(false)
+LobbyController.setVisible(true)
 
 -- ────────────────────────────── 4) 서버 → 클라이언트 반영 ──────────────────────────────
 
@@ -203,16 +233,164 @@ playerStateChanged.OnClientEvent:Connect(function(state: any)
 	end
 end)
 
-matchStateChanged.OnClientEvent:Connect(function(matchState: any)
+-- ────────────────────────────── 4-1) 5단계: 매치 상태 → 로비/HUD/결과 화면 ──────────────────────────────
+
+local currentMatchState: any = nil
+local matchStateReceivedAt = 0
+
+local function formatClock(totalSeconds: number): string
+	local safe = if type(totalSeconds) == "number" and totalSeconds == totalSeconds and totalSeconds > 0 then math.floor(totalSeconds) else 0
+	return string.format("%02d:%02d", math.floor(safe / 60), safe % 60)
+end
+
+local function buildMatchInfoText(state: any, countdown: number?, remainingOverride: number?): string
+	local modeSpec = Config.getMode(state.ModeId)
+	local modeName = if modeSpec ~= nil then modeSpec.DisplayName else tostring(state.ModeId)
+	if state.Phase == "Starting" then
+		return modeName .. " · 경기 준비"
+	end
+	if state.Phase == "Countdown" then
+		local value = if countdown ~= nil then countdown else (tonumber(state.CountdownRemaining) or 0)
+		return modeName .. " · " .. tostring(math.max(1, math.ceil(value))) .. "초 후 시작"
+	end
+
+	local scoreboard: any = state.Scoreboard
+	local me: any = nil
+	if type(scoreboard) == "table" then
+		for _, entry in scoreboard do
+			if type(entry) == "table" and entry.userId == localUserId then
+				me = entry
+				break
+			end
+		end
+	end
+
+	local scoreText: string
+	if state.IsPractice == true then
+		scoreText = "자유 연습"
+	elseif modeSpec ~= nil and modeSpec.TeamCount > 0 then
+		local myTeam = if me ~= nil and type(me.teamId) == "string" then me.teamId else "TeamA"
+		local enemyTeam = if myTeam == "TeamA" then "TeamB" else "TeamA"
+		local teamScores: any = state.TeamScores
+		local allyScore = if type(teamScores) == "table" and type(teamScores[myTeam]) == "number" then teamScores[myTeam] else 0
+		local enemyScore = if type(teamScores) == "table" and type(teamScores[enemyTeam]) == "number" then teamScores[enemyTeam] else 0
+		scoreText = "우리 팀 " .. tostring(allyScore) .. " : " .. tostring(enemyScore) .. " 상대 팀"
+	else
+		local myScore = if me ~= nil and type(me.score) == "number" then me.score else 0
+		local rank = 1
+		if type(scoreboard) == "table" then
+			for index, entry in scoreboard do
+				if type(entry) == "table" and entry.userId == localUserId then
+					rank = index
+					break
+				end
+			end
+		end
+		scoreText = "점수 " .. tostring(myScore) .. " / " .. tostring(state.ScoreLimit) .. " · " .. tostring(rank) .. "위"
+	end
+
+	local timerText: string
+	if state.IsPractice == true then
+		timerText = "시간 제한 없음"
+	else
+		local remaining = if remainingOverride ~= nil then remainingOverride else (tonumber(state.RemainingSeconds) or 0)
+		timerText = formatClock(remaining)
+	end
+	return modeName .. " · " .. timerText .. " · " .. scoreText
+end
+
+local lastHudMatchText = ""
+local lastHudMatchShown = false
+local lastHudCountdownText: string? = nil
+local lastLobbyCountdownShown: number? = nil
+
+local function setHudMatchStatus(visibleNow: boolean, text: string): ()
+	if visibleNow ~= lastHudMatchShown or text ~= lastHudMatchText then
+		lastHudMatchShown = visibleNow
+		lastHudMatchText = text
+		HudController.setMatchStatus(visibleNow, text)
+	end
+end
+
+local function setHudCountdownText(text: string?): ()
+	if text ~= lastHudCountdownText then
+		lastHudCountdownText = text
+		HudController.setCountdown(text)
+	end
+end
+
+local function setLobbyCountdown(seconds: number?): ()
+	local bucket: number? = nil
+	if seconds ~= nil then
+		bucket = math.max(0, math.ceil(seconds))
+	end
+	if bucket ~= lastLobbyCountdownShown then
+		lastLobbyCountdownShown = bucket
+		LobbyController.setCountdown(seconds)
+	end
+end
+
+-- 서버 스냅샷 하나로 화면 상태(로비 · 경기 HUD · 결과)를 맞춥니다. 표시 전용 — 클라이언트가 상태를 바꾸지 않습니다.
+local function applyMatchState(matchState: any): ()
 	if type(matchState) ~= "table" then
 		return
 	end
-	local modeId = matchState.ModeId
-	if type(modeId) == "string" then
-		local modeSpec = Config.getMode(modeId)
-		if modeSpec ~= nil then
-			HudController.setMatchInfo(modeSpec.DisplayName .. " · " .. tostring(matchState.Phase))
+	currentMatchState = matchState
+	matchStateReceivedAt = os.clock()
+	local phase = matchState.Phase
+
+	if phase == "Starting" or phase == "Countdown" or phase == "InProgress" then
+		LobbyController.setVisible(false)
+		ResultController.hide()
+		HudController.setVisible(true)
+		InputController.setVisible(true)
+		InputController.setEnabled(phase == "InProgress")
+		if phase == "Countdown" then
+			local countdown = tonumber(matchState.CountdownRemaining) or 0
+			setHudCountdownText(tostring(math.max(1, math.ceil(countdown))))
+		else
+			setHudCountdownText(nil)
 		end
+		setHudMatchStatus(true, buildMatchInfoText(matchState, tonumber(matchState.CountdownRemaining), tonumber(matchState.RemainingSeconds)))
+		setLobbyCountdown(nil)
+	elseif phase == "Ended" or phase == "Result" then
+		LobbyController.setVisible(false)
+		HudController.setVisible(false)
+		setHudCountdownText(nil)
+		setHudMatchStatus(false, "")
+		InputController.setVisible(false)
+		InputController.setEnabled(false)
+		setLobbyCountdown(nil)
+		if type(matchState.Result) == "table" then
+			ResultController.show(matchState.Result, localUserId)
+		end
+	else
+		-- Idle · Waiting · Returning: 로비 화면
+		ResultController.hide()
+		HudController.setVisible(false)
+		setHudCountdownText(nil)
+		setHudMatchStatus(false, "")
+		InputController.setVisible(false)
+		InputController.setEnabled(false)
+		setLobbyCountdown(nil)
+		LobbyController.setVisible(true)
+	end
+	LobbyController.updateState(matchState, localUserId)
+
+	local modeSpec = Config.getMode(matchState.ModeId)
+	if modeSpec ~= nil then
+		HudController.setMatchInfo("PULSE v" .. Config.Version .. " · " .. modeSpec.DisplayName .. " · " .. tostring(phase))
+	end
+end
+
+matchStateChanged.OnClientEvent:Connect(function(matchState: any)
+	applyMatchState(matchState)
+end)
+
+-- 5단계: 결과 알림(Result 진입) — 스냅샷의 Result와 같은 내용입니다(늦게 와도 결과 화면을 바로 표시).
+matchResult.OnClientEvent:Connect(function(result: any)
+	if type(result) == "table" then
+		ResultController.show(result, localUserId)
 	end
 end)
 
@@ -402,11 +580,38 @@ end)
 
 sendAction(Constants.Actions.RequestState, nil)
 
-HudController.setMatchInfo("PULSE v" .. Config.Version .. " · 4단계 무기·전투·점수")
+-- 5단계: 현재 매치 스냅샷을 받아 로비/경기 화면을 맞춥니다.
+task.spawn(function()
+	local ok, state = pcall(function()
+		return getMatchState:InvokeServer()
+	end)
+	if ok and type(state) == "table" then
+		applyMatchState(state)
+	end
+end)
+
+HudController.setMatchInfo("PULSE v" .. Config.Version .. " · 5단계 GRID · 매치")
 
 -- ────────────────────────────── 6) 매 프레임 HUD 상태 갱신 ──────────────────────────────
 
 RunService.RenderStepped:Connect(function()
+	-- 5단계: 매치 HUD(남은 시간 · 점수)와 카운트다운을 서버 스냅샷 + 경과 시간으로 갱신 (표시 전용)
+	if currentMatchState ~= nil then
+		local snapshotPhase = currentMatchState.Phase
+		local elapsed = os.clock() - matchStateReceivedAt
+		if snapshotPhase == "Countdown" then
+			local countdown = math.max(0, (tonumber(currentMatchState.CountdownRemaining) or 0) - elapsed)
+			setHudCountdownText(tostring(math.max(1, math.ceil(countdown))))
+			setHudMatchStatus(true, buildMatchInfoText(currentMatchState, countdown, nil))
+			setLobbyCountdown(countdown)
+		elseif snapshotPhase == "InProgress" then
+			local remaining = math.max(0, (tonumber(currentMatchState.RemainingSeconds) or 0) - elapsed)
+			setHudCountdownText(nil)
+			setHudMatchStatus(true, buildMatchInfoText(currentMatchState, nil, remaining))
+			setLobbyCountdown(nil)
+		end
+	end
+
 	-- 이동 상태: 서버가 알려준 대시·달리기 여부 + 로컬 Humanoid의 공중 여부
 	local humanoid = getLocalHumanoid()
 	local airborne = humanoid ~= nil and humanoid.Health > 0 and humanoid.FloorMaterial == Enum.Material.Air
@@ -479,7 +684,7 @@ RunService.RenderStepped:Connect(function()
 end)
 
 log(
-	"4단계 초기화 완료 — "
+	"5단계 초기화 완료 — "
 		.. (if InputController.isMobile() then "모바일 조이스틱·점프·대시·실드·공격 버튼, 무기 칩" else "PC WASD·Shift 달리기·Q 대시·E 실드·좌클릭 공격·1/2/3 무기·Space 점프")
 		.. " · 실드 "
 		.. tostring(Config.Energy.ShieldCost)
@@ -489,5 +694,7 @@ log(
 		.. tostring(Config.Energy.ShieldCooldownSeconds)
 		.. "초 대기) · 충전 구역 A 30/s · B/C 20/s · 무기 "
 		.. tostring(#Config.WeaponOrder)
-		.. "종(BLASTER 25 · RAPID 8 · CHARGER 20~60)"
+		.. "종(BLASTER 25 · RAPID 8 · CHARGER 20~60) · 매치 5단계(로비·모드 4종·카운트다운 "
+		.. tostring(Config.Match.CountdownSeconds)
+		.. "초·목표 15점·3분·결과 화면)"
 )

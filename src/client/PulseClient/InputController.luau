@@ -62,6 +62,7 @@ export type InitOptions = {
 local sendAction: SendActionFn? = nil
 
 local enabled = false
+local touchVisible = true
 local platform: Platform = "Desktop"
 local moveVector: Vector3 = Vector3.zero
 local aimDirection: Vector3 = Vector3.zero
@@ -845,6 +846,7 @@ function InputController.init(options: InitOptions?): ()
 
 	platform = InputController.detectPlatform()
 	enabled = true
+	touchVisible = true
 	moveVector = Vector3.zero
 	aimDirection = Vector3.zero
 	sprintHeld = false
@@ -903,6 +905,19 @@ function InputController.isSprinting(): boolean
 end
 
 -- 입력을 끄면 이동·조준 벡터를 즉시 0으로 되돌립니다(메뉴·매치 종료 시 사용 예정).
+-- 5단계: 모바일 터치 버튼(조이스틱·점프·대시·실드·공격·무기 칩) 보이기/숨기기 (로비·결과 화면에서는 숨김)
+function InputController.setVisible(visible: boolean): ()
+	touchVisible = visible
+	local gui = touchGui
+	if gui ~= nil then
+		gui.Enabled = visible
+	end
+end
+
+function InputController.isVisible(): boolean
+	return touchVisible
+end
+
 function InputController.setEnabled(value: boolean): ()
 	enabled = value
 	if not enabled then

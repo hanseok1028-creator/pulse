@@ -84,6 +84,8 @@ type Entry = {
 local entries: { [number]: Entry } = {}
 local notifier: Notifier? = nil
 local raycastProvider: RaycastProvider? = nil
+-- 5단계: 카운트다운·경기 종료·결과 화면 동안 이동 고정 (init.server가 MatchService 상태에 따라 설정)
+local moveLocked: boolean = false
 
 -- 이보다 짧은 방향 벡터는 "0 벡터"로 보고 거부합니다.
 local MIN_DIRECTION_LENGTH = 0.05
@@ -234,6 +236,7 @@ function MovementService.init(): ()
 	entries = {}
 	notifier = nil
 	raycastProvider = nil
+	moveLocked = false
 	local movement = Config.Movement
 	local dash = Config.Dash
 	print(
@@ -264,6 +267,30 @@ end
 -- 테스트용: 벽 검사에 쓸 Raycast 함수를 바꿉니다. nil이면 기본 Workspace:Raycast로 되돌립니다.
 function MovementService.setRaycastProvider(provider: RaycastProvider?): ()
 	raycastProvider = provider
+end
+
+-- 5단계: 이동 고정(카운트다운 · 경기 종료 · 결과 화면). 켜면 진행 중인 대시도 취소합니다.
+function MovementService.setMoveLocked(locked: boolean): ()
+	local value = locked == true
+	if value and not moveLocked then
+		for _, entry in entries do
+			if entry.Dashing then
+				entry.Dashing = false
+				entry.DashRemaining = 0
+				entry.DashDirection = Vector3.zero
+				local _, humanoid = getCharacterParts(entry.Player)
+				if humanoid ~= nil and humanoid.Health > 0 then
+					humanoid.WalkSpeed = 0
+				end
+				notify(entry.Player)
+			end
+		end
+	end
+	moveLocked = value
+end
+
+function MovementService.isMoveLocked(): boolean
+	return moveLocked
 end
 
 -- 플레이어의 이동 상태 표를 준비합니다(이미 있으면 그대로).
@@ -438,6 +465,9 @@ function MovementService.setSprint(player: Player, sprinting: boolean, atTime: n
 		return false, Constants.Errors.InvalidPayload
 	end
 	local time = if atTime ~= nil then atTime else now()
+	if moveLocked and sprinting then
+		return false, Constants.Errors.MoveLocked
+	end
 	local entry = ensureEntry(player, time)
 
 	local character, humanoid, _ = getCharacterParts(player)
@@ -473,6 +503,9 @@ end
 -- 반환: (성공 여부, 응답 코드, 성공 시 DashInfo)
 function MovementService.requestDash(player: Player, direction: any, atTime: number?): (boolean, string, DashInfo?)
 	local time = if atTime ~= nil then atTime else now()
+	if moveLocked then
+		return false, Constants.Errors.MoveLocked, nil
+	end
 	local entry = ensureEntry(player, time)
 
 	-- 1) 요청 속도 제한
@@ -563,7 +596,7 @@ end
 -- 서버 Heartbeat 루프가 매 프레임 부릅니다. 진행 중인 대시를 Speed × dt만큼(남은 거리 한도) 옮깁니다.
 -- 반환: 이번 프레임에 이동시킨 대시 수
 function MovementService.step(deltaSeconds: number): number
-	if not isFiniteNumber(deltaSeconds) or deltaSeconds <= 0 then
+	if moveLocked or not isFiniteNumber(deltaSeconds) or deltaSeconds <= 0 then
 		return 0
 	end
 	local dt = math.min(deltaSeconds, MAX_STEP_SECONDS)

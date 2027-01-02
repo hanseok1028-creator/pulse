@@ -63,6 +63,8 @@ local chargeGaugeFill: Frame? = nil
 local chargeGaugeLabel: TextLabel? = nil
 local statusLabel: TextLabel? = nil
 local scoreLabel: TextLabel? = nil
+local matchInfoLabel: TextLabel? = nil
+local countdownLabel: TextLabel? = nil
 local killFeedLabels: { TextLabel } = {}
 local noticeLabel: TextLabel? = nil
 local hitMarkerLabel: TextLabel? = nil
@@ -92,7 +94,6 @@ local chargeGaugeRatio = 0
 local chargeGaugeStage = 0
 local scoreKills = 0
 local scoreDeaths = 0
-local scorePoints = 0
 local scoreStreak = 0
 local scoreMaxStreak = 0
 
@@ -255,8 +256,6 @@ local function refreshScore(): ()
 		.. tostring(scoreKills)
 		.. " · 사망 "
 		.. tostring(scoreDeaths)
-		.. " · 점수 "
-		.. tostring(scorePoints)
 		.. " · 연속 "
 		.. tostring(scoreStreak)
 		.. if scoreMaxStreak > 1 then " (최고 " .. tostring(scoreMaxStreak) .. ")" else ""
@@ -573,12 +572,27 @@ function HudController.init(): ()
 	charge.Visible = false
 	chargeLabel = charge
 
-	-- 4단계: 처치·사망·점수·연속 처치 기록 (화면 왼쪽 위)
+	-- 5단계: 매치 정보 줄 (화면 왼쪽 위 첫 줄 — 모드 · 남은 시간 · 점수/순위)
+	local matchInfo = makeTextLabel(
+		"MatchInfoLabel",
+		gui,
+		UDim2.fromOffset(Config.UI.MatchInfoWidth, Config.UI.MatchInfoHeight),
+		UDim2.new(0, Config.UI.SafeAreaPadding, 0, Config.UI.SafeAreaPadding),
+		Vector2.new(0, 0),
+		15
+	)
+	matchInfo.TextColor3 = Color3.fromHex(Config.UI.EnergyColor)
+	matchInfo.TextXAlignment = Enum.TextXAlignment.Left
+	matchInfo.TextScaled = true
+	matchInfo.Visible = false
+	matchInfoLabel = matchInfo
+
+	-- 4단계: 처치·사망·연속 처치 기록 (화면 왼쪽 위 둘째 줄 — 5단계: 매치 정보 줄 아래로)
 	local score = makeTextLabel(
 		"ScoreLabel",
 		gui,
-		UDim2.fromOffset(Config.UI.WeaponChipWidth * 3 + 24, 24),
-		UDim2.new(0, Config.UI.SafeAreaPadding, 0, Config.UI.SafeAreaPadding),
+		UDim2.fromOffset(Config.UI.MatchInfoWidth, 22),
+		UDim2.new(0, Config.UI.SafeAreaPadding, 0, Config.UI.SafeAreaPadding + Config.UI.MatchInfoHeight + 2),
 		Vector2.new(0, 0),
 		15
 	)
@@ -643,6 +657,22 @@ function HudController.init(): ()
 	hitMarker.Visible = false
 	hitMarkerLabel = hitMarker
 
+	-- 5단계: 카운트다운 숫자 (화면 가운데 — Countdown 단계에만 표시)
+	local countdown = makeTextLabel(
+		"CountdownLabel",
+		gui,
+		UDim2.fromOffset(420, Config.UI.CountdownTextSize + 24),
+		UDim2.new(0.5, 0, 0.42, 0),
+		Vector2.new(0.5, 0.5),
+		Config.UI.CountdownTextSize
+	)
+	countdown.TextScaled = true
+	countdown.TextXAlignment = Enum.TextXAlignment.Center
+	countdown.TextColor3 = Color3.fromHex(Config.UI.EnergyColor)
+	countdown.TextStrokeTransparency = 0.15
+	countdown.Visible = false
+	countdownLabel = countdown
+
 	-- 하단 중앙: 상태/매치 안내 문구
 	local status = makeTextLabel(
 		"StatusLabel",
@@ -692,7 +722,6 @@ function HudController.init(): ()
 	chargeGaugeStage = 0
 	scoreKills = 0
 	scoreDeaths = 0
-	scorePoints = 0
 	scoreStreak = 0
 	scoreMaxStreak = 0
 	killFeedEntries = {}
@@ -708,7 +737,7 @@ function HudController.init(): ()
 	refreshScore()
 	refreshChargeGauge()
 	refreshKillFeed()
-	status.Text = "PULSE v" .. Config.Version .. " · 4단계 무기·전투·점수"
+	status.Text = "PULSE v" .. Config.Version .. " · 5단계 GRID · 매치"
 
 	-- 화면 크기 변화 시 배율 재계산
 	local camera = Workspace.CurrentCamera
@@ -825,10 +854,9 @@ function HudController.setChargeGauge(charging: boolean, ratio: number, stage: n
 end
 
 -- 4단계: 처치·사망·점수·연속 처치 기록 (서버 값)
-function HudController.setScoreStats(kills: number, deaths: number, score: number, streak: number, maxStreak: number): ()
+function HudController.setScoreStats(kills: number, deaths: number, _score: number, streak: number, maxStreak: number): ()
 	scoreKills = kills
 	scoreDeaths = deaths
-	scorePoints = score
 	scoreStreak = streak
 	scoreMaxStreak = maxStreak
 	refreshScore()
@@ -884,6 +912,33 @@ function HudController.showHitMarker(killed: boolean): ()
 	marker.TextColor3 = Color3.fromHex(if killed then Config.UI.KillFeedColor else Config.UI.HitMarkerColor)
 	marker.Visible = true
 	hitMarkerExpiresAt = os.clock() + (if killed then 0.45 else 0.18)
+end
+
+-- 5단계: 매치 정보 줄 (왼쪽 위) — visible=false면 숨김. 예: "개인전 · 02:35 · 점수 3 / 15 · 1위"
+function HudController.setMatchStatus(visible: boolean, text: string): ()
+	local label = matchInfoLabel
+	if label == nil then
+		return
+	end
+	label.Visible = visible
+	if visible then
+		label.Text = text
+	end
+end
+
+-- 5단계: 카운트다운 큰 숫자 (nil 또는 빈 문자열이면 숨김)
+function HudController.setCountdown(text: string?): ()
+	local label = countdownLabel
+	if label == nil then
+		return
+	end
+	if text == nil or #text == 0 then
+		label.Visible = false
+		label.Text = ""
+	else
+		label.Visible = true
+		label.Text = text
+	end
 end
 
 function HudController.setMatchInfo(text: string): ()
@@ -969,6 +1024,8 @@ function HudController.destroy(): ()
 	chargeGaugeLabel = nil
 	statusLabel = nil
 	scoreLabel = nil
+	matchInfoLabel = nil
+	countdownLabel = nil
 	killFeedLabels = {}
 	noticeLabel = nil
 	hitMarkerLabel = nil

@@ -1,7 +1,7 @@
 # PULSE 개발 로드맵
 
-> 현재 상태: **4단계 완료 (v0.4.0-phase4 · 2027-01-02)**
-> 1단계: 프로젝트 뼈대·설정·문서·환경 검증 → 2단계: 캐릭터 이동·달리기·점프·펄스 대시·모바일/PC 조작·2단계 테스트용 구역 → 3단계: 펄스 에너지·실드·충전 구역 A/B/C·HUD·시각 효과·요청 검증 → **4단계: 무기 3종(BLASTER·RAPID·CHARGER)·서버 전투 판정·실드 연동·처치/점수·킬 피드·공격 버튼/HUD**
+> 현재 상태: **5단계 완료 (v0.5.0-phase5 · 2027-01-02)**
+> 1단계: 프로젝트 뼈대·설정·문서·환경 검증 → 2단계: 캐릭터 이동·달리기·점프·펄스 대시·모바일/PC 조작·2단계 테스트용 구역 → 3단계: 펄스 에너지·실드·충전 구역 A/B/C·HUD·시각 효과·요청 검증 → 4단계: 무기 3종(BLASTER·RAPID·CHARGER)·서버 전투 판정·실드 연동·처치/점수·킬 피드·공격 버튼/HUD → **5단계: GRID 3D 맵·게임 모드 4종·매치 시스템(8단계 상태)·팀 배정/팀킬 방지·리스폰·승패 판정·로비/결과 UI**
 
 ---
 
@@ -113,20 +113,35 @@
 
 ---
 
-## 5단계 — GRID 맵과 게임 모드 4종·매치 진행
+## 5단계 — GRID 3D 맵 · 게임 모드 4종 · 매치 시스템 · 로비/결과 UI ✅ 완료 (v0.5.0-phase5)
 
-**목표:** FFA(2~8명) · Duel(1대1) · Duo(2대2) · Practice가 대기 → 시작 → 진행 → 종료까지 자연스럽게 흐르고, GRID 경기장을 실제로 걸어 다닙니다.
+**5단계 범위:** GRID 3D 경기장, 게임 모드 4종(FFA·1대1·2대2·연습장)과 목표 점수 15·시간 3분·리스폰 3초(연습장 1초), 매치 8단계 상태 머신, 팀 배정·팀킬 방지, 리스폰 위치 선택, 승패/무승부 판정, 로비/경기 HUD/결과 UI, 로비 요청 보안 검증, 자동 테스트 16항목 + 맵 + 보안.
+(상점·스킨·랭크·공개 매치메이킹·DataStore 실연동은 제외)
 
-### 할 일
-1. **GRID 3D 맵 (`MapService.buildGrid`)**: `Config.Maps.GRID` 크기(160 × 112 × 32)로 바닥·외벽, 중앙 광장·좌우 통로·2층(높이 14)·계단·엄폐물, 스폰 8곳(`Tags.SpawnPoint`·`Attributes.SpawnIndex`). 3단계 충전 구역 A/B/C는 `buildEnergyZones`를 그대로 사용(좌표는 GRID 기준으로 재조정 가능)
-2. 대기열/방 선택 UI, `MatchService`의 팀 배정·카운트다운·스폰 배정·점수·승패, `MatchStateChanged` 스냅샷을 점수판·남은 시간·결과 화면에 반영
-3. Practice 모드 무한 연습, 재접속·중도 퇴장 처리
-4. `GetPlayerState` / `GetMatchState` RemoteFunction 구현(입력 검증 포함)
-5. 매치 진행 중 규칙(발사·실드 제한 등)은 4단계 전투와 함께 조정
+### 한 일
 
-### 완료 기준
-- 연습장에서 GRID를 걸어 다니며 충전 구역 A/B/C와 실드·대시를 사용한다.
-- 2명이 Duel을 시작해 먼저 10점을 가져간 사람이 이기고, 4명 Duo에서 팀 점수가 반영되며, 8명 FFA에서 스폰 8곳이 겹치지 않는다.
+| 영역 | 결과 |
+|---|---|
+| 버전·설정 | `Config.Version 0.5.0-phase5` · `Phase 5` · `Constants.Version` 동기화. `Config.Modes`: FFA(2~8) · Duel(2 · 2팀×1) · Duo(4 · 2팀×2) · Practice(1), 경쟁 3모드 **ScoreLimit 15 · TimeLimitSeconds 180 · KillPoints 1 · RespawnSeconds 3**, Practice **0/0/0/1초**. `Config.Match = { CountdownSeconds 3, ResultDisplaySeconds 10, RespawnMinEnemyDistance 24, SpawnMarkerSize 4, SpawnMarkerHeight 0.2, MaxMapParts 160 }`. `Config.Map = GRID` · `MapPartRoles` · `MapMaterials`. UI: MatchInfo 240×20 · CountdownTextSize 64 · 로비/결과 색 · WeaponChipWidth 72 |
+| GRID 3D 맵 (`MapService.buildGridMap`) | `Config.Maps.GRID` (Size 160×112×32 · FloorColor `#1E293B` · FloorThickness 2 · SecondFloorHeight 14 · **Parts 42개** · EnergyZones A/B/C · SpawnPoints 8) → `Workspace.PulseGridMap`. 바닥(160×2×112 · 윗면 0) · **경계벽 4**(높이 26 — 2층에서도 이탈 불가) · **2층 전망대 2**(남북 · 윗면 14 · 88×16) · **램프 4**(폭 8 · 경사 30.26° · X ±28) · **난간 10** · **엄폐물 18**(광장 커버 4 · 기둥 6 · 통로 배리어 4 · 측면 크레이트 4) · 네온 스트립 4(CanCollide/CanQuery false) + 스폰 원판 8(시각 전용). 모든 파트 Anchored · Collide(장식 제외) → 기존 `RespectCanCollide` 레이캐스트가 벽·엄폐물을 정확히 막음. 속성 `Pulse_MapPartRole` · 태그 `Pulse_MapPart`·`Pulse_Boundary/Cover/SecondFloor/Ramp/Railing/Pillar/Barrier`·`Pulse_SpawnPoint` |
+| 스폰 8곳 | 반대편끼리 먼 순서로 재배치: (−64,−40) · (64,40) · (64,−40) · (−64,40) · (0,−32) · (0,32) · (−64,0) · (64,0) · 지상 Y=4 · 중앙 광장 제외. 2명이면 가장 먼 두 곳(1·2번) 배정 |
+| 게임 모드·승리 조건 | 개인전(FFA) · 1대1(DUEL) · 2대2(TEAM2V2 = Duo) · 연습장(PRACTICE). 경쟁 3모드: **목표 점수 15점 선도달 즉시 승리(ScoreLimit) · 180초 시간 종료 시 점수 높은 쪽 승리(TimeUp) · 동점 무승부**. 매치 점수 = 처치 × KillPoints(1) · 팀전은 팀 합산. 연습장은 시간·점수 판정 없음·전적 미기록 |
+| 매치 상태 8단계 (`MatchService`) | `Idle`(대기) → `Waiting`(로비 대기·인원 확인) → `Starting`(경기 준비: 팀 배정·스폰 지정·상태/무기/에너지 초기화·이동 고정) → `Countdown`(3초 카운트다운·이동 고정) → `InProgress` → `Ended`(최종 점수·승패 결정) → `Result`(결과 표시 10초·자동/버튼 로비 복귀) → `Returning`(로비 복귀·다음 경기 인원만 유지·이전 상태 초기화). 인원 부족 시 자동 시작 안 함(Waiting 유지), 인원 충족 시 서버가 자동으로 카운트다운 시작. `tick(dt)`가 카운트다운·경기 시간·리스폰·결과 타이머·1초 단위 알림 처리 |
+| 팀 배정·팀킬 방지 | 2대2 참가 순서대로 TeamA/TeamB 번갈아 자동 **정확히 2:2**(1대1 A/B). `areTeammates`·`isFriendlyFireBlocked`(팀전·FriendlyFire=false). `CombatService.findTarget` 아군 제외 · 사선에 아군이 먼저 걸리면 `requestFire`가 `FRIENDLY_FIRE`로 **요청 자체 거부**(에너지 미소모·발사/쿨다운 없음·피해 0) · `validateHit` 아군 차단. 개인전·연습장 미적용. 리스폰 후 팀 유지, 진행 중 같은 UserId 재접속 시 팀·점수·스폰 복구 |
+| 리스폰 시스템 | 처치 → 모드 `RespawnSeconds`(3초 · 연습장 1초) 후 자동 리스폰. `chooseRespawnSpawn`이 적(상대 팀·개인전 전원) 위치까지 가장 먼 스폰 선택(목표 24 studs 이상 · 동점 시 낮은 번호 · 적 정보 없으면 UserId 배분). 리스폰 시 에너지 100·실드 해제·무기 충전/쿨다운 정리·사망 표시 해제(점수·처치 기록 유지). 경기 종료 시 리스폰 예약 제거 |
+| 로비·결과 UI (`LobbyController`·`ResultController`·`HudController`) | **로비** 760×380: 모드 버튼 4(361×58) · 선택 모드 설명 · 대기 인원/최소·최대 · 카운트다운 · PLAY(250×56) · 연습장 입장(230×56) · 참여 취소(232×56) · 피드백. **HUD**: 왼쪽 위 매치 정보 줄(모드 · 남은 시간 · `점수 N / 15 · N위` / `우리 팀 N : M 상대 팀`) · 카운트다운 큰 숫자(64px) — 4단계 HUD 항목 유지. **결과** 760×392: 승리!/패배/무승부(+연습 완료·경기 중단) · 최종 점수 · 경기 시간 · 점수표 8행(이름·팀·처치·사망·연속 처치(최고)·점수·내 행 강조) · 로비 복귀(210×54) · 다음 경기(210×54) |
+| 로비 보안 (`LobbyService`·`ActionService`) | `LobbyRequest` RemoteFunction(요청: SelectMode/Play/Leave/ReturnToLobby/NextMatch)을 `LobbyService.handle`이 검증: 요청 표 키(action·payload·clientTime만) · action 허용 목록 · action별 payload 허용 키(modeId만) · 요청 표/payload의 team·score·kills·teamId 등 즉시 `INVALID_PAYLOAD` · `clientTime` NaN/Inf 거부 · 모드 문자열+`Config.Modes` 화이트리스트(`INVALID_MODE`) · 단계 위반(MatchFull·AlreadyRunning·NotInLobby). `ActionService.setParticipantChecker`로 경기 진행 중 참가자만 행동 허용(관전자 `NOT_IN_MATCH`). 종료 후 공격·충전 `NOT_IN_MATCH`, 종료 훅이 진행 중 충전 취소·실드 해제·이동 고정 |
+| 서버 부활·스폰 (init.server) | `Players.CharacterAutoLoads = false` — 입장·준비·리스폰·로비 복귀 때 서버가 `LoadCharacter` + `PivotTo`로 배정 스폰 이동. 훅 배선: prepare(상태·무기·에너지 초기화 + 고정) · respawn(재생성·초기화·선택 스폰) · matchStart(고정 해제) · matchEnded(충전 취소·실드 해제·고정) · lobby(부활·로비 스폰·고정 해제) · positionProvider(HumanoidRootPart.Position) · resultRecorder(`DataService.recordMatchResult` — ranked만) · onResult(`MatchResult` FireAllClients). `GetMatchState`/`GetPlayerState` RemoteFunction 구현 |
+| 연속 매치 독립성 | `Starting` 알림 때 `ScoreService.resetForMatch()`(이전 처치/사망/점수/요약 제거) · `MatchService`가 `matchScore/kills/deaths/teams/assignedSpawns/respawns/disconnected/Result`를 경기 시작·로비 복귀 때 초기화. **다음 경기**를 누른 인원만 대기열 유지 후 인원 충족 시 새 카운트다운 |
+| 연습장 전적 제외 | 연습장은 `result.ranked = false` · `reason = "Practice"` · 승자/무승부 없음 · 전적 기록 훅을 호출하지 않음(`DataService.recordMatchResult` 미호출 · 프로필 전적 0 유지). 일반 경기 승리/패배만 `MatchesPlayed·Wins·Kills·Deaths` 메모리 프로필 반영 |
+| 테스트 | 설정 정합성 **860항목**(+ project.json 4) · 이동·대시 **177항목** · 에너지·실드 **277항목** · 4단계 전투 **281항목** · **신규 `match_grid_test.luau` 315항목**(필수 16항목 + GRID 구조 + 로비 보안) — 합계 **1,910 통과 / 0 실패** · `luau-compile` 전체 `.luau`(소스 21 + 테스트 5) 통과 · `luau-lsp analyze` strict 진단 0건 · `rojo build` 성공(`Pulse.rbxlx` 520,244 bytes) · `PULSE-phase5.zip` |
+| 아직 못 한 검증 | Roblox Studio 실실행(로비/결과 UI 가로 배치·2클라이언트 매치 왕복·램프 경사 실제 보행·레이캐스트 정확도·CharacterAutoLoads=false 스폰 이동·카운트다운 이동 고정) — README 6장 |
+
+### 5단계에서 일부러 하지 않은 것 (다음 단계)
+
+- 상점·스킨·랭크·공개 매치메이킹 — 범위 밖
+- DataStore 실연동(전적은 메모리 프로필만) · 외형 꾸미기 — 6단계
+- 사운드·카메라 연출·투사체 비행 연출·최적화 — 7단계
 
 ---
 
@@ -139,7 +154,7 @@
 2. 자동 저장 루프(`Constants.DataStore.AutosaveIntervalSeconds`), `game:BindToClose`에서 일괄 저장
 3. 세션 락/저장 실패 재시도/버전 마이그레이션(`SchemaVersion`)
 4. 외형 꾸미기 UI: 의상·액세서리·펄스 색상 선택 (`Config.Appearance.Categories`, 능력치 영향 없음)
-5. 통계 반영: `MatchesPlayed` · `Wins` · `Kills` · `Deaths`
+5. 통계 반영: `MatchesPlayed` · `Wins` · `Kills` · `Deaths` — 5단계에서 `DataService.recordMatchResult`로 **메모리 프로필**까지 반영(연습장·중단 제외). 6단계는 이를 DataStore에 저장·불러오기
 6. (선택) 순위표(리더보드)
 
 ---
@@ -148,7 +163,7 @@
 
 - 사운드(발사·대시·실드·피격·UI), 배경 음악 토글(`ProfileData.Settings`)
 - 실드 구체·충전 구역 원판의 페이드/펄스 연출 다듬기, 모바일 성능 최적화(파티클 수·해상도·그림자)
-- 밸런스 점검: `tests/config_consistency_test.luau` · `tests/movement_dash_test.luau` · `tests/energy_shield_test.luau` · `tests/combat_weapons_test.luau` 수치를 실제 플레이 데이터로 조정
+- 밸런스 점검: `tests/config_consistency_test.luau` · `tests/movement_dash_test.luau` · `tests/energy_shield_test.luau` · `tests/combat_weapons_test.luau` · `tests/match_grid_test.luau` 수치를 실제 플레이 데이터로 조정
 - 보안 점검: 아키텍처 문서 5장 체크리스트 전체 재확인, 요청 속도 제한 실측
 - Roblox 공개(비공개 → 공개) 전 심사용 설명·아이콘·썸네일 준비
 
@@ -161,4 +176,4 @@
 3. **이름은 `Constants`에**: 새 Remote·태그·속성·오류 코드는 문자열을 직접 쓰지 않음.
 4. **타입은 `Types`에**: 새 상태 구조는 `--!strict` 타입으로 정의.
 5. **문서 갱신**: 구조가 바뀌면 `ARCHITECTURE.md`, 진행은 이 `ROADMAP.md`, 사용법은 `README.md` 갱신.
-6. **검증 기록**: `luau-compile` · `luau-lsp analyze` · `rojo build` · 테스트 네 종을 실제로 돌리고 결과를 정직하게 기록.
+6. **검증 기록**: `luau-compile` · `luau-lsp analyze` · `rojo build` · 테스트 다섯 종을 실제로 돌리고 결과를 정직하게 기록.

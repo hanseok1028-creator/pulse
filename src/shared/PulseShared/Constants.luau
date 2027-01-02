@@ -19,7 +19,7 @@
 
 local Constants = {}
 
-Constants.Version = "0.4.0-phase4"
+Constants.Version = "0.5.0-phase5"
 
 -- ────────────────────────────────────────────────────────────────
 -- Remote 이름
@@ -52,6 +52,9 @@ local Events: NameTable = {
 
 	-- 서버 → 클라이언트: 짧은 안내 문구 (알림)
 	Notification = "Pulse_Notification",
+
+	-- 5단계: 서버 → 모든 클라이언트: 경기 결과 (승리/패배/무승부 · 점수표 · 처치/사망/연속 처치)
+	MatchResult = "Pulse_MatchResult",
 }
 
 local Functions: NameTable = {
@@ -60,6 +63,10 @@ local Functions: NameTable = {
 
 	-- 클라이언트 → 서버: 현재 매치 상태 스냅샷 요청
 	GetMatchState = "Pulse_GetMatchState",
+
+	-- 5단계: 클라이언트 → 서버: 로비 요청 (모드 선택 · PLAY · 참여 취소 · 로비 복귀 · 다음 경기)
+	--   서버가 요청 1건을 검증해 결과 표({ ok, code, ... })를 돌려줍니다. 요청 payload에 팀·점수 필드는 거부합니다.
+	LobbyRequest = "Pulse_LobbyRequest",
 }
 
 Constants.Remotes = {
@@ -73,12 +80,24 @@ Constants.Remotes = {
 -- 상태 · 팀 · 행동 이름
 -- ────────────────────────────────────────────────────────────────
 
+-- 5단계: 매치 상태 8단계 (대기 → 인원 확인 → 경기 준비 → 카운트다운 → 경기 진행 → 경기 종료 → 결과 표시 → 로비 복귀)
+--   · Idle     : 서버 대기 (참가자 없음)
+--   · Waiting  : 로비 대기 + 인원 확인 (참가자를 받는 상태)
+--   · Starting : 경기 준비 (팀 배정 · 스폰 지정 · 상태 초기화)
+--   · Countdown: 카운트다운 (Config.Match.CountdownSeconds, 기본 3초 · 이동 고정)
+--   · InProgress: 경기 진행
+--   · Ended    : 경기 종료 (최종 점수 계산 · 승패 결정)
+--   · Result   : 결과 표시 (결과 화면 · 자동/버튼 로비 복귀 대기)
+--   · Returning: 로비 복귀 (다음 경기 참가자만 남기고 매치 상태 초기화)
 Constants.MatchPhase = {
 	Idle = "Idle",
 	Waiting = "Waiting",
 	Starting = "Starting",
+	Countdown = "Countdown",
 	InProgress = "InProgress",
 	Ended = "Ended",
+	Result = "Result",
+	Returning = "Returning",
 }
 
 Constants.Team = {
@@ -96,6 +115,15 @@ Constants.Actions = {
 	ChargeStart = "ChargeStart", -- 4단계: CHARGER 충전 시작 (payload 없음 · 서버가 시작 시각을 기록)
 	ChargeCancel = "ChargeCancel", -- 4단계: CHARGER 충전 취소 (발사하지 않고 해제)
 	RequestState = "RequestState",
+}
+
+-- 5단계: 로비 요청 종류 (LobbyRequest RemoteFunction · payload는 아래 허용 키만)
+Constants.LobbyActions = {
+	SelectMode = "SelectMode", -- payload { modeId } — 허용된 모드만
+	Play = "Play", -- payload { modeId? } — 모드 선택(선택) + 참가/준비
+	Leave = "Leave", -- payload 없음 — 참가 취소 (대기열에서 나감)
+	ReturnToLobby = "ReturnToLobby", -- payload 없음 — 결과 화면에서 로비로 복귀
+	NextMatch = "NextMatch", -- payload 없음 — 결과 화면에서 다음 경기 참가 유지
 }
 
 -- ────────────────────────────────────────────────────────────────
@@ -135,6 +163,10 @@ Constants.Attributes = {
 	SpawnIndex = "Pulse_SpawnIndex",
 	TestZonePart = "Pulse_TestZonePart",
 	ShieldVisual = "Pulse_ShieldVisual", -- 3단계: 서버가 만든 3D 실드 구체 파트 표시
+	-- 5단계: 매치 · 맵
+	MatchScore = "Pulse_MatchScore", -- 매치 점수 (처치 × 모드 KillPoints · 목표 15점)
+	RespawnRemaining = "Pulse_RespawnRemaining", -- 리스폰까지 남은 시간(초), 살아 있으면 0
+	MapPartRole = "Pulse_MapPartRole", -- GRID 맵 파트 역할 ("Boundary"|"Cover"|"SecondFloor"|"Ramp"|"Railing"|"Pillar"|"Barrier"|"Decor"|"Floor")
 }
 
 Constants.Tags = {
@@ -146,6 +178,14 @@ Constants.Tags = {
 	TestZone = "Pulse_TestZone",
 	TestWall = "Pulse_TestWall",
 	ShieldVisual = "Pulse_ShieldVisual", -- 3단계: 3D 실드 구체 파트
+	-- 5단계: GRID 정식 맵
+	GridMap = "Pulse_GridMap", -- Workspace.PulseGridMap 폴더 · GRID 바닥
+	MapPart = "Pulse_MapPart", -- GRID 구성 파트 (벽·엄폐물·2층·램프·난간)
+	Boundary = "Pulse_Boundary", -- 경기장 외곽 경계벽
+	Ramp = "Pulse_Ramp", -- 2층 오르내리는 램프
+	Railing = "Pulse_Railing", -- 2층 난간 (추락 방지)
+	Pillar = "Pulse_Pillar", -- 기둥 엄폐물
+	Barrier = "Pulse_Barrier", -- 통로 배리어 엄폐물
 }
 
 -- ────────────────────────────────────────────────────────────────
@@ -193,6 +233,12 @@ Constants.Errors = {
 	NotImplemented = "NOT_IMPLEMENTED_PHASE_2",
 	-- 3단계에서도 구현하지 않은 Action(Fire·SwitchWeapon — 4단계 전투)에 이 코드로 응답합니다.
 	NotImplementedPhase3 = "NOT_IMPLEMENTED_PHASE_3",
+	-- 5단계: 로비 · 팀 · 리스폰 · 이동 고정
+	InvalidMode = "INVALID_MODE", -- 허용된 게임 모드가 아님
+	MatchFull = "MATCH_FULL", -- 현재 모드 정원이 가득 참
+	NotInLobby = "NOT_IN_LOBBY", -- 로비/결과 화면에서만 할 수 있는 요청 (지금 단계에서는 불가)
+	FriendlyFire = "FRIENDLY_FIRE", -- 같은 팀(아군) 공격 차단 (피해 0 · 요청 거부)
+	MoveLocked = "MOVE_LOCKED", -- 카운트다운/결과 화면 등 이동 고정 중
 }
 
 Constants.Limits = {

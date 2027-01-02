@@ -42,7 +42,11 @@ local ActionService = {}
 -- RequestState를 받았을 때 클라이언트로 현재 상태 스냅샷을 보내는 함수(init.server가 연결)
 export type StateNotifier = (player: Player) -> ()
 
+-- 5단계: 경기 진행 중 참가자만 행동 요청을 허용할지 검사하는 함수(init.server가 MatchService와 연결)
+export type ParticipantChecker = (player: Player) -> boolean
+
 local stateNotifier: StateNotifier? = nil
+local participantChecker: ParticipantChecker? = nil
 
 local KNOWN_ACTIONS: { [string]: boolean } = {
 	[Constants.Actions.Dash] = true,
@@ -106,6 +110,7 @@ end
 
 function ActionService.init(): ()
 	stateNotifier = nil
+	participantChecker = nil
 	print(
 		"[PulseServer] ActionService 초기화 — ActionRequest 검증·분배 준비(Dash · Sprint · Shield · Fire · SwitchWeapon · ChargeStart · ChargeCancel · RequestState)"
 	)
@@ -113,6 +118,11 @@ end
 
 function ActionService.setStateNotifier(notifier: StateNotifier?): ()
 	stateNotifier = notifier
+end
+
+-- 5단계: 경기 진행 중이면 참가자만 행동할 수 있게 검사하는 함수를 연결합니다(nil이면 검사 안 함).
+function ActionService.setParticipantChecker(checker: ParticipantChecker?): ()
+	participantChecker = checker
 end
 
 -- 요청 1건을 처리하고 ActionResponse로 보낼 표를 돌려줍니다.
@@ -158,6 +168,15 @@ function ActionService.handle(player: Player, request: any, atTime: number?): { 
 	if payload ~= nil and allowedKeys ~= nil then
 		if not hasOnlyAllowedKeys(payload :: { [any]: any }, allowedKeys) then
 			return { ok = false, code = Constants.Errors.InvalidPayload, action = action }
+		end
+	end
+
+	-- 4-1) 5단계: 경기 진행 중에는 참가자만 행동 요청을 보낼 수 있습니다(관전자 차단).
+	local checker = participantChecker
+	if checker ~= nil then
+		local allowed = checker(player)
+		if not allowed then
+			return { ok = false, code = Constants.Errors.NotInMatch, action = action }
 		end
 	end
 

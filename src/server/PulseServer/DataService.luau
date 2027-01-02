@@ -170,7 +170,26 @@ function DataService.setPulseColor(player: Player, hex: string): boolean
 	return true
 end
 
--- 퇴장 시 메모리에서 정리합니다. (아직 저장하지 않음 — DataStore 실연동은 5단계에서 saveToStore 호출)
+-- 5단계: 유효 경기(개인전·1대1·2대2) 결과를 메모리 프로필 전적에 반영합니다.
+--   · 연습장·중단 경기는 MatchService가 이 함수를 부르지 않습니다(전적 미변경).
+--   · DataStore 실연동은 이번 단계 범위 밖입니다(메모리 프로필만 갱신).
+function DataService.recordMatchResult(player: Player, won: boolean, kills: number, deaths: number): Types.ProfileStats?
+	local profile: Types.ProfileData? = profiles[player.UserId]
+	if profile == nil then
+		return nil
+	end
+	local safeKills = if type(kills) == "number" and kills == kills and kills > 0 then math.floor(kills) else 0
+	local safeDeaths = if type(deaths) == "number" and deaths == deaths and deaths > 0 then math.floor(deaths) else 0
+	profile.Stats.MatchesPlayed += 1
+	if won == true then
+		profile.Stats.Wins += 1
+	end
+	profile.Stats.Kills += safeKills
+	profile.Stats.Deaths += safeDeaths
+	return profile.Stats
+end
+
+-- 퇴장 시 메모리에서 정리합니다. (아직 저장하지 않음 — DataStore 실연동은 이번 단계 범위 밖)
 function DataService.releaseProfile(player: Player): ()
 	profiles[player.UserId] = nil
 end

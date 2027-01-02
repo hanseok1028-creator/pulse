@@ -173,7 +173,11 @@ if ffa ~= nil and duel ~= nil and duo ~= nil and practice ~= nil then
 	check(duel.ScoreLimit > 0 and duel.TimeLimitSeconds > 0, "Duel 점수·시간 제한 있음")
 	check(duo.ScoreLimit > 0 and duo.TimeLimitSeconds > 0, "Duo 점수·시간 제한 있음")
 	check(not ffa.IsPractice and not duel.IsPractice and not duo.IsPractice, "FFA·Duel·Duo는 연습장이 아님")
-	check(duel.TimeLimitSeconds < ffa.TimeLimitSeconds, "1대1은 개인전보다 짧게 진행")
+	-- 5단계: FFA·1대1·2대2 모두 경기 시간 3분(180초) · 목표 점수 15점 · 처치 1점 · 리스폰 3초(연습장 1초)
+	check(ffa.TimeLimitSeconds == 180 and duel.TimeLimitSeconds == 180 and duo.TimeLimitSeconds == 180, "FFA·Duel·Duo 경기 시간 3분(180초)")
+	check(ffa.ScoreLimit == 15 and duel.ScoreLimit == 15 and duo.ScoreLimit == 15, "FFA·Duel·Duo 목표 점수 15점")
+	check(ffa.KillPoints == 1 and duel.KillPoints == 1 and duo.KillPoints == 1 and practice.KillPoints == 0, "처치 점수 KillPoints (경쟁 1점 · 연습장 0)")
+	check(ffa.RespawnSeconds == 3 and duel.RespawnSeconds == 3 and duo.RespawnSeconds == 3 and practice.RespawnSeconds == 1, "리스폰 시간 (경쟁 3초 · 연습장 1초)")
 end
 
 -- ────────────────────────────── 5) 맵 GRID ──────────────────────────────
@@ -312,10 +316,12 @@ for _, name in Constants.Remotes.Functions do
 	check(remoteNames[name] ~= true, "Remote 이름이 Events·Functions 통틀어 고유: " .. name)
 	remoteNames[name] = true
 end
-checkEqual(remoteCount, 9, "정의된 Remote 총 개수 (Event 7 + Function 2 — 4단계 KillFeed 추가)")
+checkEqual(remoteCount, 11, "정의된 Remote 총 개수 (Event 8 + Function 3 — 5단계 MatchResult · LobbyRequest 추가)")
 check(remoteNames[Constants.Remotes.Events.ActionRequest] == true, "ActionRequest Remote 정의 있음")
 check(remoteNames[Constants.Remotes.Events.ActionResponse] == true, "ActionResponse Remote 정의 있음")
 check(remoteNames[Constants.Remotes.Events.KillFeed] == true, "4단계 KillFeed Remote 정의 있음")
+check(remoteNames[Constants.Remotes.Events.MatchResult] == true, "5단계 MatchResult RemoteEvent 정의 있음")
+check(remoteNames[Constants.Remotes.Functions.LobbyRequest] == true, "5단계 LobbyRequest RemoteFunction 정의 있음")
 
 for _, phaseName in Constants.MatchPhase do
 	check(#phaseName > 0, "MatchPhase 값 비어 있지 않음: " .. phaseName)
@@ -363,8 +369,8 @@ check(Constants.Limits.ActionBurstCapacity == Config.Input.MaxActionsPerSecond, 
 
 -- ────────────────────────────── 9) 2단계 이동 · 대시 ──────────────────────────────
 print("[9] 2단계 이동(Movement) · 펄스 대시(Dash)")
-checkEqual(Config.Phase, 4, "Config.Phase")
-checkEqual(Config.Version, "0.4.0-phase4", "Config.Version")
+checkEqual(Config.Phase, 5, "Config.Phase")
+checkEqual(Config.Version, "0.5.0-phase5", "Config.Version")
 checkEqual(Constants.Version, Config.Version, "Constants.Version = Config.Version")
 
 local movement = Config.Movement
@@ -530,7 +536,7 @@ check(Constants.Attributes.ShieldRemaining == "Pulse_ShieldRemaining" and Consta
 check(Constants.Attributes.ShieldVisual == "Pulse_ShieldVisual" and Constants.Tags.ShieldVisual == "Pulse_ShieldVisual", "실드 3D 구체 속성·태그 키")
 check(Constants.Attributes.PulseColor == "Pulse_PulseColor", "플레이어 펄스 색 속성 키")
 check(Constants.Tags.EnergyZone == "Pulse_EnergyZone", "충전 구역 태그 키")
-checkEqual(Constants.Version, "0.4.0-phase4", "Constants.Version (4단계)")
+checkEqual(Constants.Version, "0.5.0-phase5", "Constants.Version (5단계)")
 
 -- ──────────── 12) 4단계 무기 3종 · 전투 · 점수 · 조작/UI ────────────
 print("[12] 4단계 무기 3종 · 전투 규칙 · 점수 · 조작/UI")
@@ -630,6 +636,57 @@ check(Constants.Attributes.Score == "Pulse_Score" and Constants.Attributes.Strea
 check(Constants.Errors.InvalidWeapon == "INVALID_WEAPON" and Constants.Errors.InvalidPayload == "INVALID_PAYLOAD", "전투 거부 코드 존재")
 check(Constants.Errors.NotEnoughEnergy == "NOT_ENOUGH_ENERGY" and Constants.Errors.OnCooldown == "ON_COOLDOWN", "전투 에너지·쿨다운 코드 존재")
 check(Constants.Errors.RateLimited == "RATE_LIMITED" and Constants.Errors.NotInMatch == "NOT_IN_MATCH", "전투 속도 제한·매치 코드 존재")
+
+-- ──────────── 13) 5단계 GRID 3D 맵 · 매치 규칙 · 로비 ────────────
+print("[13] 5단계 GRID 3D 맵 · 매치 규칙 · 로비")
+check(Config.Map ~= nil and Config.Map.Id == "GRID", "Config.Map = GRID (치수·스폰·충전 구역·맵 이름)")
+check(Constants.MatchPhase.Countdown == "Countdown" and Constants.MatchPhase.Result == "Result" and Constants.MatchPhase.Returning == "Returning", "MatchPhase 8단계(Countdown · Result · Returning 추가)")
+check(Constants.LobbyActions.SelectMode == "SelectMode" and Constants.LobbyActions.Play == "Play" and Constants.LobbyActions.Leave == "Leave", "LobbyActions (SelectMode · Play · Leave)")
+check(Constants.LobbyActions.ReturnToLobby == "ReturnToLobby" and Constants.LobbyActions.NextMatch == "NextMatch", "LobbyActions (ReturnToLobby · NextMatch)")
+check(errorCodes["INVALID_MODE"] == true and errorCodes["MATCH_FULL"] == true and errorCodes["NOT_IN_LOBBY"] == true, "5단계 오류 코드 (INVALID_MODE · MATCH_FULL · NOT_IN_LOBBY)")
+check(errorCodes["FRIENDLY_FIRE"] == true and errorCodes["MOVE_LOCKED"] == true, "5단계 오류 코드 (FRIENDLY_FIRE · MOVE_LOCKED)")
+
+local grid5 = Config.getMap("GRID")
+if grid5 ~= nil then
+	check(isHex(grid5.FloorColor), "GRID FloorColor #RRGGBB")
+	check(grid5.FloorThickness > 0, "GRID FloorThickness 양수")
+	check(#grid5.Parts >= 20 and #grid5.Parts <= Config.Match.MaxMapParts, "GRID 구성 파트 수 20~상한 (실제 " .. tostring(#grid5.Parts) .. ")")
+	local roleCounts: { [string]: number } = {}
+	local validRoles: { [string]: boolean } = {}
+	for _, roleName in Config.MapPartRoles do
+		validRoles[roleName] = true
+	end
+	local validMaterials: { [string]: boolean } = {}
+	for _, materialName in Config.MapMaterials do
+		validMaterials[materialName] = true
+	end
+	for _, part in grid5.Parts do
+		roleCounts[part.Role] = (roleCounts[part.Role] or 0) + 1
+		check(validRoles[part.Role] == true, "GRID 파트 Role 허용: " .. part.Name)
+		check(validMaterials[part.Material] == true, "GRID 파트 Material 허용: " .. part.Name)
+		check(isHex(part.Color), "GRID 파트 색 #RRGGBB: " .. part.Name)
+		check(part.Size.X > 0 and part.Size.Y > 0 and part.Size.Z > 0, "GRID 파트 크기 양수: " .. part.Name)
+		check(math.abs(part.Position.X) <= grid5.Size.X / 2 and math.abs(part.Position.Z) <= grid5.Size.Z / 2, "GRID 파트 경기장 안: " .. part.Name)
+		check(part.Position.Y >= grid5.FloorY and part.Position.Y <= grid5.Size.Y, "GRID 파트 높이 안: " .. part.Name)
+	end
+	check((roleCounts["Boundary"] or 0) == 4, "GRID 외곽 경계벽 4개")
+	check((roleCounts["SecondFloor"] or 0) >= 2, "GRID 2층 전망대 2개")
+	check((roleCounts["Ramp"] or 0) >= 2, "GRID 2층 램프 2개 이상")
+	check((roleCounts["Railing"] or 0) >= 4, "GRID 2층 난간(추락 방지)")
+	check((roleCounts["Cover"] or 0) + (roleCounts["Barrier"] or 0) + (roleCounts["Pillar"] or 0) >= 8, "GRID 엄폐물 8개 이상")
+	check((roleCounts["Decor"] or 0) >= 1, "GRID 네온 장식 스트립")
+end
+
+check(Config.Match ~= nil, "Config.Match 존재")
+if Config.Match ~= nil then
+	checkEqual(Config.Match.CountdownSeconds, 3, "Match.CountdownSeconds = 3")
+	check(Config.Match.ResultDisplaySeconds > 0, "Match.ResultDisplaySeconds 양수")
+	check(Config.Match.RespawnMinEnemyDistance > 0, "Match.RespawnMinEnemyDistance 양수")
+end
+check(isHex(Config.UI.LobbyButtonColor) and isHex(Config.UI.LobbyPanelColor) and isHex(Config.UI.LobbySelectedColor), "로비 UI 색 #RRGGBB")
+check(isHex(Config.UI.ResultWinColor) and isHex(Config.UI.ResultLoseColor) and isHex(Config.UI.ResultDrawColor), "결과 UI 색 #RRGGBB")
+check(Constants.Attributes.MapPartRole == "Pulse_MapPartRole" and Constants.Attributes.MatchScore == "Pulse_MatchScore", "5단계 속성 키")
+check(Constants.Tags.GridMap == "Pulse_GridMap" and Constants.Tags.MapPart == "Pulse_MapPart", "5단계 태그 키")
 
 -- ────────────────────────────── 결과 ──────────────────────────────
 print("────────────────────────────────────────")

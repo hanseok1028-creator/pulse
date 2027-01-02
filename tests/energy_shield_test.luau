@@ -172,8 +172,8 @@ end
 print("[0] 설정 검증 · 충전 구역 시각 파트 3곳 생성")
 local valid, issues = Config.validate()
 check("Config.validate() 통과", valid == true, #issues)
-checkEq("Config.Phase", Config.Phase, 4)
-checkEq("Config.Version", Config.Version, "0.4.0-phase4")
+checkEq("Config.Phase", Config.Phase, 5)
+checkEq("Config.Version", Config.Version, "0.5.0-phase5")
 checkEq("최대 에너지", Config.Energy.Max, 100)
 checkEq("기본 자동 회복", Config.Energy.AutoRegenPerSecond, 10)
 checkEq("자동 회복 지연", Config.Energy.AutoRegenDelaySeconds, 2.5)
@@ -184,7 +184,7 @@ checkEq("실드 재사용 대기", Config.Energy.ShieldCooldownSeconds, 2.5)
 
 local energyFolder = __workspace:FindFirstChild("PulseEnergyZones")
 check("Workspace.PulseEnergyZones 폴더 생성", energyFolder ~= nil and energyFolder.ClassName == "Folder")
-check("Workspace.PulseTestZone 폴더 유지", __workspace:FindFirstChild("PulseTestZone") ~= nil)
+check("5단계: GRID 정식 맵 폴더 생성 (PulseGridMap)", __workspace:FindFirstChild("PulseGridMap") ~= nil)
 if energyFolder ~= nil then
 	checkEq("충전 구역 파트 3개 (A·B·C)", #energyFolder:GetChildren(), 3)
 end

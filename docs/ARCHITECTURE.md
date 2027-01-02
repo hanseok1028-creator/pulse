@@ -1,7 +1,7 @@
-# PULSE 아키텍처 (4단계 기준 · v0.4.0-phase4)
+# PULSE 아키텍처 (5단계 기준 · v0.5.0-phase5)
 
 > 이 문서는 PULSE의 전체 구조, 서버·클라이언트 역할 분리, 서버 권위(보안) 원칙, 확장 규칙을 정리합니다.
-> 4단계 코드(`CombatService` 서버 발사·충전·무기 교체·실드 연동 · `ScoreService` 처치/점수/킬 피드/경기 요약 · `ActionService` Fire/Charge/SwitchWeapon 검증 · `MovementService.setMoveSpeedMultiplier` · HUD·공격 버튼·발사 연출)와 1:1로 맞춰져 있으며, 3단계까지의 원칙 위에 만들어졌습니다. 5단계 이후 구현이 붙어도 이 원칙은 그대로 유지합니다.
+> 5단계 코드(`MapService.buildGridMap` GRID 3D 맵 · `MatchService` 8단계 매치·팀·리스폰·승패 · `LobbyService` 로비 요청 검증 · `LobbyController`/`ResultController` 로비/결과 UI · HUD 매치 정보·카운트다운 · `CombatService` 팀킬 방지 · `ScoreService.resetForMatch` · `DataService.recordMatchResult` · `init.server` `CharacterAutoLoads=false` 스폰/부활 훅)와 1:1로 맞춰져 있으며, 1~4단계의 원칙 위에 만들어졌습니다. 이후 단계가 붙어도 이 원칙은 그대로 유지합니다.
 
 ---
 
@@ -82,8 +82,12 @@ Studio에서 Play를 누르면 서버 스크립트와 클라이언트 스크립�
 | 공격 차단 판정 | `CombatService.validateHit` → `EnergyService.tryBlockHit`(활성 중이면 피해 0 · `blocked = true`) + 공격자/방어자 `CombatFeedback(ShieldBlocked)` | `실드에 막힘!` / `공격 방어!` 알림·`playShieldBlocked` |
 | 충전 구역 | `MapService.findEnergyZone`(매 프레임 좌표) · `EnergyService.update`가 구역 회복 합산 · `MapService.applyZoneOccupancy`가 점유 표시 | HUD `충전 중 (A +30/s)` 표시만 |
 | 무기·피해 | `CombatService.requestFire`가 토큰·무기별 쿨다운·방향·에너지·서버 충전 비율·확산·레이캐스트·대상 탐색 후 `TakeDamage`, `ScoreService`가 처치·점수 기록 | 발사 방향 의도(`Fire { direction }`)·무기 교체(`SwitchWeapon`)만 요청, 연출·HUD 표시 |
-| 매치 | `MatchService`가 상태·남은 시간 결정, Heartbeat가 `tick` | 상태 스냅샷을 받아 표시 |
-| 저장 | `DataService`만 DataStore 접근 (아직 메모리 프로필) | 저장 데이터를 직접 읽거나 쓰지 않음 |
+| 매치 | `MatchService`가 상태 8단계·남은 시간·팀·스폰·리스폰·점수·승패 결정, Heartbeat가 `tick` | `MatchStateChanged` 스냅샷만 표시(로비/HUD/결과 화면) |
+| 로비 요청 | `LobbyService.handle`이 요청 검증 → `MatchService`만 상태 변경 | `LobbyRequest` RemoteFunction으로 모드 선택·PLAY·참여 취소·로비 복귀·다음 경기 의도만 전송 |
+| 팀·팀킬 | `MatchService`가 Starting에서 자동 2:2 배정, `areTeammates`·`isFriendlyFireBlocked`가 판정. `CombatService`가 대상 탐색 제외·`FRIENDLY_FIRE` 요청 거부·`validateHit` 차단 | 팀 표시·점수만 표시(팀 선택·변경 요청 경로 없음) |
+| 리스폰 | `MatchService.onPlayerDied`(모드 3초/연습장 1초) → `tick` → `chooseRespawnSpawn`(적과 가장 먼 스폰) → init.server respawn 훅(`LoadCharacter` + `PivotTo` + 상태 초기화) | 부활 연출·HUD만 |
+| 경기 결과·전적 | `MatchService.endMatch` → `finalizeResult`(승리/패배/무승부) → `DataService.recordMatchResult`(ranked만 · 연습장/중단 제외, 메모리 프로필) | `ResultController`가 결과 표시, 결과 버튼은 `LobbyRequest`만 |
+| 저장 | `DataService`만 DataStore 접근 (5단계는 메모리 프로필 + `recordMatchResult`까지 · DataStore 실연동 없음) | 저장 데이터를 직접 읽거나 쓰지 않음 |
 | 연출 | 상태 알림(`PlayerStateChanged`)·응답 코드로 알림, 3D 실드 구체 파트 생성(복제) | `EffectsController`가 대시·실드 로컬 강조 (게임 값 변경 없음) |
 
 **핵심 문장:** 클라이언트는 "무엇을 하겠다"는 요청만 보내고, 게임 결과(에너지·이동 속도·대시/실드 가능 여부·피해·점수·승패)는 서버가 정합니다.
@@ -132,6 +136,40 @@ Studio에서 Play를 누르면 서버 스크립트와 클라이언트 스크립�
    │                                                   + KillFeed:FireAllClients (처치 알림) + CombatService.setNotifier → PlayerStateChanged
    ▼
  HudController / EffectsController / InputController 상태·연출 갱신
+```
+
+### 로비 → 매치 → 결과 흐름 (5단계에서 동작하는 경로)
+
+```
+[클라이언트 LobbyController]                     [서버 LobbyService.handle] → MatchService
+  모드 버튼 → LobbyRequest:InvokeServer({ action="SelectMode", payload={ modeId }, clientTime })
+    → 검증: 요청 표 키(action·payload·clientTime) · 허용 action · payload 키(modeId만) · 모드 문자열·Config.Modes 화이트리스트
+    → MatchService.setMode(modeId)  (Starting/Countdown/InProgress면 ALREADY_RUNNING · 다른 모드로 바꾸면 대기열 초기화)
+  PLAY → { action="Play", payload={ modeId } }  (연습장 입장 = modeId "Practice")
+    → 모드 선택(필요 시) + MatchService.joinLobby(player)
+    → 인원 ≥ MinPlayers(FFA 2 · Duel 2 · Duo 4 · Practice 1) && canStart(인원, 팀전 정확 인원) → 자동 beginPreparing()
+  참여 취소 → { action="Leave" } → MatchService.leaveLobby → unregisterPlayer
+  결과 화면 → { action="ReturnToLobby" | "NextMatch" } → MatchService.requestReturnToLobby / requestNextMatch
+
+[MatchService 상태 흐름]
+  Idle/Waiting ─▶ Starting : 팀 배정(2:2 / A·B) · 스폰 배정(1..8 먼 순서) · 점수/리스폰/결과 초기화
+                              · notify(Starting → ScoreService.resetForMatch)
+                              · prepareHook(참가자별: 실드 제거·에너지/무기/이동 초기화·체력·스폰 이동·이동 고정)
+             ─▶ Countdown : 3초 · 이동 고정(MovementService.setMoveLocked(true) + Humanoid 0) · 1초마다 알림
+             ─▶ InProgress: matchStartHook(이동 고정 해제) · 경기 시간 180초 감소 · 리스폰 타이머
+                              · ScoreService.recordKill → onKillRecorded(점수 +KillPoints → ScoreLimit 즉시 endMatch)
+                                                        + onPlayerDied(RespawnSeconds)
+             ─▶ Ended     : 최종 점수·승패·무승부 계산 · respawnRemaining 비움 · matchEndedHook(충전 취소·실드 해제·고정)
+                              · 결과 기록 훅(ranked만 → DataService.recordMatchResult)
+             ─▶ Result    : tick 1회 뒤 · notify + onResult(MatchResult FireAllClients) · 10초 타이머
+             ─▶ Returning : 다음 경기 참가자만 유지 · 이전 점수/팀/스폰/리스폰/결과 초기화 · lobbyHook(부활·로비 스폰·고정 해제)
+             ─▶ Waiting/Idle (다음 경기 인원이 차 있으면 곧바로 다시 Starting/Countdown)
+
+[클라이언트 init.client] MatchStateChanged 스냅샷 하나로 화면 전환:
+  Idle/Waiting/Returning → 로비 표시 · HUD/입력/터치 숨김
+  Starting/Countdown    → HUD + 카운트다운 큰 숫자 · 입력 비활성(이동 고정)
+  InProgress            → HUD + 입력/터치 활성 · 매 프레임 남은 시간·점수 문구 갱신(서버 스냅샷 + 경과 시간)
+  Ended/Result          → ResultController.show(snapshot.Result) · HUD/입력/터치 숨김
 ```
 
 ### 대시 요청 처리 순서 (`MovementService.requestDash`)
@@ -261,9 +299,14 @@ PulseServer 모듈      PulseClient 모듈        ← 서로를 require하지 �
 - [x] 충전 구역 회복은 서버가 `HumanoidRootPart.Position`으로 판정한다. 클라이언트가 "구역 안"이라고 보내는 경로 없음 (✅)
 - [x] 무기 피해량은 `Config.Weapons[weaponId].Damage`(CHARGER는 서버 충전 비율로 계산한 `MinDamage~Damage`)에서만 가져온다. 클라이언트가 보낸 `damage`·`charge`는 payload 단계에서 `INVALID_PAYLOAD`로 거부 (✅ 4단계)
 - [x] 사거리(`Range`)·연사 간격(`CooldownSeconds = 1/FireRate`)·충전(`ChargeTimeSeconds` · 서버가 `ChargeStart` 시각을 기록)·요청 속도를 서버가 확인한다 (✅ 4단계)
-- [x] 피격 대상이 자기 자신이면 거부한다 — `findTarget`이 공격자 `UserId`를 제외, `validateHit`도 자기 자신 `INVALID_PAYLOAD` (✅ 4단계). 같은 팀(FriendlyFire)은 팀 배정이 생기는 5단계에서 적용
+- [x] 피격 대상이 자기 자신이면 거부한다 — `findTarget`이 공격자 `UserId`를 제외, `validateHit`도 자기 자신 `INVALID_PAYLOAD` (✅ 4단계). 같은 팀은 5단계에서 `FRIENDLY_FIRE`로 차단(✅ 5단계)
 - [x] 좌표·이동 검증: 클라이언트는 대시 방향 의도만 보내고, 위치·속도·거리는 서버가 계산한다. 벽은 서버 Raycast로 검사하고 서버가 CFrame을 옮긴다 (✅ 단위 테스트, ⏳ 네트워크 소유권 실측 필요)
-- [ ] RemoteFunction은 서버에서 반환값을 만들기 전에 입력과 요청자를 검증한다 — `GetPlayerState`/`GetMatchState` 구현 시
+- [x] RemoteFunction은 서버에서 반환값을 만들기 전에 입력과 요청자를 검증한다 — `LobbyRequest`는 `LobbyService.handle`이 요청 표 키·action·payload 허용 키·모드 화이트리스트·`clientTime` 유한수를 검사(허용 모드만 · team/score 필드 즉시 `INVALID_PAYLOAD`), `GetMatchState`/`GetPlayerState`는 서버 상태 스냅샷만 반환 (✅ 5단계 단위 테스트)
+- [x] **매치 시작·종료·팀·점수·승패는 서버만**: 클라이언트는 `LobbyRequest`로 의도만 보내고 MatchService 상태를 직접 바꾸지 않는다. 팀 선택·점수 변경 필드는 거부, 인원 부족 시 시작 차단, 중복 시작 `ALREADY_RUNNING`, 단계 위반 `NOT_IN_LOBBY`/`MATCH_FULL` (✅ 5단계)
+- [x] **같은 팀 피해 차단**: 팀전에서 `findTarget`이 아군 제외 · 사선에 아군이 먼저 걸리면 `requestFire`가 `FRIENDLY_FIRE`로 요청 자체 거부(에너지 미소모) · `validateHit`도 아군 차단. 개인전·연습장은 팀이 없어 적용되지 않음 (✅ 5단계)
+- [x] **경기 중 아닌 요청 차단**: `ActionService.setParticipantChecker` — 경기 진행 중에는 참가자만 행동 요청 허용(관전자 `NOT_IN_MATCH`). 종료·결과 화면에서는 `CombatService`가 `NOT_IN_MATCH`로 공격·충전 차단, 종료 훅이 진행 중 충전 취소 (✅ 단계 테스트)
+- [x] **리스폰·퇴장 정리**: `onPlayerDied`는 진행 중 참가자만 예약, `unregisterPlayer`가 리스폰 예약·참가자·스냅샷을 정리(인원 미달 시 `NotEnoughPlayers`로 중단 · ranked false), 경기 종료 시 리스폰 예약 제거 (✅)
+- [x] **연습장 전적 제외**: `result.ranked=false`(연습장·중단)일 때 `recordResultProfiles`가 훅을 호출하지 않고, init.server 배선도 `ranked`를 한 번 더 확인 (✅)
 - [x] DataStore 호출은 항상 `pcall` + 재시도, 불러온 값은 `DataService.sanitize()`를 통과시킨다 — 래퍼 유지(실연동은 5단계)
 - [x] 오류는 조용히 삼키지 말고 `Constants.Errors`의 코드로 일관되게 돌려준다. 서버 내부 오류 문구를 클라이언트에 노출하지 않는다 (✅)
 - [x] 연출(`EffectsController`)·HUD(`HudController`)가 실패해도 게임 진행에 영향이 없어야 한다 (`pcall` + nil 확인) (✅ 코드)
@@ -274,48 +317,52 @@ PulseServer 모듈      PulseClient 모듈        ← 서로를 require하지 �
 
 추가 규칙(2단계): **물리 이동은 서버만 결정**. 클라이언트 대시 요청은 방향 의도일 뿐이며, 최종 이동은 서버 `MovementService.step`이 이미 클램프된 거리만큼만 수행합니다.
 추가 규칙(3단계): **실드·에너지·충전 상태의 변경도 서버만**. 클라이언트는 `ActionRequest`로 의도만 보내고, 3D 실드 구체·충전 구역 점유 표시도 서버가 만든 파트를 복제해 봅니다.
+추가 규칙(5단계): **매치 상태·팀·스폰·리스폰·점수·승패·전적도 서버만**. 클라이언트는 `LobbyRequest`(RemoteFunction)로 로비 의도만 보내고, 매치 스냅샷(`MatchStateChanged`)·결과(`MatchResult`)·`GetMatchState`로 받은 값만 표시합니다. 팀·점수 필드는 payload 검증에서 거부되며, 팀 배정은 서버가 Starting에서 자동으로 합니다.
 추가 규칙(4단계): **피해·명중·충전 비율·처치·점수도 서버만**. 클라이언트는 조준 방향(`Fire { direction }`)과 무기 id(`SwitchWeapon`)·충전 의도(`ChargeStart`)만 보내며, 서버가 `ChargeStartedAt`·`CooldownSeconds`·`Range`·`Raycast`·`Config.Weapons`로 모든 결과를 다시 계산합니다.
 
 ---
 
-## 6. 4단계 모듈 인터페이스 요약
+## 6. 5단계 모듈 인터페이스 요약
 
 ### Shared
 
 | 모듈 | 공개 API |
 |---|---|
-| `Config` | `Version 0.4.0-phase4` · `Phase 4` · `Energy` · `Movement` · `Dash` · `Character` · `Appearance` · **`Weapons`**(Damage·MinDamage·FireRate·**CooldownSeconds**·ProjectileSpeed·Range·EnergyCost·SpreadDegrees·ProjectileRadius·ChargeTimeSeconds·**ChargeCurveExponent**·**ChargeMoveMultiplier**·**TracerColor/Width/Lifetime**) · **`Combat`**(MaxAimMagnitude 2·TargetHitRadius 2.4·ChargeStage1Ratio 0.25·ChargeStage2Ratio 0.5·FullChargeRatio 1·SwitchCooldownSeconds 0.2·SpreadEnabled) · **`Scoring`**(KillScore 100) · `Modes` · `Maps` · `TestZone` · `UI`(+**FireButtonColor·ChargeGaugeWidth/Height·ChargeGaugeColor·ChargeFullColor·KillFeedColor·DeathFeedColor·ShieldBlockedColor·ShieldDefendColor·ScoreColor·HitMarkerColor·WeaponChipWidth/Height/ActiveColor**) · `Input`(Desktop.Fire `{"MouseButton1"}`·SwitchWeapon `{"1","2","3"}` · Mobile.FireButton/SwitchWeaponButton) · `Data` / `getWeapon` · `getMode` · `getMap` · `validate()` |
-| `Types` | `WeaponSpec`(4단계 필드 확장), `ActionName`(+**ChargeStart·ChargeCancel**), `PlayerStateUpdate`(+**weaponId·charging·chargeRatio·chargeStage·attackState·attackCooldownRemaining·kills·deaths·score·streak·maxStreak**), `ActionResponse`(+**weaponId·hit·killed·targetUserId·chargeRatio·chargeStage·charging·direction·cooldownRemaining**), `CombatFeedback`(+**role·blocked·streak·killerName·victimName·message**), **`ScoreStats`**, **`KillFeedEntry`**, 3단계 타입 유지 |
-| `Constants` | `Version "0.4.0-phase4"` · `Remotes`(**9개** — Events에 **KillFeed** 추가) · `MatchPhase` · `Team` · `Actions`(**8종** — **ChargeStart·ChargeCancel** 추가) · `Attributes`(+**Charging·Kills·Deaths·Score·Streak**) · `Tags` · `DataStore` · `Errors`(유지) · `Limits` |
+| `Config` | (5단계) `Version 0.5.0-phase5` · `Phase 5` · **`Match`**(CountdownSeconds 3·ResultDisplaySeconds 10·RespawnMinEnemyDistance 24·SpawnMarkerSize 4·SpawnMarkerHeight 0.2·MaxMapParts 160) · **`Map`**(=GRID) · **`MapPartRoles`/`MapMaterials`** · `Modes`(+**KillPoints** · FFA 2~8/15점/180초/3초 · Duel 2/15/180/3 · Duo 4/15/180/3 · Practice 1/0/0/1) · `Maps.GRID`(+**FloorColor·FloorThickness·Parts 42개** · 스폰 8곳 재배치) · `UI`(+MatchInfoWidth/Height·CountdownTextSize·Lobby*/Result* 색·ResultRowHeight · WeaponChipWidth 72) · (4단계 유지: `Energy` · `Movement` · `Dash` · `Character` · `Appearance` · **`Weapons`**(Damage·MinDamage·FireRate·**CooldownSeconds**·ProjectileSpeed·Range·EnergyCost·SpreadDegrees·ProjectileRadius·ChargeTimeSeconds·**ChargeCurveExponent**·**ChargeMoveMultiplier**·**TracerColor/Width/Lifetime**) · **`Combat`**(MaxAimMagnitude 2·TargetHitRadius 2.4·ChargeStage1Ratio 0.25·ChargeStage2Ratio 0.5·FullChargeRatio 1·SwitchCooldownSeconds 0.2·SpreadEnabled) · **`Scoring`**(KillScore 100) · `Modes` · `Maps` · `TestZone` · `UI`(+**FireButtonColor·ChargeGaugeWidth/Height·ChargeGaugeColor·ChargeFullColor·KillFeedColor·DeathFeedColor·ShieldBlockedColor·ShieldDefendColor·ScoreColor·HitMarkerColor·WeaponChipWidth/Height/ActiveColor**) · `Input`(Desktop.Fire `{"MouseButton1"}`·SwitchWeapon `{"1","2","3"}` · Mobile.FireButton/SwitchWeaponButton) · `Data` / `getWeapon` · `getMode` · `getMap` · `validate()` |
+| `Types` | **5단계: `MatchPhase` 8단계(+Countdown·Result·Returning) · `ScoreboardEntry` · `MatchResult` · `MatchState`(+MinPlayers·MaxPlayers·IsPractice·CountdownRemaining·TeamScores·Scoreboard·Participants·Result) · `MapPartSpec` · `MapSpec`(+FloorColor·FloorThickness·Parts) · `ModeSpec`(+KillPoints)** · 4단계 유지: `WeaponSpec`(4단계 필드 확장), `ActionName`(+**ChargeStart·ChargeCancel**), `PlayerStateUpdate`(+**weaponId·charging·chargeRatio·chargeStage·attackState·attackCooldownRemaining·kills·deaths·score·streak·maxStreak**), `ActionResponse`(+**weaponId·hit·killed·targetUserId·chargeRatio·chargeStage·charging·direction·cooldownRemaining**), `CombatFeedback`(+**role·blocked·streak·killerName·victimName·message**), **`ScoreStats`**, **`KillFeedEntry`**, 3단계 타입 유지 |
+| `Constants` | **5단계: `Version "0.5.0-phase5"` · `Remotes` 11개(Events +`MatchResult` · Functions +`LobbyRequest`) · `MatchPhase` 8단계 · `LobbyActions` 5종 · `Attributes` +`MatchScore`·`RespawnRemaining`·`MapPartRole` · `Tags` +`GridMap`·`MapPart`·`Boundary`·`Ramp`·`Railing`·`Pillar`·`Barrier` · `Errors` +`InvalidMode`·`MatchFull`·`NotInLobby`·`FriendlyFire`·`MoveLocked`** · 4단계 유지: `Actions` 8종 · `DataStore` · `Limits` |
 | `Net` | (변경 없음) |
 
 ### Server
 
 | 모듈 | 공개 API | 다음 단계 |
 |---|---|---|
-| `init.server` | Config 검증 → Remote 준비(**CombatFeedback·KillFeed**) → 서비스 초기화(Data→Map→Energy→Movement→Match→**Score**→Combat→ShieldVisual→Action) → 알림·실드 시각 리스너·**Combat 피드백/방송/알림**·**Score 킬 피드**·ActionService 상태 알림 연결 → Heartbeat(대시 이동·실드 사망 해제·**충전 취소(대시/사망)**·충전 구역 판정·에너지·점유·매치 시간) → 플레이어 입장/퇴장/스폰(**CombatService.onCharacterAdded·ScoreService.resetForRespawn**, 퇴장 시 Combat→Movement→Energy→Score 정리) → ActionRequest → `ActionService.handle` → 응답 → 안전 종료 → 준비 완료 로그 | GetPlayerState/GetMatchState |
-| `DataService` | `init` · `makeDefaultProfile` · `sanitize` · `loadProfile` · `getProfile` · `setPulseColor` · `releaseProfile` · `loadFromStore` · `saveToStore` | 실연동(5단계) |
-| `MapService` | `init`(buildTestZone + **buildEnergyZones**) · `getCurrentMapId` · `setCurrentMap` · `getSpec` · `getSpawnCount` · `getSpawnPoint` · `getSpawnPoints` · `getEnergyZones` · `findEnergyZone` · `isInsideBounds` · `buildTestZone(): number` · **`buildEnergyZones(): number`** · **`setZoneOccupantCount(label, count): boolean`** · **`applyZoneOccupancy(counts?): number`** · **`resetZoneOccupancy(): number`** · **`getZoneOccupantCount(label): number`** · **`getEnergyZonePart(label): BasePart?`** · **`getEnergyZoneByLabel(label): EnergyZoneSpec?`** | `buildGrid()` GRID 본구현 |
+| `init.server` | (5단계) `Players.CharacterAutoLoads=false` · Remote(**MatchResult** Event · **LobbyRequest** Function · GetMatchState/GetPlayerState 핸들러) · 서비스 11개(…→Action→**Lobby**) · MatchService 훅 배선(prepare/respawn/matchStart/matchEnded/lobby/positionProvider/resultRecorder/onResult + `ActionService.setParticipantChecker`) · Heartbeat 이동 고정 유지 · `lobbyRequest.OnServerInvoke = LobbyService.handle` · 입장 `LoadCharacter` · 종료 훅 충전 취소·실드 해제·고정. (4단계 유지: Config 검증 → Remote 준비 → 서비스 초기화 → 알림·피드백·킬 피드 연결 → Heartbeat → 플레이어 입장/퇴장 → ActionRequest → `ActionService.handle` → 응답 → 안전 종료) | (완료) |
+| `DataService` | (5단계) **`recordMatchResult(player, won, kills, deaths)`** — 유효 경기만 메모리 프로필 `MatchesPlayed/Wins/Kills/Deaths` 갱신 · 그 외 `init` · `makeDefaultProfile` · `sanitize` · `loadProfile` · `getProfile` · `setPulseColor` · `releaseProfile` · `loadFromStore` · `saveToStore` | 실연동(6단계) |
+| `MapService` | (5단계) `init`(**buildGridMap** + buildEnergyZones) · **`buildGridMap(): number`**(Workspace.PulseGridMap · 바닥·파트 42·스폰 원판 8) · **`getSpawnPosition(index): Vector3?`** · 그 외 `init`(buildTestZone 유지) · `getCurrentMapId` · `setCurrentMap` · `getSpec` · `getSpawnCount` · `getSpawnPoint` · `getSpawnPoints` · `getEnergyZones` · `findEnergyZone` · `isInsideBounds` · `buildTestZone(): number` · **`buildEnergyZones(): number`** · **`setZoneOccupantCount(label, count): boolean`** · **`applyZoneOccupancy(counts?): number`** · **`resetZoneOccupancy(): number`** · **`getZoneOccupantCount(label): number`** · **`getEnergyZonePart(label): BasePart?`** · **`getEnergyZoneByLabel(label): EnergyZoneSpec?`** | `buildGrid()` GRID 본구현 |
 | `EnergyService` | `init` · `setNotifier` · **`setShieldVisualListener(fn?)`** · `ensure` · `get` · `getCurrent` · `setCurrent` · `canSpend` · `spend` · `canDash` · `spendDash` · **`getShieldRemaining(player, atTime?)`** · **`getShieldCooldownRemaining(player, atTime?)`** · `isShieldActive(player, atTime?)` · **`tryBlockHit(player, atTime?)`** · `canActivateShield(player, atTime?)` · **`requestShield(player, atTime?): (boolean, string)`** · `activateShield`(낮은 수준 호환) · `deactivateShield(player, atTime?)` · **`setChargingZone(player, zone?)`** · **`getChargingZoneLabel(player)`** · `update(player, dt, inZone, zoneRate?, atTime?)` · `resetForRespawn` · `remove` | — (4단계 발사 피해에서 tryBlockHit 사용) |
-| `MovementService` | `init` · `setNotifier` · `setRaycastProvider` · `ensure` · `remove` · `isDashing` · `isSprinting` · `getDashCooldownRemaining` · `getSnapshot` · `checkRateLimit` · `sanitizeDirection` · `computeClampedDistance` · `setSprint` · `requestDash` · `step` · `onCharacterAdded` · **`setMoveSpeedMultiplier(player, mult): number`** · **`getMoveSpeedMultiplier(player): number`** | (완료) |
-| `ScoreService` | **`init`** · **`setKillFeedListener(fn?)`** · **`ensure`** · **`get`** · **`getStats(player)`** · **`recordShotFired`** · **`recordHit`** · **`recordShieldBlock`** · **`recordDeath`** · **`recordKill(killer?, victim, weaponId?, atTime?)`** · **`resetForRespawn`** · **`getSummary()`** · **`snapshotSummary()`** · **`getLastSummary()`** · **`remove(player)`** | (4단계 완료) |
-| `MatchService` | 1단계 상태 머신 + **`setSummaryProvider(fn?)`** · **`getSummary()`** | 대기열·팀 배정·승패 |
-| `CombatService` | `init` · `setFeedbackListener(fn?)` · `setBroadcastListener(fn?)` · `setNotifier(fn?)` · `setRaycastProvider(fn?)` · `setSpreadEnabled(bool)` · `isSpreadEnabled()` · `clampChargeRatio` · `computeChargeDamage(spec, ratio)` · `getChargeStage(ratio)` · `sanitizeDirection(direction, fallbackLook?)` · `computeSpreadDirection(dir, deg, seedA, seedB)` · `ensure` · `get` · `onCharacterAdded` · `remove` · `getWeaponId` · `isCharging` · `getChargeRatio` · `getCooldownRemaining` · `getAttackState` · `getWeaponSpec` · `getDamage` · `isPlayerAlive` · `canFire` · `requestShot` · `requestDash` · `requestShield` · `tryBlockHit` · `validateHit(attacker, target, weaponId, distanceStuds, atTime?, damageOverride?)` · **`requestChargeStart(player, atTime?)`** · **`requestChargeCancel`** · **`cancelCharge`** · **`requestSwitchWeapon(player, weaponId, atTime?)`** · **`requestFire(player, direction, atTime?): (boolean, string, FireInfo?)`** | (4단계 완료) |
+| `MovementService` | (5단계) **`setMoveLocked(locked)` · `isMoveLocked()`** — 카운트다운/종료/결과 동안 대시·달리기 `MOVE_LOCKED` 거부·진행 중 대시 취소 · 그 외 `init` · `setNotifier` · `setRaycastProvider` · `ensure` · `remove` · `isDashing` · `isSprinting` · `getDashCooldownRemaining` · `getSnapshot` · `checkRateLimit` · `sanitizeDirection` · `computeClampedDistance` · `setSprint` · `requestDash` · `step` · `onCharacterAdded` · **`setMoveSpeedMultiplier(player, mult): number`** · **`getMoveSpeedMultiplier(player): number`** | (완료) |
+| `ScoreService` | (5단계) **`resetForMatch()`**(Starting 때 이전 경기 기록 초기화) · `recordKill`이 `MatchService.onKillRecorded`·`onPlayerDied` 호출 · 그 외 **`init`** · **`setKillFeedListener(fn?)`** · **`ensure`** · **`get`** · **`getStats(player)`** · **`recordShotFired`** · **`recordHit`** · **`recordShieldBlock`** · **`recordDeath`** · **`recordKill(killer?, victim, weaponId?, atTime?)`** · **`resetForRespawn`** · **`getSummary()`** · **`snapshotSummary()`** · **`getLastSummary()`** · **`remove(player)`** | (4단계 완료) |
+| `MatchService` | (5단계) `init` · `getState` · `getPhase` · `getModeId` · `getPlayerCount` · `isParticipant` · `getTeam` · `areTeammates` · `isFriendlyFireBlocked` · `getMatchScore` · `getTeamScore` · `getAssignedSpawn` · `getRespawnRemaining` · `getCountdownRemaining` · `getLastResult` · `isMovementLocked` · `isInMatch` · `setMode` · `canStart` · `joinLobby` · `registerPlayer` · `leaveLobby` · `unregisterPlayer` · `startMatch` · `endMatch` · `requestReturnToLobby` · `requestNextMatch` · `resetToWaiting` · `onKillRecorded` · `onPlayerDied` · `chooseRespawnSpawn` · `tick` · `setSummaryProvider` · `getSummary` · `setPrepareHook` · `setRespawnHook` · `setMatchStartHook` · `setMatchEndedHook` · `setLobbyHook` · `setPositionProvider` · `setResultRecorder` · `onChanged` · `onResult` | (완료) |
+| `CombatService` | (5단계) `resetForMatch(player)` · `findTarget` 아군 제외 · `requestFire` 사선 아군 `FRIENDLY_FIRE` · `validateHit` 아군 차단 · 그 외 `init` · `setFeedbackListener(fn?)` · `setBroadcastListener(fn?)` · `setNotifier(fn?)` · `setRaycastProvider(fn?)` · `setSpreadEnabled(bool)` · `isSpreadEnabled()` · `clampChargeRatio` · `computeChargeDamage(spec, ratio)` · `getChargeStage(ratio)` · `sanitizeDirection(direction, fallbackLook?)` · `computeSpreadDirection(dir, deg, seedA, seedB)` · `ensure` · `get` · `onCharacterAdded` · `remove` · `getWeaponId` · `isCharging` · `getChargeRatio` · `getCooldownRemaining` · `getAttackState` · `getWeaponSpec` · `getDamage` · `isPlayerAlive` · `canFire` · `requestShot` · `requestDash` · `requestShield` · `tryBlockHit` · `validateHit(attacker, target, weaponId, distanceStuds, atTime?, damageOverride?)` · **`requestChargeStart(player, atTime?)`** · **`requestChargeCancel`** · **`cancelCharge`** · **`requestSwitchWeapon(player, weaponId, atTime?)`** · **`requestFire(player, direction, atTime?): (boolean, string, FireInfo?)`** | (4단계 완료) |
 | `ShieldVisualService` | **`init`** · **`getPulseColorHex(player)`** · **`attach(player): boolean`** · **`detach(player): boolean`** · **`isAttached(player): boolean`** · `getPartName()` | (3단계 완료) |
-| `ActionService` | `init` · `setStateNotifier(fn?)` · `handle(player, request, atTime?): { [string]: any }` (Dash·Sprint·Shield·**Fire·ChargeStart·ChargeCancel·SwitchWeapon**·RequestState) | (4단계 완료) |
+| `ActionService` | `init` · `setStateNotifier(fn?)` · **`setParticipantChecker(fn?)`**(5단계 · 경기 진행 중 참가자만 허용) · `handle(player, request, atTime?): { [string]: any }` (Dash·Sprint·Shield·Fire·ChargeStart·ChargeCancel·SwitchWeapon·RequestState) | (완료) |
+| `LobbyService` | **`init`** · **`handle(player, request): { ok, code, action, modeId? }`** — SelectMode · Play · Leave · ReturnToLobby · NextMatch 검증 → MatchService | (5단계 완료) |
 
 ### Client
 
 | 모듈 | 공개 API |
 |---|---|
-| `init.client` | 부팅(서버 준비 대기 → Remote 6개 → 컨트롤러 초기화 → 상태 수신 → RequestState) · PlayerStateChanged → HUD(에너지·실드·충전·**무기·충전 비율·점수**)·대시/실드 연출 · ActionResponse → 대시·실드 거부, **Fire(빔 연출)·SwitchWeapon·ChargeStart** · **CombatFeedback**(히트마커·스파크·피격/실드 차단·방어 알림·제거 폭발) · **KillFeed** → 킬 피드 · 매 프레임 이동/대시/실드 + **공격 상태·CHARGER 충전 게이지** |
+| `init.client` | (5단계) Remote 9개(MatchResult·LobbyRequest·GetMatchState 포함) · 컨트롤러 5개 초기화 · `sendLobbyRequest` · `applyMatchState`(스냅샷 → 로비/HUD/결과 전환 · 입력·터치 활성/숨김) · 매 프레임 매치 정보 줄·카운트다운 갱신 · GetMatchState 초기 스냅샷 요청 · (4단계 유지) 서버 준비 대기 → 컨트롤러 초기화 → 상태 수신 → RequestState · PlayerStateChanged → HUD(에너지·실드·충전·**무기·충전 비율·점수**)·대시/실드 연출 · ActionResponse → 대시·실드 거부, **Fire(빔 연출)·SwitchWeapon·ChargeStart** · **CombatFeedback**(히트마커·스파크·피격/실드 차단·방어 알림·제거 폭발) · **KillFeed** → 킬 피드 · 매 프레임 이동/대시/실드 + **공격 상태·CHARGER 충전 게이지** |
 | `InputController` | `detectPlatform` · `init({ sendAction })` · `getPlatform` · `isMobile` · `isEnabled` · `isSprinting` · `setEnabled` · `getMoveVector` · `getAimDirection` · `getBindings` · `getTouchButtonSize` · `getJoystickRadius` · `requestDash()` · `setDashStatus` · `requestShield()` · `setShieldStatus` · **`getCurrentWeapon()`** · **`setWeapon(weaponId)`** · **`onFirePressed()`** · **`onFireReleased()`** · **`requestSwitchWeapon(weaponId): boolean`** · **`getLocalChargeRatio()`** · **`isLocalCharging()`** · **`cancelLocalCharge()`** · **`setAttackStatus(state, cooldownRemaining, energyEnough, chargeRatio)`** · `destroy` |
-| `HudController` | `init` · `setEnergy(current, max)` · `setShield(active)` · `setShieldStatus` · `setChargingZone` · `setWeapon` · **`setAttackStatus(state, cooldownRemaining, energyEnough)`** · **`setChargeGauge(charging, ratio, stage)`** · **`setScoreStats(kills, deaths, score, streak, maxStreak)`** · **`addKillFeed(entry)`** · **`showNotice(text, colorHex, duration?)`** · **`showHitMarker(killed)`** · `setMatchInfo` · `setMovementState` · `setDashStatus` · `setVisible` · `getDisplayedEnergy` · `isReady` · `destroy` |
+| `HudController` | (5단계) **`setMatchStatus(visible, text)`** · **`setCountdown(text?)`** · 그 외 `init` · `setEnergy(current, max)` · `setShield(active)` · `setShieldStatus` · `setChargingZone` · `setWeapon` · **`setAttackStatus(state, cooldownRemaining, energyEnough)`** · **`setChargeGauge(charging, ratio, stage)`** · **`setScoreStats(kills, deaths, score, streak, maxStreak)`** · **`addKillFeed(entry)`** · **`showNotice(text, colorHex, duration?)`** · **`showHitMarker(killed)`** · `setMatchInfo` · `setMovementState` · `setDashStatus` · `setVisible` · `getDisplayedEnergy` · `isReady` · `destroy` |
+| `LobbyController` | **`init({ sendLobbyRequest })`** · **`updateState(state, localUserId)`** · **`setCountdown(seconds?)`** · **`setVisible(visible)`** · `isVisible` · `getSelectedMode` · `destroy` |
+| `ResultController` | **`init({ sendLobbyRequest })`** · **`show(result, localUserId)`** · `setVisible` · `hide` · `isVisible` · `destroy` |
 | `EffectsController` | `init` · `isInitialized` · `setPulseColor` · `getPulseColor` · `getPulseColorHex` · `playDash` · `playDashFailed` · `playShield` · `playShieldDenied` · `playShieldBlocked` · **`playShot(weaponId, origin?, direction?, distance?)`** · **`playHit(position?, damage?)`** · **`playElimination(position?)`** · `shakeCamera`(보류) · `clear` |
 
 ---
 
-## 7. 클라이언트 입력·표시 구조 (4단계)
+## 7. 클라이언트 입력·표시 구조 (5단계)
 
 ### 입력 (`InputController`)
 
@@ -333,6 +380,7 @@ PulseServer 모듈      PulseClient 모듈        ← 서로를 require하지 �
   - **공격(발사) 버튼 자리**(`x = -(safe + 2 × (buttonSize + gap))`)는 비워 둡니다 — 4단계.
   - **기본 컨트롤과의 충돌 처리**: `PlayerModule:GetControls():Disable()`. (정적 분석기는 PlayerModule 경로를 모르므로 `requireAny` 동적 require, 문서화된 예외)
   - PC에서는 터치 GUI를 만들지 않습니다.
+- **5단계 표시 전환**: `init.client`가 `MatchStateChanged` 스냅샷의 `Phase`에 따라 `LobbyController`(Idle/Waiting/Returning) · `HudController`+입력(Starting/Countdown/InProgress) · `ResultController`(Ended/Result)를 전환하고 `InputController.setVisible(false/true)`·`setEnabled(false/true)`로 로비/결과에서는 터치 버튼·입력을 숨깁니다. HUD 왼쪽 위 `MatchInfoLabel`은 모드·남은 시간(서버 스냅샷 + 경과 시간)·점수/팀 점수를 표시하고 `CountdownLabel`은 Countdown 단계에만 3→2→1을 보여 줍니다.
 - **버튼 크기**: `Config.UI.TouchButtonSize = 72`(≥64px), `JoystickRadius = 56`, `JoystickKnobSize = 48`, 반응형 배율 `clamp(min(vp.X/800, vp.Y/420), 0.9, 1.25) × MobileScale(1.0)`.
 
 ### HUD (`HudController`) · 연출 (`EffectsController`)
@@ -352,18 +400,19 @@ PulseServer 모듈      PulseClient 모듈        ← 서로를 require하지 �
 
 ---
 
-## 8. 테스트용 구역과 4단계 테스트
+## 8. 맵과 5단계 테스트
 
-- **2단계 테스트 구역**: `Config.TestZone` → `MapService.buildTestZone()` → `Workspace.PulseTestZone` (96×96 바닥, 벽 2, 엄폐물 2, 경계벽 4, 스폰 1).
-- **3단계 충전 구역**: `Config.Maps.GRID.EnergyZones`(A·B·C)를 그대로 사용. `MapService.buildEnergyZones()` → `Workspace.PulseEnergyZones` 폴더에 `EnergyZone_A/B/C` 파트.
-- **자동 테스트 4종 (Roblox 없이 Luau CLI + Roblox 스텁)**:
-  - `tests/run_config_test.py` → `config_consistency_test.luau` — Config·Constants 정합성 **556항목** + `default.project.json` 4항목
+- **GRID 3D 맵**: `Config.Maps.GRID` → `MapService.buildGridMap()` → `Workspace.PulseGridMap`. 바닥(160×2×112 · 윗면 0) · 구성 파트 42개(경계벽 4 · 2층 2 · 램프 4 · 난간 10 · 기둥 6 · 배리어 4 · 커버 8 · 장식 4) · 스폰 표시 원판 8(`SpawnPad_1..8`, CanCollide=false·CanQuery=false·Anchored). 파트 속성 `Pulse_MapPartRole`, 태그 `Pulse_MapPart`·`Pulse_Boundary/Cover/SecondFloor/Ramp/Railing/Pillar/Barrier`·`Pulse_SpawnPoint`.
+- **3단계 충전 구역**: `Config.Maps.GRID.EnergyZones`(A·B·C)를 그대로 사용. `MapService.buildEnergyZones()` → `Workspace.PulseEnergyZones`.
+- **2단계 테스트 구역**: `MapService.buildTestZone()`은 유지(테스트 전용). 정식 `MapService.init()`은 GRID를 만들고 TestZone은 만들지 않습니다.
+- **자동 테스트 5종 (Roblox 없이 Luau CLI + Roblox 스텁)**:
+  - `tests/run_config_test.py` → `config_consistency_test.luau` — Config·Constants 정합성 **860항목** + `default.project.json` 4항목
   - `tests/run_movement_test.py` → `movement_dash_test.luau` — 2단계 이동·대시 **177항목**
   - `tests/run_energy_shield_test.py` → `energy_shield_test.luau` — 3단계 에너지·실드·충전 구역 **277항목**
-  - `tests/run_combat_test.py` → `combat_weapons_test.luau` — 4단계 무기·서버 전투·실드 연동·점수 **279항목**:
-    Config·확산 / 무기별 기본 공격 / 쿨다운 / 사거리 / 방향 검증 / 벽 차단 / 연속 제한·토큰 버스트 / CHARGER 충전 단계·클라이언트 조작 무시 / 실드 차단·피드백 / 실드 종료 후 피해 / 자기 자신 방어 / 처치·점수·연속·요약 / 비정상 요청 차단 / 퇴장 시 충전·쿨다운 정리
-  - 서버 테스트 실행기는 각 서비스 `.luau` 원문을 require 치환만 해서 하나의 청크로 합치고, `Vector3`·`CFrame`·`Color3`·`Enum`·`Instance.new` 가짜 인스턴스·`CollectionService`·`Workspace`·`Players` 스텁을 넣습니다. 4단계 테스트는 `CombatService.setRaycastProvider`로 벽 거리를, `Humanoid:TakeDamage` 스텁으로 체력 감소를 주입합니다.
-- **정적 검사·빌드**: `luau-compile` 전체 `.luau` 성공, `luau-lsp analyze` strict 진단 **0건**, `rojo build default.project.json -o Pulse.rbxlx` 성공, `PULSE-phase4.zip` 생성.
+  - `tests/run_combat_test.py` → `combat_weapons_test.luau` — 4단계 전투 **281항목**(279 + 카운트다운 자동 시작에 맞춘 재시작 2항목)
+  - `tests/run_match_test.py` → `match_grid_test.luau` — 5단계 GRID·매치·로비 **315항목**: GRID 구조 / 모드별 인원 / 인원 부족 차단 / 카운트다운·이동 고정 / 경기 준비·종료·결과·복귀 / 경기 시간 3분 / 목표 점수 15 즉시 종료 / 시간 종료 승패 / 동점 무승부 / 2대2 팀 배정·리스폰·재접속 / 팀킬 방지 / 리스폰 시간 / 리스폰 위치 / 종료 후 공격 차단·관전자 차단 / 퇴장 정리 / 연습장 전적 제외 / 연속 매치 독립성 / 로비 보안
+  - 실행기는 각 모듈 `.luau` 원문을 require 치환만 해서 하나의 청크로 합치고, `Vector3`·`CFrame`·`Color3`·`Enum`·`Instance.new` 가짜 인스턴스·`CollectionService`·`Workspace`·`Players`·`DataStoreService` 스텁을 넣습니다. 5단계 테스트는 `MatchService.setPositionProvider`로 적 위치를, 훅 스파이·실제 서비스 초기화로 준비/리스폰/종료/결과 기록을 검증합니다.
+- **정적 검사·빌드**: `luau-compile` 전체 `.luau`(소스 21 + 테스트 5 = 26파일) 성공, `luau-lsp analyze` strict 진단 **0건**, `rojo build default.project.json -o Pulse.rbxlx` 성공(521,225 bytes), `PULSE-phase5.zip` 생성.
 
 ---
 
@@ -384,6 +433,13 @@ PulseServer 모듈      PulseClient 모듈        ← 서로를 require하지 �
 2. `ActionService`의 `KNOWN_ACTIONS`·`ALLOWED_PAYLOAD_KEYS`에 허용 키와 함께 추가하고 `handle` 분기에 검증 → 서비스 호출 → 응답을 넣습니다.
 3. 클라이언트 `InputController`는 `sendAction(action, payload)`로 보내고 `init.client.luau`의 응답 분기에 반응.
 4. `tests/config_consistency_test.luau`의 Remote·Action 개수 기대값과 `tests/energy_shield_test.luau` 11장에 차단 테스트를 추가합니다.
+
+### 모드·매치 수치 조정 (5단계)
+- 인원·목표 점수·경기 시간·처치 점수·리스폰 시간은 `Config.Modes[id]`(`MinPlayers·MaxPlayers·ScoreLimit·TimeLimitSeconds·KillPoints·RespawnSeconds`)만 고칩니다. `validate()`가 Min/Max·연습장 0 제한·KillPoints(연습장 0)를 검사하고, `tests/config_consistency_test.luau` 4장·13장과 `tests/match_grid_test.luau` 기대값을 함께 맞춥니다.
+- 카운트다운·결과 표시 시간·리스폰 최소 적 거리는 `Config.Match`, GRID 구조는 `Config.Maps.GRID.Parts`(역할·재질·색·크기·위치)만 고칩니다. 파트를 추가하면 `Config.Match.MaxMapParts` 상한과 경기장 경계·스폰 파묻힘 검사를 `validate()`가 확인합니다.
+- 새 맵을 추가하려면 `Config.Maps[id]`(Size·FloorColor·Parts·EnergyZones·SpawnPoints)를 넣고 `MapService.buildGridMap`과 같은 데이터 기반 빌더를 재사용하세요(`Config.MapOrder`·`DefaultMap`).
+- 팀 규칙(2:2 배정 순서·팀킬)은 `MatchService.assignTeams`·`areTeammates`·`isFriendlyFireBlocked`에 모여 있습니다. `CombatService`는 `isFriendlyFireBlocked`만 확인하므로 모드별 `FriendlyFire` 설정을 바꾸면 그대로 반영됩니다.
+- 로비 요청을 추가하려면 `Constants.LobbyActions`·`Types`(필요 시)·`LobbyService`의 `KNOWN_ACTIONS`/`ALLOWED_PAYLOAD_KEYS`/분기·클라이언트 `LobbyController`/`init.client`의 `sendLobbyRequest`·`tests/match_grid_test.luau` [S] 검사를 함께 고칩니다.
 
 ### 새 오류 코드
 - 문자열을 직접 쓰지 말고 `Constants.Errors`에 추가 → 서버는 그 코드를 반환, 클라이언트는 코드로 분기, `tests/config_consistency_test.luau` 11장에 코드 존재 검사를 추가.

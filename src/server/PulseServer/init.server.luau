@@ -28,6 +28,14 @@
 	    구역 밖이면 즉시 중단. 점유 인원(OccupiedCount)에 따라 파트 밝기·투명도·라벨이 바뀜니다.
 	  · 이동·달리기·점프·대시는 실드 중에도 그대로 동작합니다(이동 속도를 바꾸지 않음).
 
+	5단계에서 붙은 것 (GRID 3D 맵 · 매치 8단계 · 로비/결과 UI · 팀/리스폰/승패)
+	  · MatchService 훅 배선: 준비(팀·스폰·상태/무기/에너지 초기화·이동 고정) · 리스폰(재생성·상태 초기화·선택 스폰)
+	    · 시작(이동 고정 해제) · 종료(충전 취소·실드 해제·고정) · 로비(부활·로비 스폰·고정 해제) · 위치 공급 · 전적 기록 · 결과 방송.
+	  · LobbyRequest RemoteFunction → LobbyService.handle(검증) → MatchService. GetMatchState/GetPlayerState 핸들러.
+	  · Players.CharacterAutoLoads = false — 입장·부활 때 서버가 LoadCharacter + PivotTo로 배정 스폰에 배치.
+	  · ActionService.setParticipantChecker — 경기 진행 중에는 참가자만 행동 요청 허용(관전자 차단).
+	  · Heartbeat에서 카운트다운/종료/결과 동안 참가자 이동 고정 유지 + MatchService.tick(카운트다운·경기 시간·리스폰·결과).
+
 	4단계에서 붙은 것 (무기 3종 · 서버 전투 · 실드 연동 · 점수)
 	  · CombatService: Fire(토큰 버킷 · 무기별 쿨다운 · 방향 검증 · 벽 레이캐스트 · 대상 판정 · TakeDamage),
 	    CHARGER 서버 충전(ChargeStart → Fire), SwitchWeapon, 실드 차단 시 공격자·방어자 양쪽 피드백.
@@ -43,6 +51,10 @@
 
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
+
+-- 5단계: 부활(리스폰) 시점과 위치를 서버 MatchService가 정하도록 자동 캐릭터 재생성을 끕니다.
+--   (입장·부활 때 init.server가 직접 player:LoadCharacter()를 부르고 배정된 스폰으로 옮깁니다)
+Players.CharacterAutoLoads = false
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Config = require(ReplicatedStorage.PulseShared.Config)
 local Constants = require(ReplicatedStorage.PulseShared.Constants)
@@ -58,6 +70,7 @@ local ScoreService = require(script:WaitForChild("ScoreService"))
 local CombatService = require(script:WaitForChild("CombatService"))
 local ShieldVisualService = require(script:WaitForChild("ShieldVisualService"))
 local ActionService = require(script:WaitForChild("ActionService"))
+local LobbyService = require(script:WaitForChild("LobbyService"))
 
 local function log(message: string): ()
 	print("[PulseServer] " .. message)
@@ -82,6 +95,11 @@ local matchStateChanged = Net.ensureRemoteEvent(Constants.Remotes.Events.MatchSt
 local playerStateChanged = Net.ensureRemoteEvent(Constants.Remotes.Events.PlayerStateChanged)
 local combatFeedback = Net.ensureRemoteEvent(Constants.Remotes.Events.CombatFeedback)
 local killFeed = Net.ensureRemoteEvent(Constants.Remotes.Events.KillFeed)
+-- 5단계: 경기 결과(서버 → 전체) · 로비 요청(클라이언트 → 서버 RemoteFunction)
+local matchResult = Net.ensureRemoteEvent(Constants.Remotes.Events.MatchResult)
+local lobbyRequest = Net.ensureRemoteFunction(Constants.Remotes.Functions.LobbyRequest)
+local getMatchStateRemote = Net.ensureRemoteFunction(Constants.Remotes.Functions.GetMatchState)
+local getPlayerStateRemote = Net.ensureRemoteFunction(Constants.Remotes.Functions.GetPlayerState)
 
 -- ────────────────────────────── 3) 서비스 초기화 ──────────────────────────────
 -- 순서 중요: Data → Map → Energy → Movement → Match → Score → Combat → ShieldVisual → Action
@@ -95,6 +113,7 @@ ScoreService.init()
 CombatService.init()
 ShieldVisualService.init()
 ActionService.init()
+LobbyService.init()
 
 -- ────────────────────────────── 4) 상태 변경 → 클라이언트 알림 ──────────────────────────────
 
@@ -219,6 +238,230 @@ end)
 -- 3단계: RequestState 요청이 오면 ActionService가 이 함수로 현재 상태 스냅샷을 보냅니다.
 ActionService.setStateNotifier(sendPlayerState)
 
+-- ────────────────────────────── 4-1) 5단계 매치 훅 · 로비 · 결과 ──────────────────────────────
+
+local BASE_HEALTH = Config.Character.BaseHealth
+
+local function getHumanoidOf(player: Player): Humanoid?
+	local character = player.Character
+	if character == nil then
+		return nil
+	end
+	return character:FindFirstChildOfClass("Humanoid")
+end
+
+local function getRootOf(player: Player): BasePart?
+	local character = player.Character
+	if character == nil then
+		return nil
+	end
+	local root = character:FindFirstChild("HumanoidRootPart")
+	if root ~= nil and root:IsA("BasePart") then
+		return root :: BasePart
+	end
+	return nil
+end
+
+local function teleportToSpawn(player: Player, spawn: Types.SpawnPointSpec): ()
+	local character = player.Character
+	if character == nil then
+		return
+	end
+	local target = CFrame.new(Vector3.new(spawn.Position.X, spawn.Position.Y, spawn.Position.Z))
+	local ok, err = pcall(function()
+		character:PivotTo(target)
+	end)
+	if not ok then
+		warn("[PulseServer] 스폰 이동 실패 — " .. tostring(player.Name) .. ": " .. tostring(err))
+	end
+end
+
+-- 캐릭터 생성(입장·부활). CharacterAutoLoads=false 환경에서 서버가 직접 부릅니다.
+local function loadCharacter(player: Player): boolean
+	local ok, err = pcall(function()
+		(player :: any):LoadCharacter()
+	end)
+	if not ok then
+		warn("[PulseServer] 캐릭터 생성 실패 — " .. tostring(player.Name) .. ": " .. tostring(err))
+	end
+	return ok
+end
+
+-- 이동 고정: 카운트다운·경기 종료·결과 화면 동안 걸음·점프를 0으로 (서버가 Humanoid 값을 직접 제어)
+local function freezeCharacter(player: Player, frozen: boolean): ()
+	local humanoid = getHumanoidOf(player)
+	if humanoid == nil or humanoid.Health <= 0 then
+		return
+	end
+	if frozen then
+		humanoid.WalkSpeed = 0
+		humanoid.JumpPower = 0
+		humanoid.UseJumpPower = true
+	else
+		humanoid.UseJumpPower = Config.Movement.UseJumpPower
+		humanoid.JumpPower = Config.Movement.JumpPower
+		humanoid.WalkSpeed = Config.Movement.WalkSpeed
+	end
+end
+
+-- 플레이어 1명의 경기 상태 초기화: 실드 구체 제거 · 에너지/실드 · 무기 · 이동 · 사망 표시 · 체력 · 스폰 이동
+local function resetPlayerForMatch(player: Player, spawn: Types.SpawnPointSpec, fullWeaponReset: boolean): ()
+	ShieldVisualService.detach(player)
+	EnergyService.resetForRespawn(player)
+	if fullWeaponReset then
+		CombatService.resetForMatch(player)
+	else
+		CombatService.onCharacterAdded(player)
+	end
+	MovementService.onCharacterAdded(player)
+	ScoreService.resetForRespawn(player)
+	local humanoid = getHumanoidOf(player)
+	if humanoid ~= nil then
+		humanoid.Health = BASE_HEALTH
+	end
+	teleportToSpawn(player, spawn)
+end
+
+-- 로비/대기 중인 플레이어가 설 자리 (UserId 기준으로 스폰 지점에 분산)
+local function lobbySpawnFor(player: Player): Types.SpawnPointSpec?
+	local spawns = MapService.getSpawnPoints()
+	if #spawns == 0 then
+		return nil
+	end
+	local index = (player.UserId % #spawns) + 1
+	return spawns[index]
+end
+
+-- 경기 준비(Starting): 팀·스폰이 정해진 뒤 참가자마다 상태 초기화 + 배정 스폰 이동 + 카운트다운 동안 이동 고정
+MatchService.setPrepareHook(function(player: Player, spawn: Types.SpawnPointSpec)
+	if player.Character == nil or getHumanoidOf(player) == nil then
+		loadCharacter(player)
+	end
+	resetPlayerForMatch(player, spawn, true)
+	freezeCharacter(player, true)
+end)
+
+-- 리스폰: 캐릭터가 죽었으면 다시 불러오고, 에너지·실드·무기 상태를 초기화한 뒤 선택된 스폰으로 이동
+MatchService.setRespawnHook(function(player: Player, spawn: Types.SpawnPointSpec)
+	local humanoid = getHumanoidOf(player)
+	if player.Character == nil or humanoid == nil or humanoid.Health <= 0 then
+		loadCharacter(player)
+	end
+	resetPlayerForMatch(player, spawn, false)
+	freezeCharacter(player, false)
+end)
+
+-- 카운트다운 종료 → 경기 진행: 이동 고정 해제 (이동 가능 · 공격 가능)
+MatchService.setMatchStartHook(function()
+	MovementService.setMoveLocked(false)
+	for _, player in Players:GetPlayers() do
+		if MatchService.isParticipant(player) then
+			local humanoid = getHumanoidOf(player)
+			if humanoid ~= nil and humanoid.Health > 0 then
+				MovementService.onCharacterAdded(player)
+				freezeCharacter(player, false)
+			end
+		end
+	end
+end)
+
+-- 경기 종료: 진행 중인 충전 취소 · 실드 해제 · 이동 고정 (모든 공격은 CombatService가 NOT_IN_MATCH로 차단)
+MatchService.setMatchEndedHook(function(_reason: string)
+	MovementService.setMoveLocked(true)
+	for _, player in Players:GetPlayers() do
+		CombatService.cancelCharge(player)
+		if MatchService.isParticipant(player) then
+			EnergyService.deactivateShield(player)
+			freezeCharacter(player, true)
+		end
+	end
+end)
+
+-- 로비 복귀(결과 화면 종료 · 카운트다운 취소): 이동 고정 해제 · 쓰러진 캐릭터 부활 · 로비 스폰으로 이동
+MatchService.setLobbyHook(function()
+	MovementService.setMoveLocked(false)
+	for _, player in Players:GetPlayers() do
+		local humanoid = getHumanoidOf(player)
+		local needsReload = player.Character == nil or humanoid == nil or humanoid.Health <= 0
+		if needsReload then
+			if not loadCharacter(player) then
+				continue
+			end
+		end
+		local spawn = lobbySpawnFor(player)
+		if spawn ~= nil and MatchService.getAssignedSpawn(player) == nil then
+			teleportToSpawn(player, spawn)
+		end
+		ShieldVisualService.detach(player)
+		EnergyService.resetForRespawn(player)
+		CombatService.onCharacterAdded(player)
+		MovementService.onCharacterAdded(player)
+		ScoreService.resetForRespawn(player)
+		freezeCharacter(player, false)
+	end
+end)
+
+MatchService.setPositionProvider(function(player: Player): Vector3?
+	local root = getRootOf(player)
+	if root ~= nil then
+		return root.Position
+	end
+	return nil
+end)
+
+-- 유효 경기(개인전·1대1·2대2)만 전적 반영. 연습장·중단 경기는 MatchService가 훅을 부르지 않고 여기서도 한 번 더 막습니다.
+MatchService.setResultRecorder(function(player: Player, result: Types.MatchResult, entry: Types.ScoreboardEntry, won: boolean)
+	if not result.ranked then
+		return
+	end
+	DataService.recordMatchResult(player, won, entry.kills, entry.deaths)
+end)
+
+-- 결과 표시(Result 진입) → 모든 클라이언트에 결과 전송
+MatchService.onResult(function(result: Types.MatchResult)
+	matchResult:FireAllClients(result)
+end)
+
+-- 경기 진행 중에는 참가자만 행동 요청을 보낼 수 있습니다(관전자 차단).
+ActionService.setParticipantChecker(function(player: Player): boolean
+	if MatchService.getPhase() == Constants.MatchPhase.InProgress then
+		return MatchService.isParticipant(player)
+	end
+	return true
+end)
+
+-- 로비 요청(RemoteFunction) — 검증은 LobbyService, 실제 상태 변경은 MatchService만 합니다.
+lobbyRequest.OnServerInvoke = function(player: Player, request: any): { [string]: any }
+	local ok, response = pcall(LobbyService.handle, player, request)
+	if not ok then
+		warn("[PulseServer] LobbyRequest 처리 오류: " .. tostring(response))
+		return { ok = false, code = Constants.Errors.InvalidPayload }
+	end
+	return response :: { [string]: any }
+end
+
+-- 5단계: 매치 상태 스냅샷 조회 (클라이언트가 처음 화면을 맞출 때 · 재확인용)
+getMatchStateRemote.OnServerInvoke = function(_player: Player): any
+	return MatchService.getState()
+end
+
+-- 내 상태 스냅샷 조회 (1단계부터 예약된 RemoteFunction 연결)
+getPlayerStateRemote.OnServerInvoke = function(player: Player): any
+	local entry = EnergyService.get(player)
+	local stats = ScoreService.getStats(player)
+	return {
+		userId = player.UserId,
+		energy = if entry ~= nil then entry.Current else Config.Energy.Max,
+		maxEnergy = Config.Energy.Max,
+		weaponId = CombatService.getWeaponId(player),
+		kills = stats.kills,
+		deaths = stats.deaths,
+		score = stats.score,
+		teamId = MatchService.getTeam(player),
+		matchScore = MatchService.getMatchScore(player),
+	}
+end
+
 -- ────────────────────────────── 4-1) Heartbeat 주기 루프 ──────────────────────────────
 
 -- 구역 라벨별 점유 인원을 다시 세어 MapService에 반영합니다(바뀐 구역만 파트 속성·빛·라벨 갱신).
@@ -257,6 +500,17 @@ RunService.Heartbeat:Connect(function(deltaSeconds: number)
 		local root = if character ~= nil then character:FindFirstChild("HumanoidRootPart") else nil
 		local rootPart: BasePart? = if root ~= nil and root:IsA("BasePart") then root :: BasePart else nil
 		local alive = humanoid ~= nil and humanoid.Health > 0
+
+		-- 5단계: 카운트다운·경기 종료·결과 화면 동안 참가자 이동 고정 유지 (재설정이 있어도 매 프레임 다시 0)
+		if alive and humanoid ~= nil and MatchService.isMovementLocked() and MatchService.isParticipant(player) then
+			if humanoid.WalkSpeed ~= 0 then
+				humanoid.WalkSpeed = 0
+			end
+			if humanoid.JumpPower ~= 0 then
+				humanoid.JumpPower = 0
+				humanoid.UseJumpPower = true
+			end
+		end
 
 		-- 사망·캐릭터 제거: 켜져 있던 실드는 서버가 즉시 해제합니다(3D 구체 제거 + 상태 알림).
 		if entry.ShieldActive and (not alive or rootPart == nil) then
@@ -315,6 +569,28 @@ local function onCharacterSpawned(player: Player): ()
 	-- 4단계: 무기 충전·쿨다운 정리 + 사망 표시 해제(누적 점수는 유지)
 	CombatService.onCharacterAdded(player)
 	ScoreService.resetForRespawn(player)
+
+	-- 5단계: 스폰 위치 — 진행 중 경기 참가자는 배정 스폰, 그 외는 로비 스폰으로 이동
+	local spawn: Types.SpawnPointSpec? = nil
+	local spawnPhase = MatchService.getPhase()
+	if
+		(spawnPhase == Constants.MatchPhase.Starting or spawnPhase == Constants.MatchPhase.Countdown or spawnPhase == Constants.MatchPhase.InProgress)
+		and MatchService.isParticipant(player)
+	then
+		local assigned = MatchService.getAssignedSpawn(player)
+		if assigned ~= nil then
+			spawn = MapService.getSpawnPoint(assigned)
+		end
+	end
+	if spawn == nil then
+		spawn = lobbySpawnFor(player)
+	end
+	if spawn ~= nil then
+		teleportToSpawn(player, spawn)
+	end
+	if MatchService.isMovementLocked() and MatchService.isParticipant(player) then
+		freezeCharacter(player, true)
+	end
 	log("캐릭터 스폰 준비 — " .. player.Name .. " (걷기 " .. tostring(Config.Movement.WalkSpeed) .. ", 점프 " .. tostring(Config.Movement.JumpPower) .. ")")
 end
 
@@ -331,9 +607,6 @@ local function onPlayerAdded(player: Player): ()
 	ScoreService.ensure(player)
 	lastZoneLabel[player.UserId] = ""
 
-	if player.Character ~= nil then
-		onCharacterSpawned(player)
-	end
 	local connections: { RBXScriptConnection } = {}
 	table.insert(
 		connections,
@@ -350,6 +623,13 @@ local function onPlayerAdded(player: Player): ()
 		end)
 	)
 	playerConnections[player.UserId] = connections
+
+	if player.Character ~= nil then
+		onCharacterSpawned(player)
+	else
+		-- 5단계: Players.CharacterAutoLoads = false 이므로 입장 시 서버가 직접 캐릭터를 만듭니다.
+		loadCharacter(player)
+	end
 
 	log("플레이어 준비 완료 — " .. player.Name .. " (펄스 색상 " .. tostring(profile.PulseColor) .. ")")
 end
@@ -427,7 +707,7 @@ end)
 
 Net.setServerReady(true)
 log(
-	"4단계 초기화 완료 — PULSE v"
+	"5단계 초기화 완료 — PULSE v"
 		.. Config.Version
 		.. " / 걷기 "
 		.. tostring(Config.Movement.WalkSpeed)
@@ -457,4 +737,8 @@ log(
 		.. tostring(Config.Scoring.KillScore)
 		.. " / 맵 "
 		.. tostring(MapService.getCurrentMapId())
+		.. " / 매치 5단계: 카운트다운 "
+		.. tostring(Config.Match.CountdownSeconds)
+		.. "초 · 목표 점수 15 · 경기 180초 · 로비/결과 UI · GRID 3D 맵 준비 완료"
 )
+

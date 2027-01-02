@@ -26,9 +26,14 @@
 	    서버가 바꾸므로 모든 클라이언트가 누가 쓰고 있는지 그대로 복제해서 봅니다.
 	  · findEnergyZone(position)은 매치 상태와 무관하게 좌표만으로 판정합니다(테스트 구역에서도 동작).
 
-	3단계에서도 하지 않는 일 (다음 단계)
-	  · GRID 3D 맵 본구현(중앙 광장 · 좌우 통로 · 2층 · 계단 · 엄폐물 배치)
-	  · 실제 스폰 지점 8곳 배정·이동 (MatchService·스폰 시스템)
+	5단계에서 붙인 것 (GRID 3D 정식 맵)
+	  · buildGridMap() — Workspace.PulseGridMap 폴더에 Config.Maps.GRID.Size/FloorColor/Parts 로
+	    바닥(160×112) · 외곽 경계벽 4(높이 26) · 2층 전망대 2(윗면 Y=14) · 램프 4 · 난간 10 ·
+	    엄폐물(광장 커버 4 · 기둥 6 · 통로 배리어 4 · 측면 크레이트 4) · 네온 스트립 4 를 만듭니다.
+	    모든 파트는 Anchored, 장식(Solid=false)만 CanCollide=false · CanQuery=false.
+	    파트 속성 MapPartRole · 태그(MapPart · Boundary · Cover · SecondFloor · Ramp · Railing · Pillar · Barrier).
+	  · 스폰 지점 8곳은 바닥 표시 원판(SpawnPad_1..8, CanCollide=false · CanQuery=false)으로 표시합니다.
+	  · buildTestZone()은 2단계 테스트용 구역 빌더로 그대로 남겨 둡니다(정식 서버 init은 GRID를 만듭니다).
 
 	좌표 규칙: 원점 (0, 0, 0)이 경기장 바닥 중앙. X = 좌우(가로), Z = 앞뒤(세로), Y = 높이.
 ]]
@@ -50,10 +55,23 @@ local MATERIALS: { [string]: Enum.Material } = {
 	SmoothPlastic = Enum.Material.SmoothPlastic,
 	Plastic = Enum.Material.Plastic,
 	Metal = Enum.Material.Metal,
+	Neon = Enum.Material.Neon,
 }
 
 local TEST_ZONE_FOLDER_NAME = "PulseTestZone"
 local ENERGY_ZONE_FOLDER_NAME = "PulseEnergyZones"
+local GRID_FOLDER_NAME = "PulseGridMap"
+
+-- 5단계: GRID 파트 역할 → CollectionService 태그
+local ROLE_TAGS: { [string]: string } = {
+	Boundary = Constants.Tags.Boundary,
+	Cover = Constants.Tags.Cover,
+	SecondFloor = Constants.Tags.SecondFloor,
+	Ramp = Constants.Tags.Ramp,
+	Railing = Constants.Tags.Railing,
+	Pillar = Constants.Tags.Pillar,
+	Barrier = Constants.Tags.Barrier,
+}
 
 -- 3단계: 충전 구역 점유 표시 수치(비어 있을 때 ↔ 사용 중일 때)
 local ZONE_IDLE_TRANSPARENCY = 0.5
@@ -92,14 +110,146 @@ function MapService.init(): ()
 			.. tostring(spec.Size.X)
 			.. "×"
 			.. tostring(spec.Size.Z)
+			.. "×"
+			.. tostring(spec.Size.Y)
 			.. " studs, 스폰 "
 			.. tostring(#spec.SpawnPoints)
 			.. "곳, 충전 구역 "
 			.. tostring(#spec.EnergyZones)
-			.. "곳). GRID 3D 본구현은 다음 단계, 지금은 테스트용 구역과 충전 구역 A/B/C 시각 파트를 만듭니다."
+			.. "곳, 구성 파트 "
+			.. tostring(#spec.Parts)
+			.. "개). 5단계: GRID 3D 본 맵과 충전 구역 A/B/C 시각 파트를 만듭니다."
 	)
-	MapService.buildTestZone()
+	MapService.buildGridMap()
 	MapService.buildEnergyZones()
+end
+
+-- ────────────────────────────────────────────────────────────────
+-- 5단계: GRID 3D 정식 경기장 (Workspace.PulseGridMap)
+--   · Config.Maps.GRID 의 Size · FloorColor · Parts 로 바닥·경계벽·2층·램프·난간·엄폐물을 만듭니다.
+--   · 모든 파트는 Anchored=true, 장식(Solid=false)만 CanCollide=false (레이캐스트 RespectCanCollide가 무시).
+--   · 스폰 지점 8곳은 바닥 표시 원판(CanCollide=false · CanQuery=false · 시각 전용)으로 표시합니다.
+-- 반환: 만든 구성 파트 수 (바닥 포함 · 스폰 표시 제외)
+-- ────────────────────────────────────────────────────────────────
+
+function MapService.buildGridMap(): number
+	local spec = Config.getMap(currentMapId)
+	if spec == nil then
+		return 0
+	end
+	local existing = Workspace:FindFirstChild(GRID_FOLDER_NAME)
+	if existing ~= nil then
+		existing:Destroy()
+	end
+
+	local folder = Instance.new("Folder")
+	folder.Name = GRID_FOLDER_NAME
+	folder.Parent = Workspace
+	CollectionService:AddTag(folder, Constants.Tags.GridMap)
+
+	-- 바닥: 윗면이 FloorY(=0)에 오도록 두께의 절반만큼 아래로 내립니다.
+	local floor = Instance.new("Part")
+	floor.Name = "GridFloor"
+	floor.Anchored = true
+	floor.CanCollide = true
+	floor.Size = Vector3.new(spec.Size.X, spec.FloorThickness, spec.Size.Z)
+	floor.Position = Vector3.new(0, spec.FloorY - spec.FloorThickness / 2, 0)
+	floor.Color = Color3.fromHex(spec.FloorColor)
+	floor.Material = Enum.Material.Concrete
+	floor.TopSurface = Enum.SurfaceType.Smooth
+	floor.BottomSurface = Enum.SurfaceType.Smooth
+	floor.Parent = folder
+	floor:SetAttribute(Constants.Attributes.MapPartRole, "Floor")
+	CollectionService:AddTag(floor, Constants.Tags.GridMap)
+	CollectionService:AddTag(floor, Constants.Tags.MapPart)
+
+	local partCount = 1
+	local roleCounts: { [string]: number } = {}
+	for _, partSpec in spec.Parts do
+		local part = Instance.new("Part")
+		part.Name = partSpec.Name
+		part.Anchored = true
+		part.CanCollide = partSpec.Solid ~= false
+		if partSpec.Solid == false then
+			part.CanTouch = false
+			part.CanQuery = false
+			part.CastShadow = false
+		end
+		part.Size = Vector3.new(partSpec.Size.X, partSpec.Size.Y, partSpec.Size.Z)
+		local position = Vector3.new(partSpec.Position.X, partSpec.Position.Y, partSpec.Position.Z)
+		if partSpec.Rotation ~= nil then
+			-- CFrame.Angles(회전) + Vector3(위치) — 회전한 파트를 그 위치에 놓습니다.
+			part.CFrame = CFrame.Angles(
+				math.rad(partSpec.Rotation.X),
+				math.rad(partSpec.Rotation.Y),
+				math.rad(partSpec.Rotation.Z)
+			) + position
+		else
+			part.Position = position
+		end
+		part.Color = Color3.fromHex(partSpec.Color)
+		part.Material = MATERIALS[partSpec.Material] or Enum.Material.SmoothPlastic
+		part.Transparency = if partSpec.Transparency ~= nil then partSpec.Transparency else 0
+		part.TopSurface = Enum.SurfaceType.Smooth
+		part.BottomSurface = Enum.SurfaceType.Smooth
+		part.Parent = folder
+		part:SetAttribute(Constants.Attributes.MapPartRole, partSpec.Role)
+		CollectionService:AddTag(part, Constants.Tags.MapPart)
+		local roleTag = ROLE_TAGS[partSpec.Role]
+		if roleTag ~= nil then
+			CollectionService:AddTag(part, roleTag)
+		end
+		roleCounts[partSpec.Role] = (roleCounts[partSpec.Role] or 0) + 1
+		partCount += 1
+	end
+
+	-- 스폰 지점 표시 원판 (시각 전용 · 충돌/레이캐스트/터치 없음)
+	local markerDiameter = Config.Match.SpawnMarkerSize
+	local markerHeight = Config.Match.SpawnMarkerHeight
+	for _, spawn in spec.SpawnPoints do
+		local pad = Instance.new("Part")
+		pad.Name = "SpawnPad_" .. tostring(spawn.Id)
+		pad.Anchored = true
+		pad.CanCollide = false
+		pad.CanTouch = false
+		pad.CanQuery = false
+		pad.CastShadow = false
+		pad.Shape = Enum.PartType.Cylinder
+		pad.Size = Vector3.new(markerHeight, markerDiameter, markerDiameter)
+		pad.CFrame = CFrame.Angles(0, 0, math.rad(90))
+			+ Vector3.new(spawn.Position.X, spec.FloorY + markerHeight / 2 + 0.02, spawn.Position.Z)
+		pad.Color = Color3.fromHex(Config.UI.EnergyColor)
+		pad.Material = Enum.Material.Neon
+		pad.Transparency = 0.35
+		pad.TopSurface = Enum.SurfaceType.Smooth
+		pad.BottomSurface = Enum.SurfaceType.Smooth
+		pad.Parent = folder
+		pad:SetAttribute(Constants.Attributes.SpawnIndex, spawn.Id)
+		CollectionService:AddTag(pad, Constants.Tags.SpawnPoint)
+	end
+
+	print(
+		"[PulseServer] MapService: GRID 3D 맵 생성 — 구성 파트 "
+			.. tostring(partCount)
+			.. "개(경계벽 "
+			.. tostring(roleCounts["Boundary"] or 0)
+			.. " · 2층 "
+			.. tostring(roleCounts["SecondFloor"] or 0)
+			.. " · 램프 "
+			.. tostring(roleCounts["Ramp"] or 0)
+			.. " · 난간 "
+			.. tostring(roleCounts["Railing"] or 0)
+			.. " · 엄폐물 "
+			.. tostring((roleCounts["Cover"] or 0) + (roleCounts["Barrier"] or 0) + (roleCounts["Pillar"] or 0))
+			.. " · 장식 "
+			.. tostring(roleCounts["Decor"] or 0)
+			.. ") + 스폰 표시 "
+			.. tostring(#spec.SpawnPoints)
+			.. "곳 (Workspace."
+			.. GRID_FOLDER_NAME
+			.. ")"
+	)
+	return partCount
 end
 
 -- ────────────────────────────────────────────────────────────────
@@ -428,6 +578,15 @@ function MapService.getSpawnPoint(index: number): Types.SpawnPointSpec?
 	end
 	local spawn: Types.SpawnPointSpec? = spec.SpawnPoints[index]
 	return spawn
+end
+
+-- 5단계: 스폰 지점 번호(1번부터)의 3D 좌표. 없으면 nil.
+function MapService.getSpawnPosition(index: number): Vector3?
+	local spawn = MapService.getSpawnPoint(index)
+	if spawn == nil then
+		return nil
+	end
+	return Vector3.new(spawn.Position.X, spawn.Position.Y, spawn.Position.Z)
 end
 
 -- 스폰 지점 목록(읽기 전용으로 취급하세요 — 복사본이 아니라 Config 표를 그대로 돌려줍니다).

@@ -17,6 +17,10 @@
 	3단계(v0.3.0-phase3): 펄스 에너지·실드(지속시간/재사용 대기/3D 구체 크기)·
 	충전 구역 A/B/C(라벨·위치·회전 속도·색상)와 실드 버튼/충전 표시용 UI 색·크기를 정비했습니다.
 
+	5단계(v0.5.0-phase5): GRID 3D 경기장 구성 파트(벽·엄폐물·2층·램프·난간·장식), 스폰 8곳 재배치,
+	게임 모드별 처치 점수(KillPoints)·목표 점수 15·경기 시간 3분(180초)·리스폰 시간,
+	매치 카운트다운(3초)·결과 표시 시간·리스폰 최소 적 거리, 로비/결과 UI 색·크기를 추가했습니다.
+
 	4단계(v0.4.0-phase4): 무기 3종(BLASTER · RAPID · CHARGER)의 발사 쿨다운·최소/최대 피해·
 	충전(시간·곡선·이동 배율)·발사 빔 색/굵기, 전투 공통 규칙(확산·명중 반경·충전 단계),
 	점수(처치 점수), 공격 버튼·충전 게이지·처치/방어 알림 색을 추가했습니다.
@@ -42,8 +46,8 @@ local Game: GameInfo = {
 	Platforms = { "Mobile", "PC" },
 }
 
-Config.Version = "0.4.0-phase4"
-Config.Phase = 4
+Config.Version = "0.5.0-phase5"
+Config.Phase = 5
 Config.Game = Game
 
 -- 모든 "행동 요청"(대시·달리기 등)의 1인당 초당 요청 상한.
@@ -354,8 +358,12 @@ type ModeSpec = {
 	RespawnSeconds: number,
 	FriendlyFire: boolean,
 	IsPractice: boolean,
+	KillPoints: number, -- 5단계: 처치 1회당 매치 점수 (점수 목표 ScoreLimit까지)
 }
 
+-- 5단계: 4개 모드 공통 승리 조건 — 경기 시간 3분(180초) · 목표 점수 15점 · 처치 1회 = 1점.
+--   · 목표 점수에 먼저 도달하면 즉시 승리, 시간 종료 시 점수가 높은 쪽 승리, 동점이면 무승부.
+--   · 연습장은 시간·점수 제한 없음(ScoreLimit 0 · TimeLimitSeconds 0 · KillPoints 0), 리스폰 1초.
 local Modes: { [string]: ModeSpec } = {
 	FFA = {
 		Id = "FFA",
@@ -365,25 +373,27 @@ local Modes: { [string]: ModeSpec } = {
 		MaxPlayers = 8,
 		TeamCount = 0,
 		TeamSize = 1,
-		ScoreLimit = 20,
-		TimeLimitSeconds = 300,
-		RespawnSeconds = 3,
-		FriendlyFire = false,
-		IsPractice = false,
-	},
-	Duel = {
-		Id = "Duel",
-		DisplayName = "1대1",
-		Description = "둘만의 정면 승부. 먼저 10점을 가져가면 이깁니다.",
-		MinPlayers = 2,
-		MaxPlayers = 2,
-		TeamCount = 2,
-		TeamSize = 1,
-		ScoreLimit = 10,
+		ScoreLimit = 15,
 		TimeLimitSeconds = 180,
 		RespawnSeconds = 3,
 		FriendlyFire = false,
 		IsPractice = false,
+		KillPoints = 1,
+	},
+	Duel = {
+		Id = "Duel",
+		DisplayName = "1대1",
+		Description = "둘만의 정면 승부. 먼저 15점을 가져가거나 시간 종료 시 앞서면 이깁니다.",
+		MinPlayers = 2,
+		MaxPlayers = 2,
+		TeamCount = 2,
+		TeamSize = 1,
+		ScoreLimit = 15,
+		TimeLimitSeconds = 180,
+		RespawnSeconds = 3,
+		FriendlyFire = false,
+		IsPractice = false,
+		KillPoints = 1,
 	},
 	Duo = {
 		Id = "Duo",
@@ -394,10 +404,11 @@ local Modes: { [string]: ModeSpec } = {
 		TeamCount = 2,
 		TeamSize = 2,
 		ScoreLimit = 15,
-		TimeLimitSeconds = 240,
-		RespawnSeconds = 4,
+		TimeLimitSeconds = 180,
+		RespawnSeconds = 3,
 		FriendlyFire = false,
 		IsPractice = false,
+		KillPoints = 1,
 	},
 	Practice = {
 		Id = "Practice",
@@ -412,12 +423,43 @@ local Modes: { [string]: ModeSpec } = {
 		RespawnSeconds = 1,
 		FriendlyFire = false,
 		IsPractice = true,
+		KillPoints = 0,
 	},
 }
 
 Config.Modes = Modes
 Config.ModeOrder = { "FFA", "Duel", "Duo", "Practice" }
 Config.DefaultMode = "FFA"
+
+-- ────────────────────────────────────────────────────────────────
+-- 4-1. 매치 규칙 (5단계 — 서버 MatchService)
+--    · CountdownSeconds            : 경기 준비 후 카운트다운 시간(초) — 동안 이동 고정
+--    · ResultDisplaySeconds        : 결과 화면 자동 유지 시간(초) — 지나면 로비로 복귀
+--    · RespawnMinEnemyDistance     : 리스폰 위치 선택 시 적과의 최소 권장 거리(studs)
+--                                      (가장 먼 스폰을 고르고 이 거리 이상을 목표로 합니다)
+--    · SpawnMarkerSize/Height      : GRID 스폰 지점 바닥 표시 크기(studs)
+--    · MaxMapParts                 : 모바일 최적화 — GRID 맵 구성 파트 상한
+-- ────────────────────────────────────────────────────────────────
+
+type MatchConfig = {
+	CountdownSeconds: number,
+	ResultDisplaySeconds: number,
+	RespawnMinEnemyDistance: number,
+	SpawnMarkerSize: number,
+	SpawnMarkerHeight: number,
+	MaxMapParts: number,
+}
+
+local Match: MatchConfig = {
+	CountdownSeconds = 3,
+	ResultDisplaySeconds = 10,
+	RespawnMinEnemyDistance = 24,
+	SpawnMarkerSize = 4,
+	SpawnMarkerHeight = 0.2,
+	MaxMapParts = 160,
+}
+
+Config.Match = Match
 
 -- ────────────────────────────────────────────────────────────────
 -- 5. 맵 GRID (첫 번째 맵 메타데이터)
@@ -444,6 +486,18 @@ type SpawnPointSpec = {
 	Position: Vec3,
 }
 
+type MapPartSpec = {
+	Name: string,
+	Role: string, -- "Boundary"|"Cover"|"SecondFloor"|"Ramp"|"Railing"|"Pillar"|"Barrier"|"Decor"
+	Size: Vec3,
+	Position: Vec3,
+	Color: string,
+	Material: string,
+	Rotation: Vec3?, -- 오일러 각(도) — 램프 경사. 없으면 회전 없음
+	Solid: boolean?, -- false면 CanCollide=false 장식(네온 스트립 등), 기본 true
+	Transparency: number?,
+}
+
 type MapSpec = {
 	Id: string,
 	DisplayName: string,
@@ -452,28 +506,39 @@ type MapSpec = {
 	Size: Vec3,
 	FloorY: number,
 	SecondFloorHeight: number,
+	FloorColor: string, -- 5단계: 바닥 색
+	FloorThickness: number, -- 5단계: 바닥 두께(studs) — 윗면이 FloorY
 	Features: { string },
 	EnergyZones: { EnergyZoneSpec },
 	SpawnPoints: { SpawnPointSpec },
+	Parts: { MapPartSpec }, -- 5단계: GRID 3D 구성 파트 (MapService.buildGridMap이 생성)
 }
 
+-- 5단계: GRID 3D 경기장 데이터.
+--   · 좌표: 원점 (0,0,0)이 바닥 윗면 중앙, X 좌우(−80~80) · Z 앞뒤(−56~56) · Y 높이(0~32).
+--   · 구조: 중앙 광장(충전 A) · 좌우 통로(충전 B·C) · 남북 2층 전망대(윗면 Y=14 · 램프 4개) ·
+--     엄폐물(광장 커버 4 · 기둥 6 · 통로 배리어 4 · 측면 크레이트 4) · 외곽 경계벽(높이 26) · 네온 스트립 4.
+--   · 모든 파트는 Anchored · CanCollide(장식 제외) — 벽 너머 공격은 기존 RespectCanCollide 레이캐스트가 막습니다.
+--   · 모바일 최적화: 구성 파트 38개 + 바닥 1 + 스폰 표시 8 + 충전 구역 원판 3 = 약 50개.
 local GRID: MapSpec = {
 	Id = "GRID",
 	DisplayName = "GRID",
-	Description = "중앙 광장과 좌우 통로, 2층 구조와 엄폐물, 펄스 에너지 충전 구역이 있는 소형 경기장",
+	Description = "중앙 광장과 좌우 통로, 2층 전망대와 램프, 엄폐물, 펄스 에너지 충전 구역이 있는 소형 경기장",
 	RecommendedPlayers = { 2, 8 },
 
 	-- 경기장 범위: 가로(X) 160 × 높이(Y) 32 × 세로(Z) 112 studs
 	Size = { X = 160, Y = 32, Z = 112 },
 	FloorY = 0,
-	SecondFloorHeight = 14, -- 2층 바닥 높이
+	FloorThickness = 2,
+	FloorColor = "#1E293B",
+	SecondFloorHeight = 14, -- 2층 바닥 윗면 높이
 
 	Features = { "CenterPlaza", "LeftLane", "RightLane", "SecondFloor", "Cover", "EnergyZones" },
 
 	-- 3단계 충전 구역 3곳 — Label A(중앙) · B(좌) · C(우).
 	--   · 회복량은 구역 안에 있을 때 기본 자동 회복(10/s)에 "합산"됩니다 → A 40/s, B·C 30/s.
 	--   · 좌표는 3단계 테스트 구역(Workspace.PulseTestZone, 96×96 · X/Z −48~48) 안에 들어오도록
-	--     좌우를 ±36으로 두었습니다(기존 ±56은 테스트 구역 바닥 밖이라 실제로 들어가 볼 수 없었음).
+	--     좌우를 ±36으로 두었습니다.
 	--   · Height 10: 캐릭터가 구역 안에서 점프해도(최대 약 6.4 studs) 판정이 끊기지 않게.
 	EnergyZones = {
 		{
@@ -509,15 +574,81 @@ local GRID: MapSpec = {
 	},
 
 	-- 스폰 지점 8곳: 최대 인원(개인전 8명)을 수용합니다.
+	--   5단계: 서로 멀리 떨어진 순서로 재배치 — (1,2) 반대편 모서리 · (3,4) 반대편 모서리 ·
+	--   (5,6) 남북 중앙 · (7,8) 동서 중앙. 스폰이 적 시야 바로 앞이 아니게 분산되며,
+	--   매치 시작 시 참가자 순서대로 1번부터 배정합니다(2명이면 1·2번 = 가장 먼 두 곳).
 	SpawnPoints = {
 		{ Id = 1, Position = { X = -64, Y = 4, Z = -40 } },
-		{ Id = 2, Position = { X = 64, Y = 4, Z = -40 } },
-		{ Id = 3, Position = { X = -64, Y = 4, Z = 40 } },
-		{ Id = 4, Position = { X = 64, Y = 4, Z = 40 } },
-		{ Id = 5, Position = { X = -64, Y = 4, Z = 0 } },
-		{ Id = 6, Position = { X = 64, Y = 4, Z = 0 } },
-		{ Id = 7, Position = { X = 0, Y = 4, Z = -46 } },
-		{ Id = 8, Position = { X = 0, Y = 4, Z = 46 } },
+		{ Id = 2, Position = { X = 64, Y = 4, Z = 40 } },
+		{ Id = 3, Position = { X = 64, Y = 4, Z = -40 } },
+		{ Id = 4, Position = { X = -64, Y = 4, Z = 40 } },
+		{ Id = 5, Position = { X = 0, Y = 4, Z = -32 } },
+		{ Id = 6, Position = { X = 0, Y = 4, Z = 32 } },
+		{ Id = 7, Position = { X = -64, Y = 4, Z = 0 } },
+		{ Id = 8, Position = { X = 64, Y = 4, Z = 0 } },
+	},
+
+	-- 5단계: GRID 3D 구성 파트 (PULSE 색: 시안 #22D3EE · 보라 #A78BFA · 주황 #F59E0B 계열)
+	Parts = {
+		-- ── 경계벽 4 (높이 26 — 2층에서도 넘어갈 수 없음 · 맵 밖 이탈 방지) ──
+		{ Name = "Boundary_North", Role = "Boundary", Size = { X = 160, Y = 26, Z = 2 }, Position = { X = 0, Y = 13, Z = -55 }, Color = "#0F172A", Material = "Concrete" },
+		{ Name = "Boundary_South", Role = "Boundary", Size = { X = 160, Y = 26, Z = 2 }, Position = { X = 0, Y = 13, Z = 55 }, Color = "#0F172A", Material = "Concrete" },
+		{ Name = "Boundary_West", Role = "Boundary", Size = { X = 2, Y = 26, Z = 112 }, Position = { X = -79, Y = 13, Z = 0 }, Color = "#0F172A", Material = "Concrete" },
+		{ Name = "Boundary_East", Role = "Boundary", Size = { X = 2, Y = 26, Z = 112 }, Position = { X = 79, Y = 13, Z = 0 }, Color = "#0F172A", Material = "Concrete" },
+
+		-- ── 2층 전망대 2 (남북 · 윗면 Y=14 · 폭 16 · 길이 88) ──
+		{ Name = "SecondFloor_North", Role = "SecondFloor", Size = { X = 88, Y = 1, Z = 16 }, Position = { X = 0, Y = 13.5, Z = -46 }, Color = "#1E3A5F", Material = "SmoothPlastic" },
+		{ Name = "SecondFloor_South", Role = "SecondFloor", Size = { X = 88, Y = 1, Z = 16 }, Position = { X = 0, Y = 13.5, Z = 46 }, Color = "#1E3A5F", Material = "SmoothPlastic" },
+
+		-- ── 2층 램프 4 (폭 8 · 수평 24 studs로 14 상승 ≈ 30.26°) ──
+		{ Name = "Ramp_NorthWest", Role = "Ramp", Size = { X = 8, Y = 1, Z = 27.8 }, Position = { X = -28, Y = 6.6, Z = -26 }, Rotation = { X = 30.26, Y = 0, Z = 0 }, Color = "#334155", Material = "SmoothPlastic" },
+		{ Name = "Ramp_NorthEast", Role = "Ramp", Size = { X = 8, Y = 1, Z = 27.8 }, Position = { X = 28, Y = 6.6, Z = -26 }, Rotation = { X = 30.26, Y = 0, Z = 0 }, Color = "#334155", Material = "SmoothPlastic" },
+		{ Name = "Ramp_SouthWest", Role = "Ramp", Size = { X = 8, Y = 1, Z = 27.8 }, Position = { X = -28, Y = 6.6, Z = 26 }, Rotation = { X = -30.26, Y = 0, Z = 0 }, Color = "#334155", Material = "SmoothPlastic" },
+		{ Name = "Ramp_SouthEast", Role = "Ramp", Size = { X = 8, Y = 1, Z = 27.8 }, Position = { X = 28, Y = 6.6, Z = 26 }, Rotation = { X = -30.26, Y = 0, Z = 0 }, Color = "#334155", Material = "SmoothPlastic" },
+
+		-- ── 2층 난간 10 (높이 3 · 램프 입구는 비워 둠 · 추락 방지) ──
+		{ Name = "Railing_NorthLeft", Role = "Railing", Size = { X = 11, Y = 3, Z = 1 }, Position = { X = -38.5, Y = 15.5, Z = -37.5 }, Color = "#0E7490", Material = "SmoothPlastic" },
+		{ Name = "Railing_NorthMid", Role = "Railing", Size = { X = 46, Y = 3, Z = 1 }, Position = { X = 0, Y = 15.5, Z = -37.5 }, Color = "#0E7490", Material = "SmoothPlastic" },
+		{ Name = "Railing_NorthRight", Role = "Railing", Size = { X = 11, Y = 3, Z = 1 }, Position = { X = 38.5, Y = 15.5, Z = -37.5 }, Color = "#0E7490", Material = "SmoothPlastic" },
+		{ Name = "Railing_NorthWest", Role = "Railing", Size = { X = 1, Y = 3, Z = 16 }, Position = { X = -44, Y = 15.5, Z = -46 }, Color = "#0E7490", Material = "SmoothPlastic" },
+		{ Name = "Railing_NorthEast", Role = "Railing", Size = { X = 1, Y = 3, Z = 16 }, Position = { X = 44, Y = 15.5, Z = -46 }, Color = "#0E7490", Material = "SmoothPlastic" },
+		{ Name = "Railing_SouthLeft", Role = "Railing", Size = { X = 11, Y = 3, Z = 1 }, Position = { X = -38.5, Y = 15.5, Z = 37.5 }, Color = "#0E7490", Material = "SmoothPlastic" },
+		{ Name = "Railing_SouthMid", Role = "Railing", Size = { X = 46, Y = 3, Z = 1 }, Position = { X = 0, Y = 15.5, Z = 37.5 }, Color = "#0E7490", Material = "SmoothPlastic" },
+		{ Name = "Railing_SouthRight", Role = "Railing", Size = { X = 11, Y = 3, Z = 1 }, Position = { X = 38.5, Y = 15.5, Z = 37.5 }, Color = "#0E7490", Material = "SmoothPlastic" },
+		{ Name = "Railing_SouthWest", Role = "Railing", Size = { X = 1, Y = 3, Z = 16 }, Position = { X = -44, Y = 15.5, Z = 46 }, Color = "#0E7490", Material = "SmoothPlastic" },
+		{ Name = "Railing_SouthEast", Role = "Railing", Size = { X = 1, Y = 3, Z = 16 }, Position = { X = 44, Y = 15.5, Z = 46 }, Color = "#0E7490", Material = "SmoothPlastic" },
+
+		-- ── 중앙 광장 엄폐물 4 (낮은 커버 · 점프로 넘을 수 있음 · 충전 구역 A 바깥) ──
+		{ Name = "Cover_PlazaNW", Role = "Cover", Size = { X = 5, Y = 3, Z = 5 }, Position = { X = -19, Y = 1.5, Z = -19 }, Color = "#0E7490", Material = "SmoothPlastic" },
+		{ Name = "Cover_PlazaNE", Role = "Cover", Size = { X = 5, Y = 3, Z = 5 }, Position = { X = 19, Y = 1.5, Z = -19 }, Color = "#0E7490", Material = "SmoothPlastic" },
+		{ Name = "Cover_PlazaSW", Role = "Cover", Size = { X = 5, Y = 3, Z = 5 }, Position = { X = -19, Y = 1.5, Z = 19 }, Color = "#0E7490", Material = "SmoothPlastic" },
+		{ Name = "Cover_PlazaSE", Role = "Cover", Size = { X = 5, Y = 3, Z = 5 }, Position = { X = 19, Y = 1.5, Z = 19 }, Color = "#0E7490", Material = "SmoothPlastic" },
+
+		-- ── 좌우 통로 배리어 4 (좌 = 보라 · 우 = 주황 · 충전 구역 B/C 바깥) ──
+		{ Name = "Barrier_LeftNorth", Role = "Barrier", Size = { X = 6, Y = 3, Z = 2 }, Position = { X = -36, Y = 1.5, Z = -24 }, Color = "#A78BFA", Material = "SmoothPlastic" },
+		{ Name = "Barrier_LeftSouth", Role = "Barrier", Size = { X = 6, Y = 3, Z = 2 }, Position = { X = -36, Y = 1.5, Z = 24 }, Color = "#A78BFA", Material = "SmoothPlastic" },
+		{ Name = "Barrier_RightNorth", Role = "Barrier", Size = { X = 6, Y = 3, Z = 2 }, Position = { X = 36, Y = 1.5, Z = -24 }, Color = "#F59E0B", Material = "SmoothPlastic" },
+		{ Name = "Barrier_RightSouth", Role = "Barrier", Size = { X = 6, Y = 3, Z = 2 }, Position = { X = 36, Y = 1.5, Z = 24 }, Color = "#F59E0B", Material = "SmoothPlastic" },
+
+		-- ── 기둥 엄폐물 6 (높이 8 — 시야 차단 · 통로와 모서리 사이) ──
+		{ Name = "Pillar_WestNorth", Role = "Pillar", Size = { X = 4, Y = 8, Z = 4 }, Position = { X = -48, Y = 4, Z = -24 }, Color = "#334155", Material = "Concrete" },
+		{ Name = "Pillar_WestMid", Role = "Pillar", Size = { X = 4, Y = 8, Z = 4 }, Position = { X = -48, Y = 4, Z = 0 }, Color = "#334155", Material = "Concrete" },
+		{ Name = "Pillar_WestSouth", Role = "Pillar", Size = { X = 4, Y = 8, Z = 4 }, Position = { X = -48, Y = 4, Z = 24 }, Color = "#334155", Material = "Concrete" },
+		{ Name = "Pillar_EastNorth", Role = "Pillar", Size = { X = 4, Y = 8, Z = 4 }, Position = { X = 48, Y = 4, Z = -24 }, Color = "#334155", Material = "Concrete" },
+		{ Name = "Pillar_EastMid", Role = "Pillar", Size = { X = 4, Y = 8, Z = 4 }, Position = { X = 48, Y = 4, Z = 0 }, Color = "#334155", Material = "Concrete" },
+		{ Name = "Pillar_EastSouth", Role = "Pillar", Size = { X = 4, Y = 8, Z = 4 }, Position = { X = 48, Y = 4, Z = 24 }, Color = "#334155", Material = "Concrete" },
+
+		-- ── 측면 크레이트 4 (스폰 근처 엄폐물 · 스폰에서 16 studs 이상) ──
+		{ Name = "Cover_WestNorth", Role = "Cover", Size = { X = 6, Y = 3, Z = 4 }, Position = { X = -64, Y = 1.5, Z = -24 }, Color = "#334155", Material = "SmoothPlastic" },
+		{ Name = "Cover_WestSouth", Role = "Cover", Size = { X = 6, Y = 3, Z = 4 }, Position = { X = -64, Y = 1.5, Z = 24 }, Color = "#334155", Material = "SmoothPlastic" },
+		{ Name = "Cover_EastNorth", Role = "Cover", Size = { X = 6, Y = 3, Z = 4 }, Position = { X = 64, Y = 1.5, Z = -24 }, Color = "#334155", Material = "SmoothPlastic" },
+		{ Name = "Cover_EastSouth", Role = "Cover", Size = { X = 6, Y = 3, Z = 4 }, Position = { X = 64, Y = 1.5, Z = 24 }, Color = "#334155", Material = "SmoothPlastic" },
+
+		-- ── 네온 장식 스트립 4 (경계벽 안쪽 발치 · CanCollide=false · 레이캐스트/대시에 영향 없음) ──
+		{ Name = "Neon_North", Role = "Decor", Size = { X = 154, Y = 0.5, Z = 0.3 }, Position = { X = 0, Y = 0.4, Z = -53.8 }, Color = "#22D3EE", Material = "Neon", Solid = false, Transparency = 0.15 },
+		{ Name = "Neon_South", Role = "Decor", Size = { X = 154, Y = 0.5, Z = 0.3 }, Position = { X = 0, Y = 0.4, Z = 53.8 }, Color = "#22D3EE", Material = "Neon", Solid = false, Transparency = 0.15 },
+		{ Name = "Neon_West", Role = "Decor", Size = { X = 0.3, Y = 0.5, Z = 106 }, Position = { X = -77.8, Y = 0.4, Z = 0 }, Color = "#22D3EE", Material = "Neon", Solid = false, Transparency = 0.15 },
+		{ Name = "Neon_East", Role = "Decor", Size = { X = 0.3, Y = 0.5, Z = 106 }, Position = { X = 77.8, Y = 0.4, Z = 0 }, Color = "#22D3EE", Material = "Neon", Solid = false, Transparency = 0.15 },
 	},
 }
 
@@ -528,6 +659,11 @@ local Maps: { [string]: MapSpec } = {
 Config.Maps = Maps
 Config.MapOrder = { "GRID" }
 Config.DefaultMap = "GRID"
+
+-- 5단계: Config.Map 은 기본 맵(GRID)의 치수·스폰·충전 구역·맵 이름·구성 파트를 가리킵니다.
+Config.Map = Maps[Config.DefaultMap]
+Config.MapPartRoles = { "Boundary", "Cover", "SecondFloor", "Ramp", "Railing", "Pillar", "Barrier", "Decor" }
+Config.MapMaterials = { "Concrete", "SmoothPlastic", "Plastic", "Metal", "Neon" }
 
 -- ────────────────────────────────────────────────────────────────
 -- 5-1. 2단계 테스트용 구역 (GRID 전체 맵 본구현 전, 벽·장애물 충돌 테스트 전용)
@@ -682,6 +818,18 @@ type UIConfig = {
 	WeaponChipWidth: number,
 	WeaponChipHeight: number,
 	WeaponChipActiveColor: string,
+	-- 5단계: 매치 HUD · 로비 · 결과 UI
+	MatchInfoWidth: number,
+	MatchInfoHeight: number,
+	CountdownTextSize: number,
+	LobbyButtonColor: string,
+	LobbyButtonSecondaryColor: string,
+	LobbySelectedColor: string,
+	LobbyPanelColor: string,
+	ResultWinColor: string,
+	ResultLoseColor: string,
+	ResultDrawColor: string,
+	ResultRowHeight: number,
 }
 
 local UI: UIConfig = {
@@ -725,9 +873,21 @@ local UI: UIConfig = {
 	ShieldDefendColor = "#34D399", -- 방어자: "공격 방어!" 알림 색
 	ScoreColor = "#F8FAFC", -- 처치·사망·점수 기록 글자 색
 	HitMarkerColor = "#FDE047", -- 명중(히트마커) 표시 색
-	WeaponChipWidth = 78, -- 모바일 무기 칩 너비(px)
+	WeaponChipWidth = 72, -- 모바일 무기 칩 너비(px) — 5단계: 가운데 에너지 바와 겹치지 않게 78→72
 	WeaponChipHeight = 30, -- 모바일 무기 칩 높이(px)
 	WeaponChipActiveColor = "#22D3EE", -- 현재 장착 무기 칩 강조 색
+	-- 5단계: 매치 HUD(왼쪽 위 모드·시간·점수 줄) · 카운트다운 · 로비/결과 버튼·패널
+	MatchInfoWidth = 240, -- 매치 정보 줄 너비(px)
+	MatchInfoHeight = 20, -- 매치 정보 줄 높이(px)
+	CountdownTextSize = 64, -- 카운트다운 숫자 크기(px)
+	LobbyButtonColor = "#22D3EE", -- 로비 PLAY 버튼
+	LobbyButtonSecondaryColor = "#334155", -- 모드 버튼·보조 버튼
+	LobbySelectedColor = "#A78BFA", -- 선택된 모드 강조
+	LobbyPanelColor = "#0F172A", -- 로비/결과 패널 바탕
+	ResultWinColor = "#34D399", -- 결과: 승리 (확인색과 같은 계열)
+	ResultLoseColor = "#F43F5E", -- 결과: 패배
+	ResultDrawColor = "#F59E0B", -- 결과: 무승부
+	ResultRowHeight = 22, -- 결과 점수표 한 줄 높이(px)
 }
 
 Config.UI = UI
@@ -1036,11 +1196,15 @@ function Config.validate(): (boolean, { string })
 			check(spec.MaxPlayers == spec.TeamCount * spec.TeamSize, "모드 " .. modeId .. ": MaxPlayers는 TeamCount × TeamSize여야 합니다.")
 		end
 		check(isPositive(spec.RespawnSeconds), "모드 " .. modeId .. ": RespawnSeconds는 양수여야 합니다.")
+		check(spec.KillPoints >= 0, "모드 " .. modeId .. ": KillPoints는 0 이상이어야 합니다.")
+		check(type(spec.FriendlyFire) == "boolean", "모드 " .. modeId .. ": FriendlyFire는 boolean이어야 합니다.")
 		if spec.IsPractice then
 			check(spec.ScoreLimit == 0 and spec.TimeLimitSeconds == 0, "모드 " .. modeId .. ": 연습장은 점수·시간 제한이 0이어야 합니다.")
+			check(spec.KillPoints == 0, "모드 " .. modeId .. ": 연습장은 점수 판정이 없으므로 KillPoints가 0이어야 합니다.")
 		else
 			check(isPositive(spec.ScoreLimit), "모드 " .. modeId .. ": ScoreLimit는 양수여야 합니다.")
 			check(isPositive(spec.TimeLimitSeconds), "모드 " .. modeId .. ": TimeLimitSeconds는 양수여야 합니다.")
+			check(isPositive(spec.KillPoints), "모드 " .. modeId .. ": KillPoints는 양수여야 합니다.")
 		end
 	end
 	check(Modes[Config.DefaultMode] ~= nil, "DefaultMode가 Modes에 없습니다: " .. tostring(Config.DefaultMode))
@@ -1077,6 +1241,78 @@ function Config.validate(): (boolean, { string })
 		end
 	end
 	check(Maps[Config.DefaultMap] ~= nil, "DefaultMap이 Maps에 없습니다: " .. tostring(Config.DefaultMap))
+
+	-- 5단계: 매치 규칙 (Config.Match)
+	check(isPositive(Match.CountdownSeconds) and Match.CountdownSeconds >= 1 and Match.CountdownSeconds <= 10, "Match.CountdownSeconds는 1~10초여야 합니다.")
+	check(Match.ResultDisplaySeconds >= 0, "Match.ResultDisplaySeconds는 0 이상이어야 합니다.")
+	check(Match.RespawnMinEnemyDistance >= 0, "Match.RespawnMinEnemyDistance는 0 이상이어야 합니다.")
+	check(isPositive(Match.SpawnMarkerSize) and isPositive(Match.SpawnMarkerHeight), "Match 스폰 표시 크기는 양수여야 합니다.")
+	check(isPositive(Match.MaxMapParts) and Match.MaxMapParts >= 10, "Match.MaxMapParts는 10 이상이어야 합니다.")
+
+	-- 5단계: GRID 3D 맵 구성 파트 (Config.Maps[id].Parts)
+	local validMapRoles: { [string]: boolean } = {}
+	for _, roleName in Config.MapPartRoles do
+		validMapRoles[roleName] = true
+	end
+	local validMapMaterials: { [string]: boolean } = {}
+	for _, materialName in Config.MapMaterials do
+		validMapMaterials[materialName] = true
+	end
+	for mapId, spec in Maps do
+		checkHexColor(issues, "맵 " .. mapId .. " FloorColor", spec.FloorColor)
+		check(isPositive(spec.FloorThickness), "맵 " .. mapId .. ": FloorThickness는 양수여야 합니다.")
+		check(#spec.Parts >= 10, "맵 " .. mapId .. ": 구성 파트가 최소 10개 필요합니다.")
+		check(#spec.Parts <= Match.MaxMapParts, "맵 " .. mapId .. ": 구성 파트가 상한(" .. tostring(Match.MaxMapParts) .. ")을 넘습니다(모바일 최적화).")
+		local partRoleCounts: { [string]: number } = {}
+		local partNameSet: { [string]: boolean } = {}
+		for _, part in spec.Parts do
+			check(#part.Name > 0 and not partNameSet[part.Name], "맵 " .. mapId .. " 파트 이름이 비었거나 중복됩니다: " .. tostring(part.Name))
+			partNameSet[part.Name] = true
+			check(validMapRoles[part.Role] == true, "맵 " .. mapId .. " 파트 " .. part.Name .. ": 알 수 없는 Role " .. tostring(part.Role))
+			partRoleCounts[part.Role] = (partRoleCounts[part.Role] or 0) + 1
+			check(validMapMaterials[part.Material] == true, "맵 " .. mapId .. " 파트 " .. part.Name .. ": 허용되지 않은 Material " .. tostring(part.Material))
+			checkHexColor(issues, "맵 " .. mapId .. " 파트 " .. part.Name .. " Color", part.Color)
+			check(isPositive(part.Size.X) and isPositive(part.Size.Y) and isPositive(part.Size.Z), "맵 " .. mapId .. " 파트 " .. part.Name .. ": Size는 양수여야 합니다.")
+			check(math.abs(part.Position.X) <= spec.Size.X / 2 and math.abs(part.Position.Z) <= spec.Size.Z / 2, "맵 " .. mapId .. " 파트 " .. part.Name .. ": X·Z가 경기장 밖입니다.")
+			check(part.Position.Y >= spec.FloorY and part.Position.Y <= spec.FloorY + spec.Size.Y, "맵 " .. mapId .. " 파트 " .. part.Name .. ": Y가 경기장 높이 밖입니다.")
+			if part.Transparency ~= nil then
+				check(part.Transparency >= 0 and part.Transparency <= 1, "맵 " .. mapId .. " 파트 " .. part.Name .. ": Transparency는 0~1이어야 합니다.")
+			end
+			if part.Rotation ~= nil then
+				check(
+					part.Rotation.X == part.Rotation.X and part.Rotation.Y == part.Rotation.Y and part.Rotation.Z == part.Rotation.Z,
+					"맵 " .. mapId .. " 파트 " .. part.Name .. ": Rotation에 NaN이 있습니다."
+				)
+			else
+				-- 회전 없는 파트는 경기장 안에 완전히 들어와야 합니다.
+				check(math.abs(part.Position.X) + part.Size.X / 2 <= spec.Size.X / 2 + 1e-6, "맵 " .. mapId .. " 파트 " .. part.Name .. ": X 크기가 경기장을 넘습니다.")
+				check(math.abs(part.Position.Z) + part.Size.Z / 2 <= spec.Size.Z / 2 + 1e-6, "맵 " .. mapId .. " 파트 " .. part.Name .. ": Z 크기가 경기장을 넘습니다.")
+				check(part.Position.Y + part.Size.Y / 2 <= spec.FloorY + spec.Size.Y + 1e-6, "맵 " .. mapId .. " 파트 " .. part.Name .. ": 높이가 경기장을 넘습니다.")
+			end
+			-- 엄폐물·기둥·배리어는 단단해야 합니다(CanCollide · 레이캐스트로 공격 차단).
+			if part.Role == "Cover" or part.Role == "Pillar" or part.Role == "Barrier" then
+				check(part.Solid ~= false, "맵 " .. mapId .. " 파트 " .. part.Name .. ": 엄폐물은 Solid여야 합니다.")
+			end
+		end
+		check((partRoleCounts["Boundary"] or 0) >= 4, "맵 " .. mapId .. ": 외곽 경계벽 4개가 필요합니다.")
+		check((partRoleCounts["SecondFloor"] or 0) >= 1, "맵 " .. mapId .. ": 2층 구조가 필요합니다.")
+		check((partRoleCounts["Ramp"] or 0) >= 1, "맵 " .. mapId .. ": 2층 램프·계단이 필요합니다.")
+		check((partRoleCounts["Cover"] or 0) >= 2, "맵 " .. mapId .. ": 엄폐물이 최소 2개 필요합니다.")
+		check((partRoleCounts["Railing"] or 0) >= 1, "맵 " .. mapId .. ": 2층 난간(추락 방지)이 필요합니다.")
+		-- 스폰 지점이 단단한 파트 안에 파묻히지 않았는지 검사합니다.
+		for _, spawn in spec.SpawnPoints do
+			for _, part in spec.Parts do
+				if part.Solid ~= false and part.Role ~= "Railing" then
+					local insideX = math.abs(spawn.Position.X - part.Position.X) < part.Size.X / 2 + 1
+					local insideZ = math.abs(spawn.Position.Z - part.Position.Z) < part.Size.Z / 2 + 1
+					local partBottom = part.Position.Y - part.Size.Y / 2
+					local partTop = part.Position.Y + part.Size.Y / 2
+					local insideY = spawn.Position.Y + 3 > partBottom and spawn.Position.Y - 3 < partTop
+					check(not (insideX and insideZ and insideY), "맵 " .. mapId .. " 스폰 " .. tostring(spawn.Id) .. "이 파트 " .. part.Name .. " 안에 파묻혀 있습니다.")
+				end
+			end
+		end
+	end
 
 	-- 3단계: GRID 충전 구역 3곳의 라벨(A 중앙 · B 좌 · C 우)과 회복량 매핑
 	local defaultMapSpec: MapSpec? = Maps[Config.DefaultMap]
@@ -1171,6 +1407,18 @@ function Config.validate(): (boolean, { string })
 	checkHexColor(issues, "UI.WeaponChipActiveColor", UI.WeaponChipActiveColor)
 	check(isPositive(UI.ChargeGaugeWidth) and isPositive(UI.ChargeGaugeHeight), "UI 충전 게이지 크기는 양수여야 합니다.")
 	check(isPositive(UI.WeaponChipWidth) and isPositive(UI.WeaponChipHeight), "UI 무기 칩 크기는 양수여야 합니다.")
+	-- 5단계: 매치 HUD · 로비 · 결과 UI
+	checkHexColor(issues, "UI.LobbyButtonColor", UI.LobbyButtonColor)
+	checkHexColor(issues, "UI.LobbyButtonSecondaryColor", UI.LobbyButtonSecondaryColor)
+	checkHexColor(issues, "UI.LobbySelectedColor", UI.LobbySelectedColor)
+	checkHexColor(issues, "UI.LobbyPanelColor", UI.LobbyPanelColor)
+	checkHexColor(issues, "UI.ResultWinColor", UI.ResultWinColor)
+	checkHexColor(issues, "UI.ResultLoseColor", UI.ResultLoseColor)
+	checkHexColor(issues, "UI.ResultDrawColor", UI.ResultDrawColor)
+	check(isPositive(UI.MatchInfoWidth) and isPositive(UI.MatchInfoHeight), "UI 매치 정보 줄 크기는 양수여야 합니다.")
+	check(isPositive(UI.CountdownTextSize), "UI.CountdownTextSize는 양수여야 합니다.")
+	check(isPositive(UI.ResultRowHeight), "UI.ResultRowHeight는 양수여야 합니다.")
+	check(UI.ResultWinColor ~= UI.ResultLoseColor and UI.ResultWinColor ~= UI.ResultDrawColor and UI.ResultLoseColor ~= UI.ResultDrawColor, "결과 승리·패배·무승부 색이 서로 구분됩니다.")
 	check(UI.FireButtonColor ~= UI.JumpButtonColor and UI.FireButtonColor ~= UI.DashButtonColor and UI.FireButtonColor ~= UI.ShieldButtonColor, "공격 버튼 색이 점프·대시·실드 버튼과 구분됩니다.")
 	check(UI.ShieldBlockedColor ~= UI.ShieldDefendColor, "공격자 실드 차단 알림 색과 방어자 방어 알림 색이 구분됩니다.")
 	check(UI.KillFeedColor ~= UI.DeathFeedColor, "처치 알림 색과 사망 알림 색이 구분됩니다.")
