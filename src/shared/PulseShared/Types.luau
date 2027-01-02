@@ -398,4 +398,86 @@ export type ProfileData = {
 	Settings: ProfileSettings,
 }
 
+-- ────────────────────────────────────────────────────────────────
+-- 6단계: 사운드 · 애니메이션 · 연출 · 로비 무대 설정 구조 (Config와 같은 모양)
+-- ────────────────────────────────────────────────────────────────
+
+export type SoundSpec = {
+	SoundId: string, -- "" = 미연결(재생 건너뜀) · "rbxassetid://숫자" 또는 "rbxasset://경로"
+	Volume: number, -- 0~1
+	Cooldown: number, -- 같은 소리 최소 재생 간격(초)
+	Looped: boolean?,
+}
+
+export type SoundSettings = {
+	MasterVolume: number,
+	SfxVolume: number,
+	MusicVolume: number,
+	MaxInstancesPerKey: number,
+}
+
+export type AnimationsConfig = {
+	UseDefaultAnimate: boolean,
+	FadeTime: number,
+	Idle: string,
+	Walk: string,
+	Run: string,
+	Jump: string,
+	Fall: string,
+	Land: string,
+	Dash: string,
+	Shield: string,
+	Fire: string,
+	Hit: string,
+	Respawn: string,
+}
+
+export type EffectsConfig = {
+	MaxActiveParts: number,
+	PoolPartBudget: number,
+	CutoffDistance: number,
+	DashAfterimageCount: number,
+	DashAfterimageLifetime: number,
+	DashAfterimageInterval: number,
+	RingExpansionScale: number,
+	RapidCameraShake: boolean,
+	ChargeGlowMinSize: number,
+	ChargeGlowMaxSize: number,
+	ChargeGlowDistance: number,
+	ShieldRingDiameter: number,
+	ShieldEndRingLifetime: number,
+	HitFlashColor: string,
+	HitFlashDuration: number,
+	HitFlashTransparency: number,
+	LandingRingLifetime: number,
+	RespawnRingLifetime: number,
+	ZonePulseLifetime: number,
+}
+
+export type LobbySpot = { X: number, Z: number }
+
+export type LobbyStagePart = {
+	Name: string,
+	Role: string,
+	Shape: string,
+	Size: Vec3,
+	Position: Vec3,
+	Color: string,
+	Material: string,
+	Transparency: number?,
+	Rotation: Vec3?,
+}
+
+export type LobbyConfig = {
+	Center: Vec3,
+	PlatformRadius: number,
+	CameraPosition: Vec3,
+	CameraLookAt: Vec3,
+	Spots: { LobbySpot },
+	MaxStageParts: number,
+	StageParts: { LobbyStagePart },
+	LightColor: string,
+	MaxPlayersDisplayed: number,
+}
+
 return Types

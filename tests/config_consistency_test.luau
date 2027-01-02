@@ -369,8 +369,8 @@ check(Constants.Limits.ActionBurstCapacity == Config.Input.MaxActionsPerSecond, 
 
 -- ────────────────────────────── 9) 2단계 이동 · 대시 ──────────────────────────────
 print("[9] 2단계 이동(Movement) · 펄스 대시(Dash)")
-checkEqual(Config.Phase, 5, "Config.Phase")
-checkEqual(Config.Version, "0.5.0-phase5", "Config.Version")
+checkEqual(Config.Phase, 6, "Config.Phase")
+checkEqual(Config.Version, "0.6.0-phase6", "Config.Version")
 checkEqual(Constants.Version, Config.Version, "Constants.Version = Config.Version")
 
 local movement = Config.Movement
@@ -536,7 +536,7 @@ check(Constants.Attributes.ShieldRemaining == "Pulse_ShieldRemaining" and Consta
 check(Constants.Attributes.ShieldVisual == "Pulse_ShieldVisual" and Constants.Tags.ShieldVisual == "Pulse_ShieldVisual", "실드 3D 구체 속성·태그 키")
 check(Constants.Attributes.PulseColor == "Pulse_PulseColor", "플레이어 펄스 색 속성 키")
 check(Constants.Tags.EnergyZone == "Pulse_EnergyZone", "충전 구역 태그 키")
-checkEqual(Constants.Version, "0.5.0-phase5", "Constants.Version (5단계)")
+checkEqual(Constants.Version, "0.6.0-phase6", "Constants.Version (6단계)")
 
 -- ──────────── 12) 4단계 무기 3종 · 전투 · 점수 · 조작/UI ────────────
 print("[12] 4단계 무기 3종 · 전투 규칙 · 점수 · 조작/UI")
@@ -687,6 +687,56 @@ check(isHex(Config.UI.LobbyButtonColor) and isHex(Config.UI.LobbyPanelColor) and
 check(isHex(Config.UI.ResultWinColor) and isHex(Config.UI.ResultLoseColor) and isHex(Config.UI.ResultDrawColor), "결과 UI 색 #RRGGBB")
 check(Constants.Attributes.MapPartRole == "Pulse_MapPartRole" and Constants.Attributes.MatchScore == "Pulse_MatchScore", "5단계 속성 키")
 check(Constants.Tags.GridMap == "Pulse_GridMap" and Constants.Tags.MapPart == "Pulse_MapPart", "5단계 태그 키")
+
+-- ──────────── 14) 6단계 완성도 · 플레이 경험 설정 (사운드 · 애니메이션 · 연출 · 로비 무대) ────────────
+print("[14] 6단계 사운드 · 애니메이션 · 연출 · 로비 3D 무대")
+check(Config.Phase == 6, "Config.Phase = 6")
+checkEqual(Config.Version, "0.6.0-phase6", "6단계 Config.Version")
+checkEqual(Constants.Version, Config.Version, "Constants.Version = Config.Version (6단계)")
+check(#Config.SoundKeys >= 15, "Config.SoundKeys 15개 이상 (" .. tostring(#Config.SoundKeys) .. ")")
+local emptySoundIds = true
+for _, soundKey in Config.SoundKeys do
+	local soundSpec = Config.Sounds[soundKey]
+	check(soundSpec ~= nil, "Config.Sounds[" .. soundKey .. "] 존재")
+	if soundSpec ~= nil then
+		check(type(soundSpec.SoundId) == "string" and soundSpec.SoundId == "", "SoundId 기본 빈 값 (지어낸 에셋 없음): " .. soundKey)
+		if soundSpec.SoundId ~= "" then
+			emptySoundIds = false
+		end
+		check(soundSpec.Volume >= 0 and soundSpec.Volume <= 1, "Volume 0~1: " .. soundKey)
+		check(soundSpec.Cooldown >= 0, "Cooldown 0 이상: " .. soundKey)
+	end
+end
+check(emptySoundIds, "모든 사운드 SoundId 기본 빈 문자열 (권한 불명 외부 음원 없음)")
+for _, weaponId in Config.WeaponOrder do
+	check(Config.Sounds["Fire_" .. weaponId] ~= nil, "무기별 발사음 키 Fire_" .. weaponId)
+end
+check(Config.Sounds.Countdown ~= nil and Config.Sounds.MatchStart ~= nil and Config.Sounds.Victory ~= nil and Config.Sounds.Defeat ~= nil, "카운트다운·시작·승리/패배 키 존재")
+check(Config.Sounds.LobbyBGM ~= nil and Config.Sounds.LobbyBGM.Looped == true, "LobbyBGM 반복 재생")
+check(Config.SoundSettings.MasterVolume >= 0 and Config.SoundSettings.MasterVolume <= 1, "SoundSettings.MasterVolume 0~1")
+check(Config.SoundSettings.MaxInstancesPerKey >= 1 and Config.SoundSettings.MaxInstancesPerKey <= 4, "MaxInstancesPerKey 1~4 (겹침 방지 풀)")
+local animAllEmpty = true
+for _, animKey in Config.AnimationKeys do
+	check(type(Config.Animations[animKey]) == "string", "Animations." .. animKey .. " 문자열")
+	if Config.Animations[animKey] ~= "" then
+		animAllEmpty = false
+	end
+end
+check(animAllEmpty, "Config.Animations 기본 전부 빈 문자열 (에셋 ID 지어내지 않음)")
+check(Config.Animations.UseDefaultAnimate == true, "기본 Animate 스크립트 유지")
+check(Config.Effects.RapidCameraShake == false, "RAPID 연사 중 카메라 흔들림 금지")
+check(Config.Effects.MaxActiveParts > 0 and Config.Effects.MaxActiveParts <= 80, "이펙트 활성 상한 (모바일 보호)")
+check(Config.Effects.CutoffDistance >= 80, "먼 이펙트 컷오프 거리")
+check(Config.Effects.DashAfterimageCount >= 1, "대시 잔상 개수")
+check(isHex(Config.Effects.HitFlashColor), "피격 플래시 색 #RRGGBB")
+check(Config.Lobby ~= nil and #Config.Lobby.Spots == 8, "로비 무대 8자리")
+check(#Config.Lobby.StageParts <= Config.Lobby.MaxStageParts, "로비 무대 파트 수 상한 이하 (" .. tostring(#Config.Lobby.StageParts) .. ")")
+check(math.abs(Config.Lobby.Center.Z) > Config.Maps.GRID.Size.Z / 2, "로비 무대는 GRID 경기장 밖")
+check(Config.Lobby.CameraPosition.Z ~= Config.Lobby.CameraLookAt.Z, "로비 카메라 무대 응시")
+check(Constants.Errors.OpponentLeft == "OPPONENT_LEFT", "6단계 오류 코드 OPPONENT_LEFT")
+check(Constants.MatchEndReasons.OpponentLeft == "OpponentLeft" and Constants.MatchEndReasons.ScoreLimit == "ScoreLimit", "경기 종료 사유 상수")
+check(Constants.Tags.LobbyStage == "Pulse_LobbyStage" and Constants.Attributes.LobbyStageRole == "Pulse_LobbyStageRole", "로비 무대 태그·속성 키")
+check(Config.UI.KillFeedWidth <= 240 and Config.UI.StatusWidth <= 280 and Config.UI.MatchInfoWidth <= 240, "HUD 폭 조정으로 모바일 겹침 방지")
 
 -- ────────────────────────────── 결과 ──────────────────────────────
 print("────────────────────────────────────────")

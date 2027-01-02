@@ -24,6 +24,12 @@
 	4단계(v0.4.0-phase4): 무기 3종(BLASTER · RAPID · CHARGER)의 발사 쿨다운·최소/최대 피해·
 	충전(시간·곡선·이동 배율)·발사 빔 색/굵기, 전투 공통 규칙(확산·명중 반경·충전 단계),
 	점수(처치 점수), 공격 버튼·충전 게이지·처치/방어 알림 색을 추가했습니다.
+
+	6단계(v0.6.0-phase6): 사운드(Config.Sounds — 기본 빈 SoundId, 넣으면 바로 재생),
+	애니메이션(Config.Animations — 기본 빈 애니메이션 ID, 절차적 모션만 동작),
+	연출 설정(Config.Effects — 이펙트 풀·컷오프 거리·대시 잔상·실드 링·피격 플래시),
+	로비 3D 전시 무대(Config.Lobby — 무대 파트·스폰 자리·카메라), GRID 시각 장식과
+	전체 파트 예산(Match.MaxGridTotalParts = 70), 로비/결과/HUD UI 크기·색을 정비했습니다.
 ]]
 
 local Config = {}
@@ -46,8 +52,8 @@ local Game: GameInfo = {
 	Platforms = { "Mobile", "PC" },
 }
 
-Config.Version = "0.5.0-phase5"
-Config.Phase = 5
+Config.Version = "0.6.0-phase6"
+Config.Phase = 6
 Config.Game = Game
 
 -- 모든 "행동 요청"(대시·달리기 등)의 1인당 초당 요청 상한.
@@ -448,6 +454,9 @@ type MatchConfig = {
 	SpawnMarkerSize: number,
 	SpawnMarkerHeight: number,
 	MaxMapParts: number,
+	MaxGridTotalParts: number,
+	SpawnPadColors: { string },
+	SpawnPadLabelHeight: number,
 }
 
 local Match: MatchConfig = {
@@ -457,6 +466,11 @@ local Match: MatchConfig = {
 	SpawnMarkerSize = 4,
 	SpawnMarkerHeight = 0.2,
 	MaxMapParts = 160,
+	-- 6단계: 모바일 최적화 — GRID에 실제로 생기는 모든 파트(구성 파트 + 바닥 1 + 스폰 표시 8 + 충전 원판 3) 상한.
+	MaxGridTotalParts = 70,
+	-- 스폰 지점 표시 원판 색(Id 순서대로 순환) — 스폰 지점을 색으로 구분합니다.
+	SpawnPadColors = { "#22D3EE", "#A78BFA", "#F59E0B", "#34D399" },
+	SpawnPadLabelHeight = 1.6,
 }
 
 Config.Match = Match
@@ -597,14 +611,15 @@ local GRID: MapSpec = {
 		{ Name = "Boundary_East", Role = "Boundary", Size = { X = 2, Y = 26, Z = 112 }, Position = { X = 79, Y = 13, Z = 0 }, Color = "#0F172A", Material = "Concrete" },
 
 		-- ── 2층 전망대 2 (남북 · 윗면 Y=14 · 폭 16 · 길이 88) ──
-		{ Name = "SecondFloor_North", Role = "SecondFloor", Size = { X = 88, Y = 1, Z = 16 }, Position = { X = 0, Y = 13.5, Z = -46 }, Color = "#1E3A5F", Material = "SmoothPlastic" },
-		{ Name = "SecondFloor_South", Role = "SecondFloor", Size = { X = 88, Y = 1, Z = 16 }, Position = { X = 0, Y = 13.5, Z = 46 }, Color = "#1E3A5F", Material = "SmoothPlastic" },
+		-- 6단계: 2층 바닥 색을 1층(#1E293B)과 뚜렷이 구분되는 청록 남색으로 올리고, 앞쪽 가장자리에 안내 스트립을 둡니다.
+		{ Name = "SecondFloor_North", Role = "SecondFloor", Size = { X = 88, Y = 1, Z = 16 }, Position = { X = 0, Y = 13.5, Z = -46 }, Color = "#1D4E73", Material = "SmoothPlastic" },
+		{ Name = "SecondFloor_South", Role = "SecondFloor", Size = { X = 88, Y = 1, Z = 16 }, Position = { X = 0, Y = 13.5, Z = 46 }, Color = "#1D4E73", Material = "SmoothPlastic" },
 
 		-- ── 2층 램프 4 (폭 8 · 수평 24 studs로 14 상승 ≈ 30.26°) ──
-		{ Name = "Ramp_NorthWest", Role = "Ramp", Size = { X = 8, Y = 1, Z = 27.8 }, Position = { X = -28, Y = 6.6, Z = -26 }, Rotation = { X = 30.26, Y = 0, Z = 0 }, Color = "#334155", Material = "SmoothPlastic" },
-		{ Name = "Ramp_NorthEast", Role = "Ramp", Size = { X = 8, Y = 1, Z = 27.8 }, Position = { X = 28, Y = 6.6, Z = -26 }, Rotation = { X = 30.26, Y = 0, Z = 0 }, Color = "#334155", Material = "SmoothPlastic" },
-		{ Name = "Ramp_SouthWest", Role = "Ramp", Size = { X = 8, Y = 1, Z = 27.8 }, Position = { X = -28, Y = 6.6, Z = 26 }, Rotation = { X = -30.26, Y = 0, Z = 0 }, Color = "#334155", Material = "SmoothPlastic" },
-		{ Name = "Ramp_SouthEast", Role = "Ramp", Size = { X = 8, Y = 1, Z = 27.8 }, Position = { X = 28, Y = 6.6, Z = 26 }, Rotation = { X = -30.26, Y = 0, Z = 0 }, Color = "#334155", Material = "SmoothPlastic" },
+		{ Name = "Ramp_NorthWest", Role = "Ramp", Size = { X = 8, Y = 1, Z = 27.8 }, Position = { X = -28, Y = 6.6, Z = -26 }, Rotation = { X = 30.26, Y = 0, Z = 0 }, Color = "#3B4A63", Material = "Metal" },
+		{ Name = "Ramp_NorthEast", Role = "Ramp", Size = { X = 8, Y = 1, Z = 27.8 }, Position = { X = 28, Y = 6.6, Z = -26 }, Rotation = { X = 30.26, Y = 0, Z = 0 }, Color = "#3B4A63", Material = "Metal" },
+		{ Name = "Ramp_SouthWest", Role = "Ramp", Size = { X = 8, Y = 1, Z = 27.8 }, Position = { X = -28, Y = 6.6, Z = 26 }, Rotation = { X = -30.26, Y = 0, Z = 0 }, Color = "#3B4A63", Material = "Metal" },
+		{ Name = "Ramp_SouthEast", Role = "Ramp", Size = { X = 8, Y = 1, Z = 27.8 }, Position = { X = 28, Y = 6.6, Z = 26 }, Rotation = { X = -30.26, Y = 0, Z = 0 }, Color = "#3B4A63", Material = "Metal" },
 
 		-- ── 2층 난간 10 (높이 3 · 램프 입구는 비워 둠 · 추락 방지) ──
 		{ Name = "Railing_NorthLeft", Role = "Railing", Size = { X = 11, Y = 3, Z = 1 }, Position = { X = -38.5, Y = 15.5, Z = -37.5 }, Color = "#0E7490", Material = "SmoothPlastic" },
@@ -631,24 +646,51 @@ local GRID: MapSpec = {
 		{ Name = "Barrier_RightSouth", Role = "Barrier", Size = { X = 6, Y = 3, Z = 2 }, Position = { X = 36, Y = 1.5, Z = 24 }, Color = "#F59E0B", Material = "SmoothPlastic" },
 
 		-- ── 기둥 엄폐물 6 (높이 8 — 시야 차단 · 통로와 모서리 사이) ──
-		{ Name = "Pillar_WestNorth", Role = "Pillar", Size = { X = 4, Y = 8, Z = 4 }, Position = { X = -48, Y = 4, Z = -24 }, Color = "#334155", Material = "Concrete" },
-		{ Name = "Pillar_WestMid", Role = "Pillar", Size = { X = 4, Y = 8, Z = 4 }, Position = { X = -48, Y = 4, Z = 0 }, Color = "#334155", Material = "Concrete" },
-		{ Name = "Pillar_WestSouth", Role = "Pillar", Size = { X = 4, Y = 8, Z = 4 }, Position = { X = -48, Y = 4, Z = 24 }, Color = "#334155", Material = "Concrete" },
-		{ Name = "Pillar_EastNorth", Role = "Pillar", Size = { X = 4, Y = 8, Z = 4 }, Position = { X = 48, Y = 4, Z = -24 }, Color = "#334155", Material = "Concrete" },
-		{ Name = "Pillar_EastMid", Role = "Pillar", Size = { X = 4, Y = 8, Z = 4 }, Position = { X = 48, Y = 4, Z = 0 }, Color = "#334155", Material = "Concrete" },
-		{ Name = "Pillar_EastSouth", Role = "Pillar", Size = { X = 4, Y = 8, Z = 4 }, Position = { X = 48, Y = 4, Z = 24 }, Color = "#334155", Material = "Concrete" },
+		-- 6단계: 기둥은 금속 재질·밝은 회색으로 벽(짙은 콘크리트)과 구분합니다.
+		{ Name = "Pillar_WestNorth", Role = "Pillar", Size = { X = 4, Y = 8, Z = 4 }, Position = { X = -48, Y = 4, Z = -24 }, Color = "#64748B", Material = "Metal" },
+		{ Name = "Pillar_WestMid", Role = "Pillar", Size = { X = 4, Y = 8, Z = 4 }, Position = { X = -48, Y = 4, Z = 0 }, Color = "#64748B", Material = "Metal" },
+		{ Name = "Pillar_WestSouth", Role = "Pillar", Size = { X = 4, Y = 8, Z = 4 }, Position = { X = -48, Y = 4, Z = 24 }, Color = "#64748B", Material = "Metal" },
+		{ Name = "Pillar_EastNorth", Role = "Pillar", Size = { X = 4, Y = 8, Z = 4 }, Position = { X = 48, Y = 4, Z = -24 }, Color = "#64748B", Material = "Metal" },
+		{ Name = "Pillar_EastMid", Role = "Pillar", Size = { X = 4, Y = 8, Z = 4 }, Position = { X = 48, Y = 4, Z = 0 }, Color = "#64748B", Material = "Metal" },
+		{ Name = "Pillar_EastSouth", Role = "Pillar", Size = { X = 4, Y = 8, Z = 4 }, Position = { X = 48, Y = 4, Z = 24 }, Color = "#64748B", Material = "Metal" },
 
 		-- ── 측면 크레이트 4 (스폰 근처 엄폐물 · 스폰에서 16 studs 이상) ──
-		{ Name = "Cover_WestNorth", Role = "Cover", Size = { X = 6, Y = 3, Z = 4 }, Position = { X = -64, Y = 1.5, Z = -24 }, Color = "#334155", Material = "SmoothPlastic" },
-		{ Name = "Cover_WestSouth", Role = "Cover", Size = { X = 6, Y = 3, Z = 4 }, Position = { X = -64, Y = 1.5, Z = 24 }, Color = "#334155", Material = "SmoothPlastic" },
-		{ Name = "Cover_EastNorth", Role = "Cover", Size = { X = 6, Y = 3, Z = 4 }, Position = { X = 64, Y = 1.5, Z = -24 }, Color = "#334155", Material = "SmoothPlastic" },
-		{ Name = "Cover_EastSouth", Role = "Cover", Size = { X = 6, Y = 3, Z = 4 }, Position = { X = 64, Y = 1.5, Z = 24 }, Color = "#334155", Material = "SmoothPlastic" },
+		{ Name = "Cover_WestNorth", Role = "Cover", Size = { X = 6, Y = 3, Z = 4 }, Position = { X = -64, Y = 1.5, Z = -24 }, Color = "#155E75", Material = "SmoothPlastic" },
+		{ Name = "Cover_WestSouth", Role = "Cover", Size = { X = 6, Y = 3, Z = 4 }, Position = { X = -64, Y = 1.5, Z = 24 }, Color = "#155E75", Material = "SmoothPlastic" },
+		{ Name = "Cover_EastNorth", Role = "Cover", Size = { X = 6, Y = 3, Z = 4 }, Position = { X = 64, Y = 1.5, Z = -24 }, Color = "#155E75", Material = "SmoothPlastic" },
+		{ Name = "Cover_EastSouth", Role = "Cover", Size = { X = 6, Y = 3, Z = 4 }, Position = { X = 64, Y = 1.5, Z = 24 }, Color = "#155E75", Material = "SmoothPlastic" },
+
+		-- ── 6단계 시각 장식 (전부 Decor · Solid=false → CanCollide/CanQuery/CastShadow 영향 없음) ──
+		-- 경계 에너지 배리어: 외곽 벽 안쪽 면에 얇게 둔 반투명 네온 패널 (좌 보라 · 우 주황 색 코딩 유지)
+		{ Name = "BarrierPanel_North", Role = "Decor", Size = { X = 158, Y = 24, Z = 0.25 }, Position = { X = 0, Y = 12.2, Z = -53.85 }, Color = "#22D3EE", Material = "Neon", Solid = false, Transparency = 0.9 },
+		{ Name = "BarrierPanel_South", Role = "Decor", Size = { X = 158, Y = 24, Z = 0.25 }, Position = { X = 0, Y = 12.2, Z = 53.85 }, Color = "#22D3EE", Material = "Neon", Solid = false, Transparency = 0.9 },
+		{ Name = "BarrierPanel_West", Role = "Decor", Size = { X = 0.25, Y = 24, Z = 110 }, Position = { X = -77.85, Y = 12.2, Z = 0 }, Color = "#A78BFA", Material = "Neon", Solid = false, Transparency = 0.9 },
+		{ Name = "BarrierPanel_East", Role = "Decor", Size = { X = 0.25, Y = 24, Z = 110 }, Position = { X = 77.85, Y = 12.2, Z = 0 }, Color = "#F59E0B", Material = "Neon", Solid = false, Transparency = 0.9 },
+
+		-- 중앙 전투 구역(광장) 테두리 네온 라인 4 (충전 구역 A 바깥 반지름 16.5 정사각형) + 중앙 엠블럼 2
+		{ Name = "PlazaRing_North", Role = "Decor", Size = { X = 33, Y = 0.12, Z = 0.35 }, Position = { X = 0, Y = 0.12, Z = -16.5 }, Color = "#22D3EE", Material = "Neon", Solid = false, Transparency = 0.25 },
+		{ Name = "PlazaRing_South", Role = "Decor", Size = { X = 33, Y = 0.12, Z = 0.35 }, Position = { X = 0, Y = 0.12, Z = 16.5 }, Color = "#22D3EE", Material = "Neon", Solid = false, Transparency = 0.25 },
+		{ Name = "PlazaRing_West", Role = "Decor", Size = { X = 0.35, Y = 0.12, Z = 33 }, Position = { X = -16.5, Y = 0.12, Z = 0 }, Color = "#22D3EE", Material = "Neon", Solid = false, Transparency = 0.25 },
+		{ Name = "PlazaRing_East", Role = "Decor", Size = { X = 0.35, Y = 0.12, Z = 33 }, Position = { X = 16.5, Y = 0.12, Z = 0 }, Color = "#22D3EE", Material = "Neon", Solid = false, Transparency = 0.25 },
+		{ Name = "Emblem_CenterX", Role = "Decor", Size = { X = 8, Y = 0.12, Z = 0.4 }, Position = { X = 0, Y = 0.18, Z = 0 }, Color = "#A78BFA", Material = "Neon", Solid = false, Transparency = 0.3 },
+		{ Name = "Emblem_CenterZ", Role = "Decor", Size = { X = 0.4, Y = 0.12, Z = 8 }, Position = { X = 0, Y = 0.18, Z = 0 }, Color = "#A78BFA", Material = "Neon", Solid = false, Transparency = 0.3 },
+
+		-- 2층 앞 가장자리 안내 스트립 2
+		{ Name = "Trim_SecondFloorNorth", Role = "Decor", Size = { X = 86, Y = 0.12, Z = 0.35 }, Position = { X = 0, Y = 14.06, Z = -38.55 }, Color = "#A78BFA", Material = "Neon", Solid = false, Transparency = 0.25 },
+		{ Name = "Trim_SecondFloorSouth", Role = "Decor", Size = { X = 86, Y = 0.12, Z = 0.35 }, Position = { X = 0, Y = 14.06, Z = 38.55 }, Color = "#A78BFA", Material = "Neon", Solid = false, Transparency = 0.25 },
+
+		-- 램프 입구 표시 4 (좌측 보라 · 우측 주황 — 좌우 통로 색 코딩과 동일)
+		{ Name = "Guide_RampNorthWest", Role = "Decor", Size = { X = 8, Y = 0.3, Z = 0.6 }, Position = { X = -28, Y = 0.2, Z = -13.2 }, Color = "#A78BFA", Material = "Neon", Solid = false, Transparency = 0.2 },
+		{ Name = "Guide_RampNorthEast", Role = "Decor", Size = { X = 8, Y = 0.3, Z = 0.6 }, Position = { X = 28, Y = 0.2, Z = -13.2 }, Color = "#F59E0B", Material = "Neon", Solid = false, Transparency = 0.2 },
+		{ Name = "Guide_RampSouthWest", Role = "Decor", Size = { X = 8, Y = 0.3, Z = 0.6 }, Position = { X = -28, Y = 0.2, Z = 13.2 }, Color = "#A78BFA", Material = "Neon", Solid = false, Transparency = 0.2 },
+		{ Name = "Guide_RampSouthEast", Role = "Decor", Size = { X = 8, Y = 0.3, Z = 0.6 }, Position = { X = 28, Y = 0.2, Z = 13.2 }, Color = "#F59E0B", Material = "Neon", Solid = false, Transparency = 0.2 },
 
 		-- ── 네온 장식 스트립 4 (경계벽 안쪽 발치 · CanCollide=false · 레이캐스트/대시에 영향 없음) ──
+		-- 6단계: 좌측 통로 = 보라 · 우측 통로 = 주황으로 좌우 색 코딩 강화
 		{ Name = "Neon_North", Role = "Decor", Size = { X = 154, Y = 0.5, Z = 0.3 }, Position = { X = 0, Y = 0.4, Z = -53.8 }, Color = "#22D3EE", Material = "Neon", Solid = false, Transparency = 0.15 },
 		{ Name = "Neon_South", Role = "Decor", Size = { X = 154, Y = 0.5, Z = 0.3 }, Position = { X = 0, Y = 0.4, Z = 53.8 }, Color = "#22D3EE", Material = "Neon", Solid = false, Transparency = 0.15 },
-		{ Name = "Neon_West", Role = "Decor", Size = { X = 0.3, Y = 0.5, Z = 106 }, Position = { X = -77.8, Y = 0.4, Z = 0 }, Color = "#22D3EE", Material = "Neon", Solid = false, Transparency = 0.15 },
-		{ Name = "Neon_East", Role = "Decor", Size = { X = 0.3, Y = 0.5, Z = 106 }, Position = { X = 77.8, Y = 0.4, Z = 0 }, Color = "#22D3EE", Material = "Neon", Solid = false, Transparency = 0.15 },
+		{ Name = "Neon_West", Role = "Decor", Size = { X = 0.3, Y = 0.5, Z = 106 }, Position = { X = -77.8, Y = 0.4, Z = 0 }, Color = "#A78BFA", Material = "Neon", Solid = false, Transparency = 0.15 },
+		{ Name = "Neon_East", Role = "Decor", Size = { X = 0.3, Y = 0.5, Z = 106 }, Position = { X = 77.8, Y = 0.4, Z = 0 }, Color = "#F59E0B", Material = "Neon", Solid = false, Transparency = 0.15 },
 	},
 }
 
@@ -773,6 +815,230 @@ Config.TestZonePartRoles = { "Wall", "Cover", "Boundary" }
 Config.TestZoneMaterials = { "Concrete", "SmoothPlastic", "Plastic", "Metal" }
 
 -- ────────────────────────────────────────────────────────────────
+-- 5-2. 6단계: 사운드 · 애니메이션 · 연출 설정 · 로비 3D 전시 무대
+--   · 외부 에셋 ID는 절대 지어내지 않습니다. 사운드/애니메이션은 기본 빈 문자열("")이고,
+--     직접 권한이 확인된 에셋 ID를 넣으면 그 즉시 동작합니다(빈 값이면 안전하게 건너뜀).
+--   · SoundId 형식: "" 또는 "rbxassetid://숫자" / "rbxasset://경로"(Roblox 제공 기본 리소스)
+-- ────────────────────────────────────────────────────────────────
+
+type SoundSpec = {
+	SoundId: string, -- "" = 재생 안 함(에셋 미연결). 권한 확인된 ID를 넣으면 재생됩니다.
+	Volume: number, -- 0~1 (클램프해서 사용)
+	Cooldown: number, -- 같은 소리의 최소 재생 간격(초) — 겹침 방지
+	Looped: boolean?, -- 배경음악처럼 반복 재생할지
+}
+
+local Sounds: { [string]: SoundSpec } = {
+	-- 로비·UI
+	LobbyBGM = { SoundId = "", Volume = 0.35, Cooldown = 0.5, Looped = true },
+	ButtonClick = { SoundId = "", Volume = 0.5, Cooldown = 0.05 },
+	-- 매치 진행
+	Countdown = { SoundId = "", Volume = 0.6, Cooldown = 0.15 },
+	MatchStart = { SoundId = "", Volume = 0.7, Cooldown = 0.5 },
+	-- 무기별 발사음 (키 규칙: "Fire_" .. 무기 id)
+	Fire_BLASTER = { SoundId = "", Volume = 0.55, Cooldown = 0.08 },
+	Fire_RAPID = { SoundId = "", Volume = 0.4, Cooldown = 0.06 },
+	Fire_CHARGER = { SoundId = "", Volume = 0.7, Cooldown = 0.15 },
+	ChargeReady = { SoundId = "", Volume = 0.55, Cooldown = 0.4 },
+	Hit = { SoundId = "", Volume = 0.5, Cooldown = 0.05 },
+	-- 이동·실드
+	Dash = { SoundId = "", Volume = 0.5, Cooldown = 0.12 },
+	ShieldActivate = { SoundId = "", Volume = 0.55, Cooldown = 0.2 },
+	ShieldBlocked = { SoundId = "", Volume = 0.5, Cooldown = 0.1 },
+	Respawn = { SoundId = "", Volume = 0.5, Cooldown = 0.2 },
+	-- 처치·경기 결과
+	Kill = { SoundId = "", Volume = 0.65, Cooldown = 0.2 },
+	MatchEnd = { SoundId = "", Volume = 0.6, Cooldown = 0.5 },
+	Victory = { SoundId = "", Volume = 0.7, Cooldown = 0.5 },
+	Defeat = { SoundId = "", Volume = 0.6, Cooldown = 0.5 },
+}
+
+Config.Sounds = Sounds
+-- 필수 사운드 키 목록(validate·테스트가 이 목록을 그대로 검사합니다)
+Config.SoundKeys = {
+	"LobbyBGM",
+	"ButtonClick",
+	"Countdown",
+	"MatchStart",
+	"Fire_BLASTER",
+	"Fire_RAPID",
+	"Fire_CHARGER",
+	"ChargeReady",
+	"Hit",
+	"Dash",
+	"ShieldActivate",
+	"ShieldBlocked",
+	"Respawn",
+	"Kill",
+	"MatchEnd",
+	"Victory",
+	"Defeat",
+}
+
+Config.SoundSettings = {
+	MasterVolume = 1,
+	SfxVolume = 1,
+	MusicVolume = 0.8,
+	MaxInstancesPerKey = 2, -- 같은 소리 동시 재생 상한(겹침 방지)
+}
+
+type AnimationsConfig = {
+	UseDefaultAnimate: boolean, -- Roblox 기본 Animate 스크립트 유지(항상 true 권장)
+	FadeTime: number,
+	Idle: string,
+	Walk: string,
+	Run: string,
+	Jump: string,
+	Fall: string,
+	Land: string,
+	Dash: string,
+	Shield: string,
+	Fire: string,
+	Hit: string,
+	Respawn: string,
+}
+
+-- 6단계: 애니메이션 에셋 ID — 기본은 전부 빈 문자열(외부 에셋 없음).
+--   빈 값이면 그 애니메이션은 건너뛰고 절차적 모션(잔상·링·플래시·FOV 등)만 동작합니다.
+local Animations: AnimationsConfig = {
+	UseDefaultAnimate = true,
+	FadeTime = 0.15,
+	Idle = "",
+	Walk = "",
+	Run = "",
+	Jump = "",
+	Fall = "",
+	Land = "",
+	Dash = "",
+	Shield = "",
+	Fire = "",
+	Hit = "",
+	Respawn = "",
+}
+
+Config.Animations = Animations
+Config.AnimationKeys = { "Idle", "Walk", "Run", "Jump", "Fall", "Land", "Dash", "Shield", "Fire", "Hit", "Respawn" }
+
+type EffectsConfig = {
+	MaxActiveParts: number, -- 동시에 살아 있는 이펙트 파트 상한(모바일 보호)
+	PoolPartBudget: number, -- 풀에 만들어 둘 수 있는 파트 총량 상한
+	CutoffDistance: number, -- 카메라에서 이보다 먼 이펙트는 그리지 않음(studs)
+	DashAfterimageCount: number,
+	DashAfterimageLifetime: number,
+	DashAfterimageInterval: number,
+	RingExpansionScale: number,
+	RapidCameraShake: boolean, -- RAPID 연사 중 카메라 흔들림(금지: false)
+	ChargeGlowMinSize: number,
+	ChargeGlowMaxSize: number,
+	ChargeGlowDistance: number,
+	ShieldRingDiameter: number,
+	ShieldEndRingLifetime: number,
+	HitFlashColor: string,
+	HitFlashDuration: number,
+	HitFlashTransparency: number,
+	LandingRingLifetime: number,
+	RespawnRingLifetime: number,
+	ZonePulseLifetime: number,
+}
+
+local Effects: EffectsConfig = {
+	MaxActiveParts = 40,
+	PoolPartBudget = 56,
+	CutoffDistance = 240,
+	DashAfterimageCount = 3,
+	DashAfterimageLifetime = 0.22,
+	DashAfterimageInterval = 0.05,
+	RingExpansionScale = 2.2,
+	RapidCameraShake = false,
+	ChargeGlowMinSize = 0.35,
+	ChargeGlowMaxSize = 1.4,
+	ChargeGlowDistance = 4,
+	ShieldRingDiameter = 7.4,
+	ShieldEndRingLifetime = 0.22,
+	HitFlashColor = "#F43F5E",
+	HitFlashDuration = 0.22,
+	HitFlashTransparency = 0.55,
+	LandingRingLifetime = 0.25,
+	RespawnRingLifetime = 0.45,
+	ZonePulseLifetime = 0.6,
+}
+
+Config.Effects = Effects
+
+type LobbySpot = { X: number, Z: number }
+
+type LobbyStagePart = {
+	Name: string,
+	Role: string, -- "Platform" | "Trim" | "Pillar" | "Backdrop" | "Light"
+	Shape: string, -- "Block" | "Cylinder"
+	Size: Vec3,
+	Position: Vec3,
+	Color: string,
+	Material: string,
+	Transparency: number?,
+	Rotation: Vec3?,
+}
+
+type LobbyConfig = {
+	Center: Vec3, -- 전시 무대 기준점(바닥 윗면 높이 = Center.Y)
+	PlatformRadius: number,
+	CameraPosition: Vec3,
+	CameraLookAt: Vec3,
+	Spots: { LobbySpot }, -- 플레이어가 서는 자리(무대 기준 상대 X/Z, 최대 8명)
+	MaxStageParts: number,
+	StageParts: { LobbyStagePart },
+	LightColor: string,
+	MaxPlayersDisplayed: number,
+}
+
+-- 6단계: 로비 전시 무대 — GRID 경기장 밖 북쪽(Z=-130)에 있습니다. 로비 상태일 때만 보입니다.
+--   무대 윗면이 Center.Y = 5 이고, 플레이어 루트는 그 위 4 studs(기존 스폰과 같은 방식)에 섭니다.
+local Lobby: LobbyConfig = {
+	Center = { X = 0, Y = 5, Z = -130 },
+	PlatformRadius = 12,
+	-- 카메라를 왼쪽으로 4 studs 비켜 잡아, 캐릭터가 화면 오른쪽 중앙(로비 패널 사이 무대 영역)에 보이게 합니다.
+	CameraPosition = { X = -4, Y = 9.6, Z = -116.5 },
+	CameraLookAt = { X = -4, Y = 8.2, Z = -130 },
+	Spots = {
+		{ X = -5, Z = 1 },
+		{ X = 5, Z = 1 },
+		{ X = -8, Z = -2 },
+		{ X = 8, Z = -2 },
+		{ X = 0, Z = 2.5 },
+		{ X = -2.5, Z = -4 },
+		{ X = 2.5, Z = -4 },
+		{ X = 0, Z = -7 },
+	},
+	MaxStageParts = 24,
+	LightColor = "#22D3EE",
+	MaxPlayersDisplayed = 8,
+	StageParts = {
+		-- 바닥 원판(단단함 · 캐릭터가 이 위에 섬 · 윗면 Y = 5)
+		{ Name = "LobbyStage_Platform", Role = "Platform", Shape = "Cylinder", Size = { X = 1.2, Y = 24, Z = 24 }, Position = { X = 0, Y = 4.4, Z = -130 }, Color = "#0F172A", Material = "SmoothPlastic" },
+		-- 발광 테두리 링(얇은 원판) · 안쪽 원판
+		{ Name = "LobbyStage_GlowRing", Role = "Trim", Shape = "Cylinder", Size = { X = 0.12, Y = 25.4, Z = 25.4 }, Position = { X = 0, Y = 5.02, Z = -130 }, Color = "#22D3EE", Material = "Neon", Transparency = 0.25 },
+		{ Name = "LobbyStage_InnerDisc", Role = "Trim", Shape = "Cylinder", Size = { X = 0.1, Y = 15, Z = 15 }, Position = { X = 0, Y = 5.03, Z = -130 }, Color = "#1E3A8A", Material = "Neon", Transparency = 0.55 },
+		-- 무대 앞쪽 포인트 스트립 2
+		{ Name = "LobbyStage_AccentA", Role = "Trim", Shape = "Block", Size = { X = 6, Y = 0.12, Z = 0.4 }, Position = { X = -6, Y = 5.07, Z = -121.5 }, Color = "#A78BFA", Material = "Neon", Transparency = 0.2 },
+		{ Name = "LobbyStage_AccentB", Role = "Trim", Shape = "Block", Size = { X = 6, Y = 0.12, Z = 0.4 }, Position = { X = 6, Y = 5.07, Z = -121.5 }, Color = "#F59E0B", Material = "Neon", Transparency = 0.2 },
+		-- 뒤쪽 배경 패널 + 펄스 라인 3
+		{ Name = "LobbyStage_Backdrop", Role = "Backdrop", Shape = "Block", Size = { X = 34, Y = 16, Z = 0.5 }, Position = { X = 0, Y = 12, Z = -143 }, Color = "#0B1220", Material = "SmoothPlastic" },
+		{ Name = "LobbyStage_BackdropLineA", Role = "Trim", Shape = "Block", Size = { X = 26, Y = 0.35, Z = 0.25 }, Position = { X = -2, Y = 15.5, Z = -142.6 }, Color = "#22D3EE", Material = "Neon", Transparency = 0.2 },
+		{ Name = "LobbyStage_BackdropLineB", Role = "Trim", Shape = "Block", Size = { X = 10, Y = 0.35, Z = 0.25 }, Position = { X = -10, Y = 13.8, Z = -142.6 }, Color = "#A78BFA", Material = "Neon", Transparency = 0.2 },
+		{ Name = "LobbyStage_BackdropLineC", Role = "Trim", Shape = "Block", Size = { X = 4, Y = 0.35, Z = 0.25 }, Position = { X = 9, Y = 13.8, Z = -142.6 }, Color = "#F59E0B", Material = "Neon", Transparency = 0.2 },
+		-- 조명 기둥 4 (Role = Light → PointLight 부착)
+		{ Name = "LobbyStage_LightA", Role = "Light", Shape = "Block", Size = { X = 1.2, Y = 9, Z = 1.2 }, Position = { X = -13, Y = 9.5, Z = -134 }, Color = "#1E293B", Material = "Metal" },
+		{ Name = "LobbyStage_LightB", Role = "Light", Shape = "Block", Size = { X = 1.2, Y = 9, Z = 1.2 }, Position = { X = 13, Y = 9.5, Z = -134 }, Color = "#1E293B", Material = "Metal" },
+		{ Name = "LobbyStage_LightC", Role = "Light", Shape = "Block", Size = { X = 1.2, Y = 9, Z = 1.2 }, Position = { X = -13, Y = 9.5, Z = -126 }, Color = "#1E293B", Material = "Metal" },
+		{ Name = "LobbyStage_LightD", Role = "Light", Shape = "Block", Size = { X = 1.2, Y = 9, Z = 1.2 }, Position = { X = 13, Y = 9.5, Z = -126 }, Color = "#1E293B", Material = "Metal" },
+	},
+}
+
+Config.Lobby = Lobby
+Config.LobbyStageRoles = { "Platform", "Trim", "Pillar", "Backdrop", "Light" }
+Config.LobbyStageShapes = { "Block", "Cylinder" }
+
+-- ────────────────────────────────────────────────────────────────
 -- 6. UI · 입력 기본 설정 (모바일 우선)
 --    · 색상은 "#RRGGBB" 문자열, 실제 Color3 변환은 클라이언트에서 합니다.
 -- ────────────────────────────────────────────────────────────────
@@ -830,6 +1096,10 @@ type UIConfig = {
 	ResultLoseColor: string,
 	ResultDrawColor: string,
 	ResultRowHeight: number,
+	-- 6단계: HUD/로비 겹침 방지·가독성 조정
+	KillFeedWidth: number,
+	StatusWidth: number,
+	NoticeWidth: number,
 }
 
 local UI: UIConfig = {
@@ -877,7 +1147,7 @@ local UI: UIConfig = {
 	WeaponChipHeight = 30, -- 모바일 무기 칩 높이(px)
 	WeaponChipActiveColor = "#22D3EE", -- 현재 장착 무기 칩 강조 색
 	-- 5단계: 매치 HUD(왼쪽 위 모드·시간·점수 줄) · 카운트다운 · 로비/결과 버튼·패널
-	MatchInfoWidth = 240, -- 매치 정보 줄 너비(px)
+	MatchInfoWidth = 228, -- 매치 정보 줄 너비(px) — 6단계: 모바일에서 가운데 에너지 바(250~550)와 겹치지 않게 228
 	MatchInfoHeight = 20, -- 매치 정보 줄 높이(px)
 	CountdownTextSize = 64, -- 카운트다운 숫자 크기(px)
 	LobbyButtonColor = "#22D3EE", -- 로비 PLAY 버튼
@@ -888,6 +1158,10 @@ local UI: UIConfig = {
 	ResultLoseColor = "#F43F5E", -- 결과: 패배
 	ResultDrawColor = "#F59E0B", -- 결과: 무승부
 	ResultRowHeight = 22, -- 결과 점수표 한 줄 높이(px)
+	-- 6단계: HUD 요소 폭 조정 (에너지 바·무기 칩과 겹치지 않게)
+	KillFeedWidth = 220, -- 킬 피드 한 줄 너비(px) — 무기 칩 아래·에너지 바 오른쪽과 겹치지 않음
+	StatusWidth = 260, -- 하단 중앙 상태 문구 너비(px) — 모바일 공격 버튼과 겹치지 않음
+	NoticeWidth = 420, -- 알림 문구 너비(px)
 }
 
 Config.UI = UI
@@ -1263,6 +1537,9 @@ function Config.validate(): (boolean, { string })
 		check(isPositive(spec.FloorThickness), "맵 " .. mapId .. ": FloorThickness는 양수여야 합니다.")
 		check(#spec.Parts >= 10, "맵 " .. mapId .. ": 구성 파트가 최소 10개 필요합니다.")
 		check(#spec.Parts <= Match.MaxMapParts, "맵 " .. mapId .. ": 구성 파트가 상한(" .. tostring(Match.MaxMapParts) .. ")을 넘습니다(모바일 최적화).")
+		-- 6단계: 실제로 생기는 모든 파트(구성 + 바닥 1 + 스폰 표시 + 충전 원판) 예산 검사
+		local totalParts = #spec.Parts + 1 + #spec.SpawnPoints + #spec.EnergyZones
+		check(totalParts <= Match.MaxGridTotalParts, "맵 " .. mapId .. ": 전체 파트 수(" .. tostring(totalParts) .. ")가 예산(" .. tostring(Match.MaxGridTotalParts) .. ")을 넘습니다.")
 		local partRoleCounts: { [string]: number } = {}
 		local partNameSet: { [string]: boolean } = {}
 		for _, part in spec.Parts do
@@ -1292,6 +1569,10 @@ function Config.validate(): (boolean, { string })
 			-- 엄폐물·기둥·배리어는 단단해야 합니다(CanCollide · 레이캐스트로 공격 차단).
 			if part.Role == "Cover" or part.Role == "Pillar" or part.Role == "Barrier" then
 				check(part.Solid ~= false, "맵 " .. mapId .. " 파트 " .. part.Name .. ": 엄폐물은 Solid여야 합니다.")
+			end
+			-- 6단계: 장식(Decor)은 판정·충돌에 영향이 없도록 Solid=false여야 합니다.
+			if part.Role == "Decor" then
+				check(part.Solid == false, "맵 " .. mapId .. " 장식 " .. part.Name .. ": Solid=false여야 합니다(판정 영향 없음).")
 			end
 		end
 		check((partRoleCounts["Boundary"] or 0) >= 4, "맵 " .. mapId .. ": 외곽 경계벽 4개가 필요합니다.")
@@ -1422,6 +1703,134 @@ function Config.validate(): (boolean, { string })
 	check(UI.FireButtonColor ~= UI.JumpButtonColor and UI.FireButtonColor ~= UI.DashButtonColor and UI.FireButtonColor ~= UI.ShieldButtonColor, "공격 버튼 색이 점프·대시·실드 버튼과 구분됩니다.")
 	check(UI.ShieldBlockedColor ~= UI.ShieldDefendColor, "공격자 실드 차단 알림 색과 방어자 방어 알림 색이 구분됩니다.")
 	check(UI.KillFeedColor ~= UI.DeathFeedColor, "처치 알림 색과 사망 알림 색이 구분됩니다.")
+	-- 6단계: HUD 폭 조정
+	check(isPositive(UI.KillFeedWidth) and UI.KillFeedWidth <= 260, "UI.KillFeedWidth는 260 이하여야 합니다(모바일 겹침 방지).")
+	check(isPositive(UI.StatusWidth) and UI.StatusWidth <= 300, "UI.StatusWidth는 300 이하여야 합니다.")
+	check(isPositive(UI.NoticeWidth) and UI.NoticeWidth <= 480, "UI.NoticeWidth는 480 이하여야 합니다.")
+
+	-- 6단계: 매치 파트 예산·스폰 색
+	check(isPositive(Match.MaxGridTotalParts) and Match.MaxGridTotalParts >= 50 and Match.MaxGridTotalParts <= 90, "Match.MaxGridTotalParts는 50~90 사이여야 합니다(모바일 파트 예산).")
+	check(#Match.SpawnPadColors >= 2, "Match.SpawnPadColors는 2개 이상이어야 합니다.")
+	for index, colorHex in Match.SpawnPadColors do
+		checkHexColor(issues, "Match.SpawnPadColors[" .. tostring(index) .. "]", colorHex)
+	end
+	check(isPositive(Match.SpawnPadLabelHeight), "Match.SpawnPadLabelHeight는 양수여야 합니다.")
+
+	-- 6단계: 사운드 (Config.Sounds) — 외부 에셋은 기본 빈 값, 넣을 때는 형식 검증
+	local function isValidAssetId(value: string): boolean
+		if value == "" then
+			return true
+		end
+		return string.match(value, "^rbxassetid://%d+$") ~= nil or string.match(value, "^rbxasset://[%w%./_%-]+$") ~= nil
+	end
+	check(type(Sounds) == "table", "Config.Sounds 표가 있어야 합니다.")
+	check(type(Config.SoundSettings) == "table", "Config.SoundSettings 표가 있어야 합니다.")
+	check(Config.SoundSettings.MasterVolume >= 0 and Config.SoundSettings.MasterVolume <= 1, "SoundSettings.MasterVolume은 0~1이어야 합니다.")
+	check(Config.SoundSettings.SfxVolume >= 0 and Config.SoundSettings.SfxVolume <= 1, "SoundSettings.SfxVolume은 0~1이어야 합니다.")
+	check(Config.SoundSettings.MusicVolume >= 0 and Config.SoundSettings.MusicVolume <= 1, "SoundSettings.MusicVolume은 0~1이어야 합니다.")
+	check(Config.SoundSettings.MaxInstancesPerKey >= 1 and Config.SoundSettings.MaxInstancesPerKey <= 4, "SoundSettings.MaxInstancesPerKey는 1~4여야 합니다.")
+	check(#Config.SoundKeys >= 15, "Config.SoundKeys가 너무 적습니다.")
+	for _, key in Config.SoundKeys do
+		local spec: SoundSpec? = Sounds[key]
+		if spec == nil then
+			table.insert(issues, "Config.Sounds에 빠진 사운드 키: " .. tostring(key))
+			continue
+		end
+		check(type(spec.SoundId) == "string" and isValidAssetId(spec.SoundId), "Sounds[" .. key .. "].SoundId는 빈 값 또는 rbxassetid://숫자 / rbxasset://경로여야 합니다.")
+		check(type(spec.Volume) == "number" and spec.Volume >= 0 and spec.Volume <= 1, "Sounds[" .. key .. "].Volume은 0~1이어야 합니다.")
+		check(type(spec.Cooldown) == "number" and spec.Cooldown >= 0 and spec.Cooldown <= 5, "Sounds[" .. key .. "].Cooldown은 0~5초여야 합니다.")
+		if spec.Looped ~= nil then
+			check(type(spec.Looped) == "boolean", "Sounds[" .. key .. "].Looped는 boolean이어야 합니다.")
+		end
+	end
+	for _, key in Sounds do
+		check(type(key.SoundId) == "string" and isValidAssetId(key.SoundId), "Config.Sounds의 모든 항목 SoundId 형식 검사")
+		check(key.Volume >= 0 and key.Volume <= 1, "Config.Sounds의 모든 항목 Volume 범위 검사")
+		check(key.Cooldown >= 0, "Config.Sounds의 모든 항목 Cooldown 검사")
+	end
+	for _, weaponId in Config.WeaponOrder do
+		check(Sounds["Fire_" .. weaponId] ~= nil, "무기별 발사음 키가 필요합니다: Fire_" .. weaponId)
+	end
+
+	-- 6단계: 애니메이션 (Config.Animations) — 기본 빈 문자열, ID를 넣으면 형식 검사
+	check(type(Animations) == "table", "Config.Animations 표가 있어야 합니다.")
+	check(type(Animations.UseDefaultAnimate) == "boolean", "Animations.UseDefaultAnimate는 boolean이어야 합니다.")
+	check(Animations.FadeTime >= 0 and Animations.FadeTime <= 1, "Animations.FadeTime은 0~1초여야 합니다.")
+	for _, key in Config.AnimationKeys do
+		local value: any = (Animations :: any)[key]
+		check(type(value) == "string" and isValidAssetId(value), "Animations." .. key .. "는 빈 값 또는 rbxassetid://숫자여야 합니다(에셋 ID를 지어내지 않음).")
+	end
+
+	-- 6단계: 연출 설정 (Config.Effects)
+	check(type(Effects) == "table", "Config.Effects 표가 있어야 합니다.")
+	check(Effects.MaxActiveParts >= 10 and Effects.MaxActiveParts <= 80, "Effects.MaxActiveParts는 10~80이어야 합니다.")
+	check(Effects.PoolPartBudget >= Effects.MaxActiveParts and Effects.PoolPartBudget <= 96, "Effects.PoolPartBudget은 MaxActiveParts 이상 96 이하여야 합니다.")
+	check(Effects.CutoffDistance >= 80 and Effects.CutoffDistance <= 600, "Effects.CutoffDistance는 80~600 studs여야 합니다.")
+	check(Effects.DashAfterimageCount >= 0 and Effects.DashAfterimageCount <= 6, "Effects.DashAfterimageCount는 0~6이어야 합니다.")
+	check(Effects.DashAfterimageLifetime > 0 and Effects.DashAfterimageInterval > 0, "대시 잔상 시간·간격은 양수여야 합니다.")
+	check(Effects.RingExpansionScale > 1 and Effects.RingExpansionScale <= 4, "Effects.RingExpansionScale은 1~4여야 합니다.")
+	check(Effects.RapidCameraShake == false, "Effects.RapidCameraShake는 false여야 합니다(RAPID 연사 시 화면 흔들림 금지).")
+	check(Effects.ChargeGlowMinSize > 0 and Effects.ChargeGlowMaxSize > Effects.ChargeGlowMinSize, "충전 발광 크기 범위가 올바르지 않습니다.")
+	check(Effects.ChargeGlowDistance > 0 and Effects.ChargeGlowDistance <= 10, "Effects.ChargeGlowDistance는 0~10 studs여야 합니다.")
+	check(Effects.ShieldRingDiameter > Energy.ShieldVisualDiameter, "실드 링 지름은 실드 구체 지름보다 커야 합니다.")
+	check(Effects.ShieldEndRingLifetime > 0 and Effects.LandingRingLifetime > 0 and Effects.RespawnRingLifetime > 0 and Effects.ZonePulseLifetime > 0, "연출 지속 시간은 양수여야 합니다.")
+	check(Effects.HitFlashDuration > 0 and Effects.HitFlashTransparency >= 0 and Effects.HitFlashTransparency <= 1, "피격 플래시 설정이 올바르지 않습니다.")
+	checkHexColor(issues, "Effects.HitFlashColor", Effects.HitFlashColor)
+
+	-- 6단계: 로비 3D 전시 무대 (Config.Lobby)
+	check(type(Lobby) == "table", "Config.Lobby 설정이 있어야 합니다.")
+	check(isPositive(Lobby.PlatformRadius) and Lobby.PlatformRadius >= 8, "Lobby.PlatformRadius는 8 이상이어야 합니다.")
+	check(#Lobby.Spots >= 8 and #Lobby.Spots <= Lobby.MaxPlayersDisplayed, "Lobby.Spots는 8곳(최대 표시 인원)이어야 합니다.")
+	local spotKeys: { [string]: boolean } = {}
+	for index, spot in Lobby.Spots do
+		local distance = math.sqrt(spot.X * spot.X + spot.Z * spot.Z)
+		check(distance <= Lobby.PlatformRadius - 1.5, "Lobby.Spots[" .. tostring(index) .. "]가 무대 원판 안이어야 합니다.")
+		local key = tostring(spot.X) .. "," .. tostring(spot.Z)
+		check(not spotKeys[key], "Lobby.Spots 자리가 중복됩니다.")
+		spotKeys[key] = true
+	end
+	check(Lobby.CameraPosition.Z ~= Lobby.CameraLookAt.Z and Lobby.CameraPosition.Y > Lobby.Center.Y, "로비 카메라가 무대를 바라보는 위치여야 합니다.")
+	check(#Lobby.StageParts >= 5 and #Lobby.StageParts <= Lobby.MaxStageParts, "로비 무대 파트 수는 5~" .. tostring(Lobby.MaxStageParts) .. "개여야 합니다.")
+	local validStageRoles: { [string]: boolean } = {}
+	for _, roleName in Config.LobbyStageRoles do
+		validStageRoles[roleName] = true
+	end
+	local validStageShapes: { [string]: boolean } = {}
+	for _, shapeName in Config.LobbyStageShapes do
+		validStageShapes[shapeName] = true
+	end
+	local stageRoleCounts: { [string]: number } = {}
+	local stageNames: { [string]: boolean } = {}
+	for _, part in Lobby.StageParts do
+		check(#part.Name > 0 and not stageNames[part.Name], "로비 무대 파트 이름이 비었거나 중복됩니다: " .. tostring(part.Name))
+		stageNames[part.Name] = true
+		check(validStageRoles[part.Role] == true, "로비 무대 파트 " .. part.Name .. ": 알 수 없는 Role " .. tostring(part.Role))
+		check(validStageShapes[part.Shape] == true, "로비 무대 파트 " .. part.Name .. ": 알 수 없는 Shape " .. tostring(part.Shape))
+		stageRoleCounts[part.Role] = (stageRoleCounts[part.Role] or 0) + 1
+		check(isPositive(part.Size.X) and isPositive(part.Size.Y) and isPositive(part.Size.Z), "로비 무대 파트 " .. part.Name .. ": Size는 양수여야 합니다.")
+		checkHexColor(issues, "로비 무대 파트 " .. part.Name .. " Color", part.Color)
+		local validMaterial = false
+		for _, materialName in Config.MapMaterials do
+			if materialName == part.Material then
+				validMaterial = true
+				break
+			end
+		end
+		check(validMaterial, "로비 무대 파트 " .. part.Name .. ": 허용되지 않은 Material " .. tostring(part.Material))
+		if part.Transparency ~= nil then
+			check(part.Transparency >= 0 and part.Transparency <= 1, "로비 무대 파트 " .. part.Name .. ": Transparency는 0~1이어야 합니다.")
+		end
+		local dx = part.Position.X - Lobby.Center.X
+		local dz = part.Position.Z - Lobby.Center.Z
+		check(math.sqrt(dx * dx + dz * dz) <= Lobby.PlatformRadius + 20, "로비 무대 파트 " .. part.Name .. "가 무대 주변 범위를 벗어났습니다.")
+		-- Cylinder는 눕혀서 놓으므로(Size.X = 두께, Size.Y/Z = 지름) 세로 길이는 Size.X입니다.
+		local verticalThickness = if part.Shape == "Cylinder" then part.Size.X else part.Size.Y
+		check(part.Position.Y - verticalThickness / 2 >= Lobby.Center.Y - 1.5, "로비 무대 파트 " .. part.Name .. "가 무대 바닥 아래로 내려갔습니다.")
+	end
+	check((stageRoleCounts["Platform"] or 0) >= 1, "로비 무대에 Platform 파트가 필요합니다.")
+	check((stageRoleCounts["Trim"] or 0) >= 1, "로비 무대에 발광 장식(Trim)이 필요합니다.")
+	check((stageRoleCounts["Light"] or 0) >= 1, "로비 무대에 조명(Light)이 필요합니다.")
+
 	check(UI.TouchButtonSize >= 72, "공격 버튼을 포함한 터치 버튼은 72px 안팎이어야 합니다.")
 	check(isPositive(Config.Input.MaxActionsPerSecond), "Input.MaxActionsPerSecond는 양수여야 합니다.")
 	check(#Config.Input.Desktop.Sprint >= 1, "Input.Desktop.Sprint 키가 비어 있습니다.")

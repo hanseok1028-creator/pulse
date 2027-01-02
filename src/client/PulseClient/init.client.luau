@@ -47,6 +47,8 @@ local HudController = require(script:WaitForChild("HudController"))
 local EffectsController = require(script:WaitForChild("EffectsController"))
 local LobbyController = require(script:WaitForChild("LobbyController"))
 local ResultController = require(script:WaitForChild("ResultController"))
+local SoundService = require(script:WaitForChild("SoundService"))
+local AnimationController = require(script:WaitForChild("AnimationController"))
 
 local function log(message: string): ()
 	print("[PulseClient] " .. message)
@@ -112,11 +114,51 @@ local function getLocalHumanoid(): Humanoid?
 	return character:FindFirstChildOfClass("Humanoid")
 end
 
+-- 5~6단계: 현재 매치 스냅샷(콜백에서도 읽으므로 컨트롤러 초기화보다 먼저 선언합니다)
+local currentMatchState: any = nil
+local matchStateReceivedAt = 0
+
+local function playButtonClick(): ()
+	SoundService.play("ButtonClick")
+end
+
 HudController.init()
 EffectsController.init()
+SoundService.init()
+AnimationController.init({
+	onLanding = function(position: Vector3?)
+		EffectsController.playLanding(position)
+	end,
+	onJump = function()
+		-- 걷기·달리기·점프 기본 애니메이션은 Roblox Animate가 그대로 담당합니다(추가 연출 없음).
+	end,
+	onBound = function(character: Model)
+		-- 캐릭터가 바뀌면(리스폰) 캐릭터에 붙은 연출을 정리하고, 경기 중이면 리스폰 이펙트를 보여줍니다.
+		EffectsController.clearCharacterEffects()
+		task.delay(0.25, function()
+			if currentMatchState ~= nil and currentMatchState.Phase == "InProgress" then
+				local rootInstance = character:FindFirstChild("HumanoidRootPart")
+				if rootInstance ~= nil and rootInstance:IsA("BasePart") then
+					EffectsController.playRespawn((rootInstance :: BasePart).Position)
+				end
+				SoundService.play("Respawn")
+			end
+		end)
+	end,
+})
 InputController.init({ sendAction = sendAction })
-LobbyController.init({ sendLobbyRequest = sendLobbyRequest })
-ResultController.init({ sendLobbyRequest = sendLobbyRequest })
+LobbyController.init({ sendLobbyRequest = sendLobbyRequest, onButtonClick = playButtonClick })
+ResultController.init({ sendLobbyRequest = sendLobbyRequest, onButtonClick = playButtonClick })
+
+-- 6단계: 로컬 캐릭터가 새로 생길 때마다(첫 스폰·리스폰) AnimationController를 다시 연결합니다.
+if localPlayer ~= nil then
+	if localPlayer.Character ~= nil then
+		AnimationController.bindCharacter(localPlayer.Character)
+	end
+	localPlayer.CharacterAdded:Connect(function(character: Model)
+		AnimationController.bindCharacter(character)
+	end)
+end
 
 -- 5단계: 시작 상태 — 첫 매치 스냅샷이 오기 전까지 로비를 보여 주고 조작/HUD는 숨깁니다.
 HudController.setVisible(false)
@@ -136,6 +178,73 @@ local shieldActive = false
 local wasShieldActive = false
 local shieldActiveUntil = 0
 local shieldCooldownUntil = 0
+
+-- 6단계: 사운드·연출 전환 상태
+local lastSeenPhase: string? = nil
+local lastCountdownNumber: number? = nil
+local lastResultKey: string? = nil
+local chargeFullAnnounced = false
+local chargeVisualShown = false
+local lastZonePulse = false
+
+local function getZoneColorHex(label: string?): string?
+	if label == nil then
+		return nil
+	end
+	local map = Config.getMap(Config.DefaultMap)
+	if map ~= nil then
+		for _, zone in map.EnergyZones do
+			if zone.Label == label then
+				return zone.Color
+			end
+		end
+	end
+	return nil
+end
+
+local function notifyResultSound(result: any): ()
+	if type(result) ~= "table" then
+		return
+	end
+	local key = tostring(result.modeId)
+		.. "|"
+		.. tostring(result.reason)
+		.. "|"
+		.. tostring(result.winnerTeam)
+		.. "|"
+		.. tostring(result.draw)
+		.. "|"
+		.. tostring(result.topScore)
+		.. "|"
+		.. tostring(result.durationSeconds)
+	if key == lastResultKey then
+		return
+	end
+	lastResultKey = key
+	if result.ranked == true and result.draw ~= true then
+		local won = false
+		if result.winnerTeam ~= nil then
+			if type(result.players) == "table" then
+				for _, entry in result.players do
+					if type(entry) == "table" and entry.userId == localUserId then
+						won = entry.teamId == result.winnerTeam
+						break
+					end
+				end
+			end
+		elseif type(result.winnerUserIds) == "table" then
+			for _, uid in result.winnerUserIds do
+				if uid == localUserId then
+					won = true
+					break
+				end
+			end
+		end
+		SoundService.play(if won then "Victory" else "Defeat")
+	else
+		SoundService.play("MatchEnd")
+	end
+end
 
 local chargingZoneId: string? = nil
 local zoneRegenPerSecond = 0
@@ -169,6 +278,7 @@ playerStateChanged.OnClientEvent:Connect(function(state: any)
 		if state.shieldActive and not wasShieldActive then
 			-- 서버가 실드를 켠 순간: 로컬 강조 (3D 구체는 서버가 모든 클라이언트에 복제)
 			EffectsController.playShield(true)
+			SoundService.play("ShieldActivate")
 		elseif not state.shieldActive and wasShieldActive then
 			EffectsController.playShield(false)
 		end
@@ -182,6 +292,8 @@ playerStateChanged.OnClientEvent:Connect(function(state: any)
 		if state.dashing and not wasDashing then
 			-- 서버가 대시를 승인해 상태가 "대시 중"으로 바뀐 순간 연출 (PC·모바일 공통)
 			EffectsController.playDash()
+			AnimationController.play("Dash")
+			SoundService.play("Dash")
 		end
 		wasDashing = state.dashing
 	end
@@ -234,9 +346,6 @@ playerStateChanged.OnClientEvent:Connect(function(state: any)
 end)
 
 -- ────────────────────────────── 4-1) 5단계: 매치 상태 → 로비/HUD/결과 화면 ──────────────────────────────
-
-local currentMatchState: any = nil
-local matchStateReceivedAt = 0
 
 local function formatClock(totalSeconds: number): string
 	local safe = if type(totalSeconds) == "number" and totalSeconds == totalSeconds and totalSeconds > 0 then math.floor(totalSeconds) else 0
@@ -381,6 +490,29 @@ local function applyMatchState(matchState: any): ()
 	if modeSpec ~= nil then
 		HudController.setMatchInfo("PULSE v" .. Config.Version .. " · " .. modeSpec.DisplayName .. " · " .. tostring(phase))
 	end
+
+	-- 6단계: 단계 전환에 따른 사운드(로비 BGM · 경기 시작 · 결과 승/패)와 연출 초기화
+	if phase ~= lastSeenPhase then
+		local lobbyPhase = phase == "Idle" or phase == "Waiting" or phase == "Returning"
+		if lobbyPhase then
+			SoundService.playMusic("LobbyBGM")
+		else
+			SoundService.stopMusic()
+		end
+		if phase == "InProgress" then
+			SoundService.play("MatchStart")
+		end
+		if phase == "Starting" or phase == "Countdown" then
+			lastResultKey = nil
+		end
+		if phase ~= "Countdown" then
+			lastCountdownNumber = nil
+		end
+		lastSeenPhase = phase
+	end
+	if (phase == "Ended" or phase == "Result") and type(matchState.Result) == "table" then
+		notifyResultSound(matchState.Result)
+	end
 end
 
 matchStateChanged.OnClientEvent:Connect(function(matchState: any)
@@ -391,6 +523,7 @@ end)
 matchResult.OnClientEvent:Connect(function(result: any)
 	if type(result) == "table" then
 		ResultController.show(result, localUserId)
+		notifyResultSound(result)
 	end
 end)
 
@@ -476,6 +609,10 @@ actionResponse.OnClientEvent:Connect(function(response: any)
 				direction,
 				if type(response.distance) == "number" then response.distance else nil
 			)
+			local fireKey = SoundService.getFireKey(firedWeapon)
+			if fireKey ~= nil then
+				SoundService.play(fireKey)
+			end
 			if response.blocked == true then
 				log("발사 — 실드에 막힘 (" .. tostring(firedWeapon) .. ")")
 			elseif response.hit == true then
@@ -540,24 +677,31 @@ combatFeedback.OnClientEvent:Connect(function(feedback: any)
 		if feedback.attackerUserId == localUserId then
 			HudController.showHitMarker(false)
 			EffectsController.playHit(position, if type(feedback.damage) == "number" then feedback.damage else 0)
+			SoundService.play("Hit")
+			AnimationController.play("Hit")
 		end
 	elseif kind == "Damaged" then
 		if feedback.targetUserId == localUserId then
 			local damageTaken = if type(feedback.damage) == "number" then feedback.damage else 0
 			HudController.showNotice("피격! -" .. tostring(math.floor(damageTaken + 0.5)), Config.UI.DeathFeedColor, 1.2)
+			EffectsController.playHitFlash()
+			AnimationController.play("Hit")
 		end
 	elseif kind == "ShieldBlocked" then
 		if role == "attacker" then
 			HudController.showNotice("실드에 막힘!", Config.UI.ShieldBlockedColor, 1.4)
 			EffectsController.playShieldBlocked(position)
+			SoundService.play("ShieldBlocked")
 		elseif role == "defender" then
 			HudController.showNotice("공격 방어!", Config.UI.ShieldDefendColor, 1.4)
 			EffectsController.playShieldBlocked(position)
+			SoundService.play("ShieldBlocked")
 		end
 	elseif kind == "Eliminated" then
 		EffectsController.playElimination(position)
 		if feedback.attackerUserId == localUserId then
 			HudController.showHitMarker(true)
+			SoundService.play("Kill")
 			local streak = if type(feedback.streak) == "number" then feedback.streak else 0
 			local victimName = if type(feedback.victimName) == "string" then feedback.victimName else "상대"
 			local text = "처치! " .. victimName
@@ -590,7 +734,7 @@ task.spawn(function()
 	end
 end)
 
-HudController.setMatchInfo("PULSE v" .. Config.Version .. " · 5단계 GRID · 매치")
+HudController.setMatchInfo("PULSE v" .. Config.Version .. " · 6단계 GRID · 매치")
 
 -- ────────────────────────────── 6) 매 프레임 HUD 상태 갱신 ──────────────────────────────
 
@@ -601,9 +745,15 @@ RunService.RenderStepped:Connect(function()
 		local elapsed = os.clock() - matchStateReceivedAt
 		if snapshotPhase == "Countdown" then
 			local countdown = math.max(0, (tonumber(currentMatchState.CountdownRemaining) or 0) - elapsed)
-			setHudCountdownText(tostring(math.max(1, math.ceil(countdown))))
+			local countdownNumber = math.max(1, math.ceil(countdown))
+			setHudCountdownText(tostring(countdownNumber))
 			setHudMatchStatus(true, buildMatchInfoText(currentMatchState, countdown, nil))
 			setLobbyCountdown(countdown)
+			-- 6단계: 카운트다운 숫자가 바뀔 때마다 알림음(3 → 2 → 1)
+			if countdownNumber ~= lastCountdownNumber then
+				lastCountdownNumber = countdownNumber
+				SoundService.play("Countdown")
+			end
 		elseif snapshotPhase == "InProgress" then
 			local remaining = math.max(0, (tonumber(currentMatchState.RemainingSeconds) or 0) - elapsed)
 			setHudCountdownText(nil)
@@ -681,10 +831,41 @@ RunService.RenderStepped:Connect(function()
 	HudController.setAttackStatus(attackStateNow, attackCooldownRemaining, attackEnergyEnough)
 	HudController.setChargeGauge(isChargingNow, chargeRatio, chargeStage)
 	InputController.setAttackStatus(attackStateNow, attackCooldownRemaining, attackEnergyEnough, chargeRatio)
+
+	-- 6단계: CHARGER 충전 발광(단계별 크기·색·완충 반짝임) · 완충 알림음 · 취소 시 즉시 제거
+	if isChargingNow and serverWeaponId == "CHARGER" then
+		local muzzleOrigin: Vector3? = nil
+		if localPlayer ~= nil and localPlayer.Character ~= nil then
+			local rootInstance = localPlayer.Character:FindFirstChild("HumanoidRootPart")
+			if rootInstance ~= nil and rootInstance:IsA("BasePart") then
+				local rootPart = rootInstance :: BasePart
+				muzzleOrigin = rootPart.CFrame.Position + rootPart.CFrame.LookVector * Config.Effects.ChargeGlowDistance
+			end
+		end
+		EffectsController.setChargeVisual(chargeRatio, chargeStage, muzzleOrigin)
+		chargeVisualShown = true
+		if chargeStage >= 3 and not chargeFullAnnounced then
+			chargeFullAnnounced = true
+			SoundService.play("ChargeReady")
+		end
+	else
+		if chargeVisualShown then
+			EffectsController.clearChargeVisual()
+			chargeVisualShown = false
+		end
+		chargeFullAnnounced = false
+	end
+
+	-- 6단계: 충전 구역 안에서 충전 중일 때 내 발밑 펄스 링(지역 색)
+	local zonePulseNow = isCharging and chargingZoneId ~= nil
+	if zonePulseNow ~= lastZonePulse then
+		lastZonePulse = zonePulseNow
+		EffectsController.setZoneCharging(zonePulseNow, getZoneColorHex(chargingZoneId))
+	end
 end)
 
 log(
-	"5단계 초기화 완료 — "
+	"6단계 초기화 완료 — "
 		.. (if InputController.isMobile() then "모바일 조이스틱·점프·대시·실드·공격 버튼, 무기 칩" else "PC WASD·Shift 달리기·Q 대시·E 실드·좌클릭 공격·1/2/3 무기·Space 점프")
 		.. " · 실드 "
 		.. tostring(Config.Energy.ShieldCost)
@@ -696,5 +877,7 @@ log(
 		.. tostring(#Config.WeaponOrder)
 		.. "종(BLASTER 25 · RAPID 8 · CHARGER 20~60) · 매치 5단계(로비·모드 4종·카운트다운 "
 		.. tostring(Config.Match.CountdownSeconds)
-		.. "초·목표 15점·3분·결과 화면)"
+		.. "초·목표 15점·3분·결과 화면) · 6단계(사운드 "
+		.. tostring(#Config.SoundKeys)
+		.. "키 · 절차적 애니메이션 · 이펙트 풀 · 로비 3D 전시 무대)"
 )

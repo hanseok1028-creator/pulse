@@ -119,6 +119,14 @@ LobbyService.init()
 
 -- 서버가 가진 에너지·실드·충전 구역·이동 상태를 한 번에 묶어 PlayerStateChanged로 보냅니다.
 -- (클라이언트는 이 값으로 HUD 에너지 바·대시/실드 상태·충전 표시를 표시만 합니다.)
+-- 6단계: 직전 전송과 같은 값이면 RemoteEvent를 다시 쓰지 않습니다(변경분만 전송 — 대역폭 절감).
+local lastStateSignature: { [number]: string } = {}
+
+local function roundTo(value: number, digits: number): number
+	local mult = 10 ^ digits
+	return math.floor(value * mult + 0.5) / mult
+end
+
 local function sendPlayerState(player: Player): ()
 	local entry = EnergyService.get(player)
 	if entry == nil then
@@ -147,6 +155,39 @@ local function sendPlayerState(player: Player): ()
 	local attackState = CombatService.getAttackState(player, time)
 	local attackCooldownRemaining = CombatService.getCooldownRemaining(player, time)
 	local stats = ScoreService.getStats(player)
+
+	-- 6단계: 변경분만 전송하기 위한 경량 서명
+	local signature = table.concat({
+		tostring(roundTo(entry.Current, 1)),
+		tostring(shieldActiveNow),
+		tostring(roundTo(shieldRemaining, 2)),
+		tostring(roundTo(shieldCooldownRemaining, 2)),
+		tostring(dashAvailable),
+		tostring(shieldAvailable),
+		tostring(snapshot.Sprinting),
+		tostring(snapshot.Dashing),
+		tostring(snapshot.MoveMode),
+		tostring(roundTo(snapshot.DashCooldownRemaining, 2)),
+		tostring(zoneLabel),
+		tostring(chargingRate),
+		tostring(zoneRegen),
+		tostring(isCharging),
+		tostring(weaponId),
+		tostring(charging),
+		tostring(roundTo(chargeRatio, 2)),
+		tostring(chargeStage),
+		tostring(attackState),
+		tostring(roundTo(attackCooldownRemaining, 2)),
+		tostring(stats.kills),
+		tostring(stats.deaths),
+		tostring(stats.score),
+		tostring(stats.streak),
+		tostring(stats.maxStreak),
+	}, "|")
+	if lastStateSignature[player.UserId] == signature then
+		return
+	end
+	lastStateSignature[player.UserId] = signature
 
 	-- 서버 값 확인용 속성 (Studio Explorer에서도 보임)
 	player:SetAttribute(Constants.Attributes.Energy, entry.Current)
@@ -215,7 +256,71 @@ EnergyService.setShieldVisualListener(function(player: Player, active: boolean)
 	end
 end)
 
+-- 6단계: 매치 스냅샷 변경분만 전송 + 로비 3D 무대는 로비 상태에서만 보이게 합니다.
+local lastMatchSignature = ""
+
+local function buildMatchSignature(state: any): string
+	local parts: { string } = {
+		tostring(state.Phase),
+		tostring(state.ModeId),
+		tostring(state.PlayerCount),
+		tostring(if state.CountdownRemaining > 0 then math.ceil(state.CountdownRemaining) else 0),
+		tostring(math.ceil(tonumber(state.RemainingSeconds) or 0)),
+		tostring(state.ScoreLimit),
+	}
+	if type(state.TeamScores) == "table" then
+		table.insert(parts, tostring(state.TeamScores["TeamA"] or 0) .. ":" .. tostring(state.TeamScores["TeamB"] or 0))
+	end
+	if type(state.Scoreboard) == "table" then
+		for _, entry in state.Scoreboard do
+			table.insert(
+				parts,
+				tostring(entry.userId)
+					.. ":"
+					.. tostring(entry.score)
+					.. ":"
+					.. tostring(entry.kills)
+					.. ":"
+					.. tostring(entry.deaths)
+					.. ":"
+					.. tostring(entry.maxStreak)
+					.. ":"
+					.. tostring(entry.teamId)
+			)
+		end
+	end
+	if type(state.Participants) == "table" then
+		table.insert(parts, table.concat(state.Participants, ","))
+	end
+	if state.Result ~= nil then
+		table.insert(
+			parts,
+			"R:"
+				.. tostring(state.Result.reason)
+				.. ":"
+				.. tostring(state.Result.winnerTeam)
+				.. ":"
+				.. tostring(state.Result.draw)
+				.. ":"
+				.. tostring(state.Result.cancelled)
+				.. ":"
+				.. tostring(state.Result.ranked)
+				.. ":"
+				.. table.concat(state.Result.winnerUserIds or {}, ",")
+		)
+	end
+	return table.concat(parts, "|")
+end
+
 MatchService.onChanged(function(matchState: any)
+	local phase = matchState.Phase
+	local lobbyVisible = phase == "Idle" or phase == "Waiting" or phase == "Returning"
+	MapService.setLobbyStageVisible(lobbyVisible)
+	local signature = buildMatchSignature(matchState)
+	if signature == lastMatchSignature then
+		return
+	end
+	lastMatchSignature = signature
 	matchStateChanged:FireAllClients(matchState)
 end)
 
@@ -322,8 +427,12 @@ local function resetPlayerForMatch(player: Player, spawn: Types.SpawnPointSpec, 
 	teleportToSpawn(player, spawn)
 end
 
--- 로비/대기 중인 플레이어가 설 자리 (UserId 기준으로 스폰 지점에 분산)
+-- 로비/대기 중인 플레이어가 설 자리 (6단계: GRID 밖 로비 3D 전시 무대 위 8자리 · UserId로 배번)
 local function lobbySpawnFor(player: Player): Types.SpawnPointSpec?
+	local stageSpawn = MapService.getLobbySpawnPoint(player)
+	if stageSpawn ~= nil then
+		return stageSpawn
+	end
 	local spawns = MapService.getSpawnPoints()
 	if #spawns == 0 then
 		return nil
@@ -422,12 +531,10 @@ MatchService.onResult(function(result: Types.MatchResult)
 	matchResult:FireAllClients(result)
 end)
 
--- 경기 진행 중에는 참가자만 행동 요청을 보낼 수 있습니다(관전자 차단).
+-- 6단계: 경기 진행 중(InProgress) 참가자만 행동 요청을 허용합니다.
+--   로비·카운트다운·결과 화면에서는 대시·실드·발사·무기 교체·달리기를 모두 차단합니다(전투 입력 차단).
 ActionService.setParticipantChecker(function(player: Player): boolean
-	if MatchService.getPhase() == Constants.MatchPhase.InProgress then
-		return MatchService.isParticipant(player)
-	end
-	return true
+	return MatchService.getPhase() == Constants.MatchPhase.InProgress and MatchService.isParticipant(player)
 end)
 
 -- 로비 요청(RemoteFunction) — 검증은 LobbyService, 실제 상태 변경은 MatchService만 합니다.
@@ -651,6 +758,7 @@ local function onPlayerRemoving(player: Player): ()
 	EnergyService.remove(player)
 	ScoreService.remove(player)
 	lastZoneLabel[player.UserId] = nil
+	lastStateSignature[player.UserId] = nil
 	DataService.releaseProfile(player)
 	-- 퇴장한 플레이어가 쓰던 충전 구역 점유 표시를 즉시 정리합니다.
 	recomputeZoneOccupancy()
@@ -707,7 +815,7 @@ end)
 
 Net.setServerReady(true)
 log(
-	"5단계 초기화 완료 — PULSE v"
+	"6단계 초기화 완료 — PULSE v"
 		.. Config.Version
 		.. " / 걷기 "
 		.. tostring(Config.Movement.WalkSpeed)
@@ -739,6 +847,8 @@ log(
 		.. tostring(MapService.getCurrentMapId())
 		.. " / 매치 5단계: 카운트다운 "
 		.. tostring(Config.Match.CountdownSeconds)
-		.. "초 · 목표 점수 15 · 경기 180초 · 로비/결과 UI · GRID 3D 맵 준비 완료"
+		.. "초 · 목표 점수 15 · 경기 180초 · 로비/결과 UI · GRID 3D 맵 준비 완료 · 6단계 완성도(사운드 "
+		.. tostring(#Config.SoundKeys)
+		.. "키 · 애니메이션 절차적 모션 · 이펙트 풀 · 로비 3D 전시 무대 · 이탈 승리 규칙) 준비 완료"
 )
 

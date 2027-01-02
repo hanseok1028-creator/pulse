@@ -335,9 +335,9 @@ print("[0] GRID 3D 맵 구조 (치수·스폰 8·충전 구역 3·경계·2층·
 
 local validCfg, cfgIssues = Config.validate()
 check("Config.validate() 통과", validCfg == true, #cfgIssues)
-checkEq("Config.Version", Config.Version, "0.5.0-phase5")
-checkEq("Config.Phase", Config.Phase, 5)
-checkEq("Constants.Version", Constants.Version, "0.5.0-phase5")
+checkEq("Config.Version", Config.Version, "0.6.0-phase6")
+checkEq("Config.Phase", Config.Phase, 6)
+checkEq("Constants.Version", Constants.Version, "0.6.0-phase6")
 checkEq("기본 맵 Config.DefaultMap", Config.DefaultMap, "GRID")
 checkEq("MapService 현재 맵", MapService.getCurrentMapId(), "GRID")
 check("Config.Map = GRID 참조", Config.Map ~= nil and Config.Map.Id == "GRID")
@@ -347,7 +347,9 @@ check("GRID 설정 존재", grid ~= nil)
 if grid ~= nil then
 	check("GRID 크기 160 × 112 × 32 studs", grid.Size.X == 160 and grid.Size.Z == 112 and grid.Size.Y == 32)
 	checkEq("2층 높이 14", grid.SecondFloorHeight, 14)
-	checkEq("GRID 구성 파트 42개 (모바일 최적화)", #grid.Parts, 42)
+	checkEq("GRID 구성 파트 58개 (6단계 시각 장식 포함 · 모바일 최적화)", #grid.Parts, 58)
+	local gridTotalParts = #grid.Parts + 1 + #grid.SpawnPoints + #grid.EnergyZones
+	checkEq("GRID 전체 파트 예산 70개 이내 (" .. tostring(gridTotalParts) .. ")", gridTotalParts <= Config.Match.MaxGridTotalParts, true)
 end
 
 local gridFolder = __workspace:FindFirstChild("PulseGridMap")
@@ -383,7 +385,7 @@ checkEq("2층 난간 10개", #childrenWithRole("Railing"), 10)
 checkEq("기둥 엄폐물 6개", #childrenWithRole("Pillar"), 6)
 checkEq("통로 배리어 4개", #childrenWithRole("Barrier"), 4)
 checkEq("엄폐물(Cover) 8개 (광장 4 + 측면 4)", #childrenWithRole("Cover"), 8)
-checkEq("네온 장식 4개", #childrenWithRole("Decor"), 4)
+checkEq("네온 장식 20개 (6단계 장식 포함)", #childrenWithRole("Decor"), 20)
 
 local boundaryTall = true
 for _, part in childrenWithRole("Boundary") do
@@ -1283,11 +1285,33 @@ for i = 1, 4 do
 end
 check("Duo Countdown 시작", MatchService.getPhase() == Constants.MatchPhase.Countdown)
 check("카운트다운 중 1명 퇴장", MatchService.unregisterPlayer(cx[4]) == true)
-check("인원 미달 → 카운트다운 취소 → Waiting", MatchService.getPhase() == Constants.MatchPhase.Waiting and MatchService.getCountdownRemaining() == 0)
-check("남은 3명 대기 유지 · 팀 초기화", MatchService.getPlayerCount() == 3 and MatchService.getTeam(cx[1]) == "Free")
-local cancelSnap = MatchService.getState()
-check("취소 후 스냅샷: 참가자 3명 · 결과/카운트다운 없음", #cancelSnap.Participants == 3 and cancelSnap.CountdownRemaining == 0 and cancelSnap.Result == nil)
-check("로비에서 참가 취소 (Leave)", MatchService.leaveLobby(cx[3]) == true and MatchService.isParticipant(cx[3]) == false and MatchService.getPlayerCount() == 2)
+-- 6단계: 2대2 카운트다운 이탈 → 남은 팀 승리 처리 (5단계의 NotEnoughPlayers 중단을 대체)
+local cancelResult = MatchService.getLastResult()
+check(
+	"6단계: 2대2 카운트다운 이탈 → 남은 팀 승리 (OpponentLeft · ranked)",
+	MatchService.getPhase() == Constants.MatchPhase.Ended
+		and cancelResult ~= nil
+		and cancelResult.reason == "OpponentLeft"
+		and cancelResult.ranked == true
+		and cancelResult.cancelled == false
+		and cancelResult.draw == false
+)
+check("이탈 팀의 상대 TeamA 승리 (남은 참가자 3명 · 이탈자 제외)", cancelResult ~= nil and cancelResult.winnerTeam == "TeamA" and MatchService.getPlayerCount() == 3 and table.find(MatchService.getState().Participants, cx[4].UserId) == nil and #cancelResult.players == 3)
+local forfeitWinnersOk = cancelResult ~= nil and #cancelResult.winnerUserIds == 2 and table.find(cancelResult.winnerUserIds, cx[1].UserId) ~= nil and table.find(cancelResult.winnerUserIds, cx[3].UserId) ~= nil
+check("승자: 남은 TeamA 두 명", forfeitWinnersOk)
+local forfeitRecordedWins = 0
+local forfeitRecordedLosses = 0
+for _, rec in recorded do
+	if rec.result.reason == "OpponentLeft" then
+		if rec.won == true then
+			forfeitRecordedWins += 1
+		else
+			forfeitRecordedLosses += 1
+		end
+	end
+end
+check("이탈자 전적 제외 · 남은 3명에게 정상 전적 1회 (승리 2 · 패배 1)", #recorded == 3 and forfeitRecordedWins == 2 and forfeitRecordedLosses == 1)
+check("결과 화면에서 참가자 1명 로비 복귀 처리 (Leave)", MatchService.leaveLobby(cx[3]) == true and MatchService.isParticipant(cx[3]) == false and MatchService.getPlayerCount() == 2)
 resetScenario()
 
 -- ════════════════════════════════════════════════════════════════
@@ -1488,7 +1512,22 @@ tickPastCountdown()
 local fifthInMatch = LobbyService.handle(fifth, { action = "Play", payload = { modeId = "Duo" } })
 check("진행 중 신규 참가 → ALREADY_RUNNING", fifthInMatch.ok == false and fifthInMatch.code == Constants.Errors.AlreadyRunning)
 local leaveResp = LobbyService.handle(secDuo[1], { action = "Leave", payload = nil })
-check("진행 중 Leave → 퇴장 정리 후 인원 미달 중단", leaveResp.ok == true and MatchService.getPhase() == Constants.MatchPhase.Ended and MatchService.getLastResult().reason == "NotEnoughPlayers")
+local duoForfeit = MatchService.getLastResult()
+check(
+	"6단계: 진행 중 Leave → 이탈 승리 처리 (Ended · OpponentLeft)",
+	leaveResp.ok == true and MatchService.getPhase() == Constants.MatchPhase.Ended and duoForfeit ~= nil and duoForfeit.reason == "OpponentLeft"
+)
+check(
+	"2대2 진행 중 이탈: 상대 팀(TeamB) 승리 · ranked · 남은 참가자 3명 · 이탈자 제외",
+	duoForfeit ~= nil
+		and duoForfeit.winnerTeam == "TeamB"
+		and duoForfeit.ranked == true
+		and duoForfeit.cancelled == false
+		and MatchService.getPlayerCount() == 3
+		and table.find(MatchService.getState().Participants, secDuo[1].UserId) == nil
+)
+local duoWinnersOk = duoForfeit ~= nil and #duoForfeit.winnerUserIds == 2 and table.find(duoForfeit.winnerUserIds, secDuo[2].UserId) ~= nil and table.find(duoForfeit.winnerUserIds, secDuo[4].UserId) ~= nil and table.find(duoForfeit.winnerUserIds, secDuo[1].UserId) == nil
+check("승자 TeamB 두 명 · 이탈자 TeamA 제외", duoWinnersOk)
 resetScenario()
 
 -- ────────────────────────────── 결과 ──────────────────────────────

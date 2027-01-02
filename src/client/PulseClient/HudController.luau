@@ -74,6 +74,12 @@ local viewportConnection: RBXScriptConnection? = nil
 local energyDisplayed = Config.Energy.Max
 local energyTarget = Config.Energy.Max
 local energyMax = Config.Energy.Max
+local lastEnergyRounded = -1
+local lastEnergyMaxRounded = -1
+local lastEnergyColorHex = ""
+local lastEnergyRatio = -1
+local lastEnergyShieldSuffix = false
+local energyChargingGlow = false
 local shieldActive = false
 local weaponId: string = Config.DefaultWeapon
 local movementText = "이동: 걷기"
@@ -155,27 +161,47 @@ local function refreshScale(): ()
 	end
 end
 
-local function refreshEnergy(): ()
+local function refreshEnergy(force: boolean?): ()
 	local ratio = if energyMax > 0 then math.clamp(energyDisplayed / energyMax, 0, 1) else 0
+	local rounded = math.floor(energyDisplayed + 0.5)
+	local maxRounded = math.floor(energyMax + 0.5)
+	local lowRatio = Config.UI.EnergyLowThreshold
+	local colorHex = if ratio < lowRatio then Config.UI.EnergyLowColor else Config.UI.EnergyColor
+	local unchanged = not force
+		and rounded == lastEnergyRounded
+		and maxRounded == lastEnergyMaxRounded
+		and colorHex == lastEnergyColorHex
+		and math.abs(ratio - lastEnergyRatio) < 0.0005
+		and shieldActive == lastEnergyShieldSuffix
+		and not energyChargingGlow
+	if unchanged then
+		return
+	end
+	lastEnergyRounded = rounded
+	lastEnergyMaxRounded = maxRounded
+	lastEnergyColorHex = colorHex
+	lastEnergyRatio = ratio
+	lastEnergyShieldSuffix = shieldActive
 
 	local fill = energyBarFill
 	if fill ~= nil then
 		fill.Size = UDim2.fromScale(ratio, 1)
-		if ratio < Config.UI.EnergyLowThreshold then
-			fill.BackgroundColor3 = Color3.fromHex(Config.UI.EnergyLowColor)
+		fill.BackgroundColor3 = Color3.fromHex(colorHex)
+		-- 6단계: 충전 구역에서 충전 중이면 바가 은은하게 맥동합니다.
+		if energyChargingGlow then
+			fill.BackgroundTransparency = 0.05 + 0.15 * (0.5 + 0.5 * math.sin(os.clock() * 6))
 		else
-			fill.BackgroundColor3 = Color3.fromHex(Config.UI.EnergyColor)
+			fill.BackgroundTransparency = 0
 		end
 	end
 
 	local label = energyLabel
 	if label ~= nil then
 		local suffix = if shieldActive then "  ·  실드 ON" else ""
-		label.Text = "펄스 에너지  "
-			.. tostring(math.floor(energyDisplayed + 0.5))
-			.. " / "
-			.. tostring(math.floor(energyMax + 0.5))
-			.. suffix
+		local newText = "펄스 에너지  " .. tostring(rounded) .. " / " .. tostring(maxRounded) .. suffix
+		if label.Text ~= newText then
+			label.Text = newText
+		end
 	end
 end
 
@@ -340,7 +366,7 @@ local function onFrame(deltaSeconds: number): ()
 	elseif difference ~= 0 then
 		energyDisplayed = energyTarget
 	end
-	refreshEnergy()
+	refreshEnergy(energyChargingGlow)
 
 	-- 4단계: 킬 피드 자동 페이드 · 알림·히트마커 만료
 	local now = os.clock()
@@ -389,6 +415,22 @@ function HudController.init(): ()
 		return
 	end
 	local playerGui = playerGuiInstance :: PlayerGui
+
+	-- 6단계: HUD 중복 생성 방지 — 리스폰·재초기화에도 ScreenGui는 PlayerGui에 항상 1개만 둡니다.
+	--   (ScreenGui.ResetOnSpawn = false · LocalScript는 한 번만 실행 · 이미 우리 것이 있으면 그대로 재사용)
+	if screenGui ~= nil and screenGui.Parent == playerGui then
+		refreshScale()
+		return
+	end
+	local strayGuard = 0
+	while strayGuard < 16 do
+		strayGuard += 1
+		local strayHud = playerGui:FindFirstChild("PulseHud")
+		if strayHud == nil or strayHud == screenGui then
+			break
+		end
+		strayHud:Destroy()
+	end
 
 	if frameConnection ~= nil then
 		frameConnection:Disconnect()
@@ -601,12 +643,13 @@ function HudController.init(): ()
 	score.TextScaled = true
 	scoreLabel = score
 
-	-- 4단계: 킬 피드 (오른쪽 위 — 무기 칩 아래 3줄)
+	-- 4단계: 킬 피드 (오른쪽 위 — 무기 칩 아래 3줄) · 6단계: 폭을 좁혀 에너지 바와 겹치지 않게
+	local killFeedWidth = Config.UI.KillFeedWidth
 	local killFeedHolder = Instance.new("Frame")
 	killFeedHolder.Name = "KillFeedHolder"
 	killFeedHolder.AnchorPoint = Vector2.new(1, 0)
 	killFeedHolder.Position = UDim2.new(1, -Config.UI.SafeAreaPadding, 0, Config.UI.SafeAreaPadding + Config.UI.WeaponChipHeight + 10)
-	killFeedHolder.Size = UDim2.fromOffset(300, 78)
+	killFeedHolder.Size = UDim2.fromOffset(killFeedWidth, 78)
 	killFeedHolder.BackgroundTransparency = 1
 	killFeedHolder.Parent = gui
 	killFeedLabels = {}
@@ -614,7 +657,7 @@ function HudController.init(): ()
 		local line = makeTextLabel(
 			"KillFeedLine" .. tostring(index),
 			killFeedHolder,
-			UDim2.fromOffset(300, 24),
+			UDim2.fromOffset(killFeedWidth, 24),
 			UDim2.fromOffset(0, (index - 1) * 26),
 			Vector2.new(0, 0),
 			14
@@ -631,7 +674,7 @@ function HudController.init(): ()
 	local notice = makeTextLabel(
 		"NoticeLabel",
 		gui,
-		UDim2.fromOffset(460, 28),
+		UDim2.fromOffset(Config.UI.NoticeWidth, 28),
 		UDim2.new(0.5, 0, 0, Config.UI.SafeAreaPadding + 152),
 		Vector2.new(0.5, 0),
 		17
@@ -673,11 +716,11 @@ function HudController.init(): ()
 	countdown.Visible = false
 	countdownLabel = countdown
 
-	-- 하단 중앙: 상태/매치 안내 문구
+	-- 하단 중앙: 상태/매치 안내 문구 (6단계: 모바일 공격 버튼과 겹치지 않게 폭 축소)
 	local status = makeTextLabel(
 		"StatusLabel",
 		gui,
-		UDim2.fromOffset(Config.UI.EnergyBarWidth, 22),
+		UDim2.fromOffset(Config.UI.StatusWidth, 22),
 		UDim2.new(0.5, 0, 1, -Config.UI.SafeAreaPadding),
 		Vector2.new(0.5, 1),
 		14
@@ -704,6 +747,12 @@ function HudController.init(): ()
 	energyDisplayed = Config.Energy.Max
 	energyTarget = Config.Energy.Max
 	energyMax = Config.Energy.Max
+	lastEnergyRounded = -1
+	lastEnergyMaxRounded = -1
+	lastEnergyColorHex = ""
+	lastEnergyRatio = -1
+	lastEnergyShieldSuffix = false
+	energyChargingGlow = false
 	shieldActive = false
 	weaponId = Config.DefaultWeapon
 	movementText = "이동: 걷기"
@@ -729,7 +778,7 @@ function HudController.init(): ()
 	hitMarkerExpiresAt = 0
 
 	refreshScale()
-	refreshEnergy()
+	refreshEnergy(true)
 	refreshWeapon()
 	refreshMovement()
 	refreshShieldStatus()
@@ -737,7 +786,7 @@ function HudController.init(): ()
 	refreshScore()
 	refreshChargeGauge()
 	refreshKillFeed()
-	status.Text = "PULSE v" .. Config.Version .. " · 5단계 GRID · 매치"
+	status.Text = "PULSE v" .. Config.Version .. " · 6단계 GRID · 매치"
 
 	-- 화면 크기 변화 시 배율 재계산
 	local camera = Workspace.CurrentCamera
@@ -826,6 +875,11 @@ function HudController.setChargingZone(zoneLabel: string?, zoneRegenPerSecond: n
 	chargingZoneLabel = zoneLabel
 	chargingZoneRegen = zoneRegenPerSecond
 	chargingIsActive = isCharging
+	local glowNow = zoneLabel ~= nil and isCharging
+	if energyChargingGlow ~= glowNow then
+		energyChargingGlow = glowNow
+		refreshEnergy(true)
+	end
 	refreshCharge()
 end
 
@@ -993,6 +1047,11 @@ end
 
 function HudController.isReady(): boolean
 	return screenGui ~= nil
+end
+
+-- 6단계: 테스트·디버그용 — 현재 HUD ScreenGui (중복 생성 확인)
+function HudController.getGui(): ScreenGui?
+	return screenGui
 end
 
 function HudController.destroy(): ()

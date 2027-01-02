@@ -101,6 +101,11 @@ local matchKills: { [number]: number } = {}
 local matchDeaths: { [number]: number } = {}
 local assignedSpawns: { [number]: number } = {}
 local respawnRemaining: { [number]: number } = {}
+-- 6단계: 리스폰 토큰 — 예전 예약이 늦게 끝나 중복 리스폰되는 것을 막습니다(예약할 때마다 새 토큰).
+local respawnTokens: { [number]: number } = {}
+local nextRespawnToken: number = 0
+-- 6단계: 한 경기에 결과(전적)를 정확히 한 번만 기록하기 위한 가드
+local resultRecordedForMatch: boolean = false
 local disconnected: { [number]: DisconnectedInfo } = {}
 local decided: { [number]: boolean } = {}
 local nextMatch: { [number]: boolean } = {}
@@ -174,6 +179,7 @@ local function clearPlayerMatchData(userId: number): ()
 	matchDeaths[userId] = nil
 	assignedSpawns[userId] = nil
 	respawnRemaining[userId] = nil
+	respawnTokens[userId] = nil
 	disconnected[userId] = nil
 	decided[userId] = nil
 	nextMatch[userId] = nil
@@ -363,7 +369,8 @@ local function allDecided(): boolean
 end
 
 -- 결과 계산 (승리/패배/무승부 · 점수표)
-local function finalizeResult(reason: string): Types.MatchResult
+-- forcedWinnerTeam을 주면(6단계: 1대1·2대2 이탈 승리) 점수와 무관하게 그 팀을 승자로 둡니다.
+local function finalizeResult(reason: string, forcedWinnerTeam: Types.TeamId?): Types.MatchResult
 	local spec = getModeSpec()
 	local result: Types.MatchResult = {
 		modeId = modeId,
@@ -406,7 +413,18 @@ local function finalizeResult(reason: string): Types.MatchResult
 		local scoreA = teamScores["TeamA"] or 0
 		local scoreB = teamScores["TeamB"] or 0
 		result.topScore = math.max(scoreA, scoreB)
-		if scoreA == scoreB then
+		if forcedWinnerTeam ~= nil and (forcedWinnerTeam == "TeamA" or forcedWinnerTeam == "TeamB") then
+			-- 6단계: 이탈로 인한 승리 — 남은 팀이 1명이어도 그 팀 승리
+			result.draw = false
+			result.winnerTeam = forcedWinnerTeam
+			local winners: { number } = {}
+			for _, entry in players do
+				if entry.teamId == forcedWinnerTeam then
+					table.insert(winners, entry.userId)
+				end
+			end
+			result.winnerUserIds = winners
+		elseif scoreA == scoreB then
 			result.draw = true
 			result.winnerTeam = nil
 			result.winnerUserIds = {}
@@ -448,7 +466,12 @@ local function finalizeResult(reason: string): Types.MatchResult
 end
 
 -- 유효한 경기(연습장·중단 제외)만 전적 기록 훅을 부릅니다. 연습장은 훅 자체를 부르지 않습니다.
+-- 6단계: 한 경기에 결과·전적 기록은 정확히 1회만 실행합니다(멱등 가드).
 local function recordResultProfiles(result: Types.MatchResult): ()
+	if resultRecordedForMatch then
+		return
+	end
+	resultRecordedForMatch = true
 	local recorder = resultRecorder
 	if recorder == nil or not result.ranked then
 		return
@@ -477,6 +500,7 @@ local function resetMatchState(): ()
 	countdownRemaining = 0
 	resultRemaining = 0
 	respawnRemaining = {}
+	respawnTokens = {}
 	disconnected = {}
 	decided = {}
 	nextMatch = {}
@@ -501,6 +525,7 @@ local function cancelCountdown(): ()
 	phase = if participantCount() > 0 then "Waiting" else "Idle"
 	countdownRemaining = 0
 	respawnRemaining = {}
+	respawnTokens = {}
 	assignedSpawns = {}
 	teams = {}
 	for _, userId in participantOrder do
@@ -531,7 +556,9 @@ local function beginPreparing(atTime: number?): (boolean, string)
 	matchKills = {}
 	matchDeaths = {}
 	respawnRemaining = {}
+	respawnTokens = {}
 	disconnected = {}
+	resultRecordedForMatch = false
 	remainingSeconds = spec.TimeLimitSeconds
 	timeLimitSeconds = spec.TimeLimitSeconds
 	scoreLimit = spec.ScoreLimit
@@ -622,6 +649,75 @@ local function finishReturn(): ()
 	maybeAutoStart()
 end
 
+-- 6단계: 1대1·2대2에서 경기(Starting/Countdown/InProgress) 중 플레이어가 이탈했을 때
+-- 이탈자를 제거하고 남은 팀(남은 사람이 1명이어도)을 승자로 경기를 끝냅니다. 결과·전적은 1회만 기록합니다.
+local function finishTeamForfeit(leaver: Player, spec: Types.ModeSpec): ()
+	local userId = leaver.UserId
+	local leaverTeam: Types.TeamId? = teams[userId]
+
+	-- 이탈자를 먼저 참가자에서 뺍니다 → 점수표·결과에서 제외되고 전적도 기록되지 않습니다.
+	removeParticipant(userId)
+	respawnRemaining[userId] = nil
+	respawnTokens[userId] = nil
+	decided[userId] = nil
+	nextMatch[userId] = nil
+	disconnected[userId] = nil
+	teams[userId] = nil
+	matchScore[userId] = nil
+	matchKills[userId] = nil
+	matchDeaths[userId] = nil
+	assignedSpawns[userId] = nil
+
+	-- 이탈한 팀의 상대 팀이 승리합니다(남은 참가자가 그 팀에 1명 이상 있어야 함).
+	local winnerTeam: Types.TeamId? = nil
+	if leaverTeam == "TeamA" then
+		winnerTeam = "TeamB"
+	elseif leaverTeam == "TeamB" then
+		winnerTeam = "TeamA"
+	end
+	if winnerTeam == nil then
+		local counts: { [string]: number } = { TeamA = 0, TeamB = 0 }
+		for _, remainingId in participantOrder do
+			local team = teams[remainingId]
+			if team == "TeamA" or team == "TeamB" then
+				counts[team] = (counts[team] or 0) + 1
+			end
+		end
+		if (counts["TeamA"] or 0) >= (counts["TeamB"] or 0) and (counts["TeamA"] or 0) > 0 then
+			winnerTeam = "TeamA"
+		elseif (counts["TeamB"] or 0) > 0 then
+			winnerTeam = "TeamB"
+		end
+	end
+
+	phase = "Ended"
+	remainingSeconds = 0
+	countdownRemaining = 0
+	respawnRemaining = {}
+	respawnTokens = {}
+	local result = finalizeResult(Constants.MatchEndReasons.OpponentLeft, winnerTeam)
+	-- 이탈자가 있더라도 남은 팀이 있으면 정상 경기(ranked)로 기록합니다.
+	if winnerTeam ~= nil and spec.TeamCount > 0 then
+		result.ranked = true
+		result.cancelled = false
+		result.draw = false
+	else
+		result.ranked = false
+		result.cancelled = true
+	end
+	currentResult = result
+	recordResultProfiles(result)
+	notify()
+	local hook = matchEndedHook
+	if hook ~= nil then
+		local ok, err = pcall(hook, Constants.MatchEndReasons.OpponentLeft)
+		if not ok then
+			warn("[PulseServer] MatchService 종료 훅 오류: " .. tostring(err))
+		end
+	end
+	print("[PulseServer] MatchService: 매치 종료 (OpponentLeft — " .. leaver.Name .. " 이탈, 승자 " .. tostring(winnerTeam) .. ")")
+end
+
 -- ────────────────────────────────────────────────────────────────
 -- 공개 API: 초기화 · 상태 조회
 -- ────────────────────────────────────────────────────────────────
@@ -640,6 +736,9 @@ function MatchService.init(): ()
 	matchDeaths = {}
 	assignedSpawns = {}
 	respawnRemaining = {}
+	respawnTokens = {}
+	nextRespawnToken = 0
+	resultRecordedForMatch = false
 	disconnected = {}
 	decided = {}
 	nextMatch = {}
@@ -849,6 +948,7 @@ function MatchService.joinLobby(player: Player): (boolean, string)
 			end
 			assignedSpawns[userId] = spawnIndex
 			respawnRemaining[userId] = nil
+			respawnTokens[userId] = nil
 			local spawnSpec = if spawnIndex ~= nil then MapService.getSpawnPoint(spawnIndex) else nil
 			local respawn = respawnHook
 			if respawn ~= nil and spawnSpec ~= nil then
@@ -922,8 +1022,9 @@ function MatchService.leaveLobby(player: Player): (boolean, string)
 end
 
 -- 참가자 해제 · 퇴장 정리.
---   · 대기/카운트다운: 참가 취소. 인원 미달이면 카운트다운을 취소합니다.
---   · 진행 중: 퇴장 정리(리스폰 제거). 인원 미달이면 경기를 중단합니다. 팀·점수는 재접속 복구용으로만 보관.
+--   · 6단계 1대1·2대2(팀전): Starting/Countdown/InProgress 중 이탈 → 이탈자 제거 + 남은 팀 승리(OpponentLeft).
+--   · 개인전·연습장 진행 중: 퇴장 정리(리스폰 제거). 인원 미달이면 경기를 중단합니다. 팀·점수는 재접속 복구용으로만 보관.
+--   · 대기(Idle/Waiting) 인원 부족은 기존 대기 규칙 유지(자동 취소하지 않음).
 --   · 결과 화면: 참가자에서 빼고 모두가 선택하면 로비로 복귀합니다.
 function MatchService.unregisterPlayer(player: Player): boolean
 	local userId = player.UserId
@@ -931,8 +1032,14 @@ function MatchService.unregisterPlayer(player: Player): boolean
 		return false
 	end
 	local spec = getModeSpec()
+	local isTeamMode = spec ~= nil and spec.TeamCount > 0 and not spec.IsPractice
 
 	if phase == "InProgress" then
+		-- 6단계: 1대1·2대2는 이탈 즉시 남은 팀 승리 처리
+		if isTeamMode and spec ~= nil then
+			finishTeamForfeit(player, spec)
+			return true
+		end
 		local savedTeam: Types.TeamId = teams[userId] or "Free"
 		disconnected[userId] = {
 			TeamId = savedTeam,
@@ -943,10 +1050,11 @@ function MatchService.unregisterPlayer(player: Player): boolean
 		}
 		removeParticipant(userId)
 		respawnRemaining[userId] = nil
+		respawnTokens[userId] = nil
 		decided[userId] = nil
 		nextMatch[userId] = nil
 		if spec ~= nil and participantCount() < spec.MinPlayers then
-			MatchService.endMatch("NotEnoughPlayers")
+			MatchService.endMatch(Constants.MatchEndReasons.NotEnoughPlayers)
 			return true
 		end
 		notify()
@@ -966,6 +1074,11 @@ function MatchService.unregisterPlayer(player: Player): boolean
 	end
 
 	if phase == "Starting" or phase == "Countdown" then
+		-- 6단계: 1대1·2대2는 카운트다운 중 이탈도 남은 팀 승리 처리
+		if isTeamMode and spec ~= nil then
+			finishTeamForfeit(player, spec)
+			return true
+		end
 		removeParticipant(userId)
 		clearPlayerMatchData(userId)
 		if spec ~= nil and participantCount() < spec.MinPlayers then
@@ -999,15 +1112,17 @@ function MatchService.startMatch(atTime: number?): (boolean, string)
 end
 
 -- 매치 종료 (Starting/Countdown/InProgress → Ended). 최종 점수·승패를 계산하고 결과를 보관합니다.
+-- 6단계: 멱등 — 이미 Ended/Result면 아무 것도 하지 않고 NotRunning을 돌려줍니다(결과·전적 중복 금지).
 function MatchService.endMatch(reason: string?): (boolean, string)
 	if phase ~= "Starting" and phase ~= "Countdown" and phase ~= "InProgress" then
 		return false, Constants.Errors.NotRunning
 	end
-	local endReason = if reason ~= nil then reason else "Manual"
+	local endReason = if reason ~= nil then reason else Constants.MatchEndReasons.Manual
 	phase = "Ended"
 	remainingSeconds = 0
 	countdownRemaining = 0
 	respawnRemaining = {}
+	respawnTokens = {}
 	local result = finalizeResult(endReason)
 	currentResult = result
 	recordResultProfiles(result)
@@ -1133,13 +1248,14 @@ function MatchService.onKillRecorded(killer: Player?, victim: Player, _weaponId:
 			reached = (matchScore[killerUserId] or 0) >= scoreLimit
 		end
 		if reached then
-			MatchService.endMatch("ScoreLimit")
+			MatchService.endMatch(Constants.MatchEndReasons.ScoreLimit)
 		end
 	end
 	return true
 end
 
 -- 처치된 플레이어의 리스폰 타이머를 시작합니다 (모드 RespawnSeconds · 연습장은 별도 값).
+-- 6단계: 이미 리스폰 예약이 있으면 중복 예약하지 않습니다(토큰으로 이전 예약도 무효화).
 function MatchService.onPlayerDied(victim: Player): boolean
 	if phase ~= "InProgress" then
 		return false
@@ -1148,8 +1264,13 @@ function MatchService.onPlayerDied(victim: Player): boolean
 	if participants[userId] == nil then
 		return false
 	end
+	if respawnRemaining[userId] ~= nil then
+		return false
+	end
 	local spec = getModeSpec()
 	local delay = if spec ~= nil then spec.RespawnSeconds else Config.Character.SpawnRespawnSeconds
+	nextRespawnToken += 1
+	respawnTokens[userId] = nextRespawnToken
 	respawnRemaining[userId] = delay
 	return true
 end
@@ -1272,10 +1393,12 @@ function MatchService.tick(deltaSeconds: number, atTime: number?): ()
 
 		-- 리스폰 타이머 (먼저 끝난 순서대로 결정적 처리)
 		local due: { number } = {}
+		local dueTokens: { [number]: number } = {}
 		for userId, remaining in respawnRemaining do
 			local left = remaining - dt
 			if left <= 0 then
 				table.insert(due, userId)
+				dueTokens[userId] = respawnTokens[userId] or 0
 				respawnRemaining[userId] = nil
 			else
 				respawnRemaining[userId] = left
@@ -1286,6 +1409,11 @@ function MatchService.tick(deltaSeconds: number, atTime: number?): ()
 			if phase ~= "InProgress" then
 				break
 			end
+			-- 6단계: 예약 이후 취소·재예약(토큰 변경)된 경우에는 리스폰하지 않습니다.
+			if (respawnTokens[userId] or 0) ~= (dueTokens[userId] or 0) then
+				continue
+			end
+			respawnTokens[userId] = nil
 			local player = participants[userId]
 			if player ~= nil then
 				local spawnIndex = MatchService.chooseRespawnSpawn(player)
@@ -1309,7 +1437,7 @@ function MatchService.tick(deltaSeconds: number, atTime: number?): ()
 		if spec ~= nil and not spec.IsPractice and timeLimitSeconds > 0 then
 			remainingSeconds = math.max(0, remainingSeconds - dt)
 			if remainingSeconds <= 0 then
-				MatchService.endMatch("TimeUp")
+				MatchService.endMatch(Constants.MatchEndReasons.TimeUp)
 				return
 			end
 			local mark = math.ceil(remainingSeconds)

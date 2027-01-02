@@ -61,6 +61,7 @@ local MATERIALS: { [string]: Enum.Material } = {
 local TEST_ZONE_FOLDER_NAME = "PulseTestZone"
 local ENERGY_ZONE_FOLDER_NAME = "PulseEnergyZones"
 local GRID_FOLDER_NAME = "PulseGridMap"
+local LOBBY_STAGE_FOLDER_NAME = "PulseLobbyStage"
 
 -- 5단계: GRID 파트 역할 → CollectionService 태그
 local ROLE_TAGS: { [string]: string } = {
@@ -92,6 +93,16 @@ type ZoneEntry = {
 
 local zoneEntries: { [string]: ZoneEntry } = {}
 
+-- 6단계: 로비 3D 전시 무대 — 파트별 원래 투명도·조명을 기억해 두고 로비 상태에 따라서만 보이게 합니다.
+type LobbyStageEntry = {
+	Part: BasePart,
+	BaseTransparency: number,
+	Light: PointLight?,
+}
+local lobbyStageEntries: { LobbyStageEntry } = {}
+local lobbyStageFolder: Folder? = nil
+local lobbyStageVisible: boolean = true
+
 -- ────────────────────────────────────────────────────────────────
 -- 공개 API
 -- ────────────────────────────────────────────────────────────────
@@ -122,6 +133,7 @@ function MapService.init(): ()
 	)
 	MapService.buildGridMap()
 	MapService.buildEnergyZones()
+	MapService.buildLobbyStage()
 end
 
 -- ────────────────────────────────────────────────────────────────
@@ -204,8 +216,10 @@ function MapService.buildGridMap(): number
 	end
 
 	-- 스폰 지점 표시 원판 (시각 전용 · 충돌/레이캐스트/터치 없음)
+	-- 6단계: 스폰 번호별 색 순환 + 바닥 위 작은 "S1" 라벨로 스폰 지점을 구분합니다.
 	local markerDiameter = Config.Match.SpawnMarkerSize
 	local markerHeight = Config.Match.SpawnMarkerHeight
+	local padColors = Config.Match.SpawnPadColors
 	for _, spawn in spec.SpawnPoints do
 		local pad = Instance.new("Part")
 		pad.Name = "SpawnPad_" .. tostring(spawn.Id)
@@ -218,7 +232,8 @@ function MapService.buildGridMap(): number
 		pad.Size = Vector3.new(markerHeight, markerDiameter, markerDiameter)
 		pad.CFrame = CFrame.Angles(0, 0, math.rad(90))
 			+ Vector3.new(spawn.Position.X, spec.FloorY + markerHeight / 2 + 0.02, spawn.Position.Z)
-		pad.Color = Color3.fromHex(Config.UI.EnergyColor)
+		local padColorHex = if #padColors > 0 then padColors[((spawn.Id - 1) % #padColors) + 1] else Config.UI.EnergyColor
+		pad.Color = Color3.fromHex(padColorHex)
 		pad.Material = Enum.Material.Neon
 		pad.Transparency = 0.35
 		pad.TopSurface = Enum.SurfaceType.Smooth
@@ -226,6 +241,26 @@ function MapService.buildGridMap(): number
 		pad.Parent = folder
 		pad:SetAttribute(Constants.Attributes.SpawnIndex, spawn.Id)
 		CollectionService:AddTag(pad, Constants.Tags.SpawnPoint)
+
+		-- 스폰 번호 라벨 (빌보드 GUI — 파트 수를 늘리지 않는 표시)
+		local spawnBillboard = Instance.new("BillboardGui")
+		spawnBillboard.Name = "SpawnLabel"
+		spawnBillboard.Size = UDim2.fromOffset(48, 22)
+		spawnBillboard.StudsOffset = Vector3.new(0, Config.Match.SpawnPadLabelHeight, 0)
+		spawnBillboard.MaxDistance = 150
+		spawnBillboard.AlwaysOnTop = false
+		spawnBillboard.Adornee = pad
+		spawnBillboard.Parent = pad
+		local spawnText = Instance.new("TextLabel")
+		spawnText.Name = "Text"
+		spawnText.Size = UDim2.fromScale(1, 1)
+		spawnText.BackgroundTransparency = 1
+		spawnText.Font = Enum.Font.GothamBold
+		spawnText.TextScaled = true
+		spawnText.TextColor3 = Color3.fromHex(padColorHex)
+		spawnText.TextStrokeTransparency = 0.4
+		spawnText.Text = "S" .. tostring(spawn.Id)
+		spawnText.Parent = spawnBillboard
 	end
 
 	print(
@@ -245,11 +280,166 @@ function MapService.buildGridMap(): number
 			.. tostring(roleCounts["Decor"] or 0)
 			.. ") + 스폰 표시 "
 			.. tostring(#spec.SpawnPoints)
-			.. "곳 (Workspace."
+			.. "곳 (전체 "
+			.. tostring(partCount + #spec.SpawnPoints)
+			.. "파트 · Workspace."
 			.. GRID_FOLDER_NAME
 			.. ")"
 	)
 	return partCount
+end
+
+-- ────────────────────────────────────────────────────────────────
+-- 6단계: 로비 3D 전시 무대 (Workspace.PulseLobbyStage)
+--   · Config.Lobby.StageParts로 무대 바닥·발광 링·조명 기둥·배경 패널을 만듭니다(GRID 밖 북쪽).
+--   · 로비 상태(Idle/Waiting/Returning)일 때만 보이고, 경기 중에는 투명하게 숨깁니다.
+--   · Platform 파트는 카누기 둔탁(CanCollide=true)이라 캐릭터가 이 위에 섭니다.
+-- ────────────────────────────────────────────────────────────────
+function MapService.buildLobbyStage(): number
+	local lobby = Config.Lobby
+	local existing = Workspace:FindFirstChild(LOBBY_STAGE_FOLDER_NAME)
+	if existing ~= nil then
+		existing:Destroy()
+	end
+	lobbyStageEntries = {}
+
+	local folder = Instance.new("Folder")
+	folder.Name = LOBBY_STAGE_FOLDER_NAME
+	folder.Parent = Workspace
+	CollectionService:AddTag(folder, Constants.Tags.LobbyStage)
+	lobbyStageFolder = folder
+
+	local created = 0
+	for _, partSpec in lobby.StageParts do
+		local part = Instance.new("Part")
+		part.Name = partSpec.Name
+		part.Anchored = true
+		local isPlatform = partSpec.Role == "Platform"
+		part.CanCollide = isPlatform
+		if not isPlatform then
+			part.CanTouch = false
+			part.CanQuery = false
+			part.CastShadow = false
+		end
+		if partSpec.Shape == "Cylinder" then
+			part.Shape = Enum.PartType.Cylinder
+			part.Size = Vector3.new(partSpec.Size.X, partSpec.Size.Y, partSpec.Size.Z)
+			local position = Vector3.new(partSpec.Position.X, partSpec.Position.Y, partSpec.Position.Z)
+			part.CFrame = CFrame.Angles(0, 0, math.rad(90)) + position
+		else
+			part.Size = Vector3.new(partSpec.Size.X, partSpec.Size.Y, partSpec.Size.Z)
+			part.Position = Vector3.new(partSpec.Position.X, partSpec.Position.Y, partSpec.Position.Z)
+		end
+		part.Color = Color3.fromHex(partSpec.Color)
+		part.Material = MATERIALS[partSpec.Material] or Enum.Material.SmoothPlastic
+		part.Transparency = if partSpec.Transparency ~= nil then partSpec.Transparency else 0
+		part.TopSurface = Enum.SurfaceType.Smooth
+		part.BottomSurface = Enum.SurfaceType.Smooth
+		part.Parent = folder
+		part:SetAttribute(Constants.Attributes.LobbyStageRole, partSpec.Role)
+		CollectionService:AddTag(part, Constants.Tags.LobbyStage)
+
+		local light: PointLight? = nil
+		if partSpec.Role == "Light" then
+			local pointLight = Instance.new("PointLight")
+			pointLight.Name = "StageLight"
+			pointLight.Color = Color3.fromHex(lobby.LightColor)
+			pointLight.Range = 22
+			pointLight.Brightness = 1.1
+			pointLight.Enabled = true
+			pointLight.Parent = part
+			light = pointLight
+		end
+
+		table.insert(lobbyStageEntries, {
+			Part = part,
+			BaseTransparency = part.Transparency,
+			Light = light,
+		})
+		created += 1
+	end
+
+	-- 무대 위 은은한 중심 조명 1개 (파트 추가 없이 PointLight만)
+	local centerLight = Instance.new("PointLight")
+	centerLight.Name = "StageAmbientLight"
+	centerLight.Color = Color3.fromHex(lobby.LightColor)
+	centerLight.Range = 30
+	centerLight.Brightness = 0.9
+	centerLight.Enabled = true
+	local anchor = Instance.new("Part")
+	anchor.Name = "LobbyStage_AmbientAnchor"
+	anchor.Anchored = true
+	anchor.CanCollide = false
+	anchor.CanTouch = false
+	anchor.CanQuery = false
+	anchor.CastShadow = false
+	anchor.Transparency = 1
+	anchor.Size = Vector3.new(1, 1, 1)
+	anchor.Position = Vector3.new(lobby.Center.X, lobby.Center.Y + 10, lobby.Center.Z)
+	anchor.Parent = folder
+	centerLight.Parent = anchor
+table.insert(lobbyStageEntries, { Part = anchor, BaseTransparency = 1, Light = centerLight })
+
+	lobbyStageVisible = true
+	MapService.setLobbyStageVisible(true)
+	print(
+		"[PulseServer] MapService: 로비 3D 전시 무대 생성 — 파트 "
+			.. tostring(created)
+			.. "개 + 조명 5개 (무대 중심 "
+			.. tostring(lobby.Center.X)
+			.. ", "
+			.. tostring(lobby.Center.Y)
+			.. ", "
+			.. tostring(lobby.Center.Z)
+			.. " · Workspace."
+			.. LOBBY_STAGE_FOLDER_NAME
+			.. ")"
+	)
+	return created
+end
+
+-- 로비 무대 보이기/숨기기 (로비 상태에서만 보임). 파트를 다시 만들지 않고 투명도·조명만 바꿉니다.
+function MapService.setLobbyStageVisible(visible: boolean): ()
+	lobbyStageVisible = visible
+	for _, entry in lobbyStageEntries do
+		local part = entry.Part
+		if visible then
+			part.Transparency = entry.BaseTransparency
+		else
+			part.Transparency = 1
+		end
+		local light = entry.Light
+		if light ~= nil then
+			light.Enabled = visible
+		end
+	end
+end
+
+function MapService.isLobbyStageVisible(): boolean
+	return lobbyStageVisible
+end
+
+function MapService.getLobbyStageFolder(): Folder?
+	return lobbyStageFolder
+end
+
+-- 로비에서 플레이어가 설 자리를 UserId로 배번해 돌려줍니다(무대 위 8자리).
+function MapService.getLobbySpawnPoint(player: Player): Types.SpawnPointSpec?
+	local lobby = Config.Lobby
+	local spots = lobby.Spots
+	if #spots == 0 then
+		return nil
+	end
+	local index = (math.abs(player.UserId) % #spots) + 1
+	local spot = spots[index]
+	return {
+		Id = index,
+		Position = {
+			X = lobby.Center.X + spot.X,
+			Y = lobby.Center.Y + 4,
+			Z = lobby.Center.Z + spot.Z,
+		},
+	}
 end
 
 -- ────────────────────────────────────────────────────────────────
@@ -425,6 +615,15 @@ function MapService.buildEnergyZones(): number
 		labelText.TextStrokeTransparency = 0.35
 		labelText.Text = makeZoneLabelText(zone.Label, zone.RegenPerSecond, 0)
 		labelText.Parent = billboard
+
+		-- 6단계: 라벨 가독성 통일 — 크고 얇은 외곽선(UIStroke)으로 A/B/C 디자인을 맞춥니다.
+		local labelStroke = Instance.new("UIStroke")
+		labelStroke.Name = "LabelStroke"
+		labelStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Contextual
+		labelStroke.Color = Color3.fromHex(Config.UI.PanelColor)
+		labelStroke.Thickness = 2
+		labelStroke.Transparency = 0.25
+		labelStroke.Parent = labelText
 
 		zoneEntries[zone.Label] = {
 			Label = zone.Label,

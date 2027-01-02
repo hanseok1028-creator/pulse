@@ -165,6 +165,50 @@ rojo build default.project.json -o Pulse.rbxlx
 11. **모바일 화면 확인 (선택)**: Studio 상단 **Test** 탭 → **Device**에서 휴대폰(가로)을 고르고 ▶ Play. 로비 버튼(모드 361×58 · PLAY 250×56 · 연습장 230×56)이 손가락으로 눌리는지, 경기 중에는 조이스틱·점프·대시·실드·공격 버튼·무기 칩 3개가 보이는지, 결과 버튼(210×54)과 점수표 8행이 잘리지 않는지 확인.
 12. **기존 4단계 회귀**: 실드 3D 구체·충전 구역 A/B/C(40/30/30/s)·대시 25·달리기 22·무기 3종(BLASTER 25 · RAPID 8 · CHARGER 20~60)·실드 차단 알림·킬 피드·히트마커가 새 매치 흐름에서도 그대로 동작합니다.
 
+## 5-B. 6단계 동작 확인하기 (완성도 · 사운드 · 로비 3D 무대)
+
+5단계 로비→매치→결과 흐름은 그대로이고, 다음을 새로 확인합니다.
+
+1. **Output 로그** — `[PulseServer] MapService: GRID 3D 맵 생성 — 구성 파트 59개(... 장식 20) + 스폰 표시 8곳 (전체 67파트 ...)` · `[PulseServer] MapService: 로비 3D 전시 무대 생성 — 파트 13개 + 조명 5개` · `[PulseServer] 6단계 초기화 완료 — PULSE v0.6.0-phase6 ...` · `[PulseClient] SoundService 초기화 — 사운드 키 17개 ...` · `[PulseClient] AnimationController 초기화 ...` · `[PulseClient] EffectsController 초기화 ... (파트 풀 상한 40 · 컷오프 240 studs ...)` · `[PulseClient] LobbyController 초기화 — 로비 v6 ...`
+2. **로비 3D 전시 무대**: Play 직후 로비 카메라가 고정 환영 뷰로 바뀌어 발광 원판 위의 내 캐릭터가 왼쪽 패널과 오른쪽 열 사이에 보입니다. Explorer → `Workspace.PulseLobbyStage` (Platform·GlowRing·InnerDisc·Accent 2·Backdrop+Line 3·Light 기둥 4). 경기가 시작되면 무대와 조명이 숨고 카메라가 캐릭터 시점으로 돌아옵니다.
+3. **로비 UI v6**: 왼쪽 — PULSE 로고(외곽선) · 펄스 라인 장식(움직이는 점) · 모드 2×2 · 선택 모드 설명 · PLAY(펄스 링 모션) · 연습장 · 참여 취소 / 오른쪽 — `대기 중 N명 · 최소/최대` · **참가자 이름 목록(최대 8명, 내 이름 ▶ 강조, 팀 표시)** · 카운트다운 · 모드 요약. 버튼을 누르면 클릭음(사운드 ID를 넣은 경우)이 납니다.
+4. **GRID 시각**: 중앙 광장 네온 테두리·엠블럼, 좌우 통로 색 코딩(좌 보라·우 주황 — 배리어·램프 가이드·경계 패널·네온 스트립), 2층 바닥 색 구분과 가장자리 스트립, 램프 입구 가이드, 경계 에너지 배리어, 스폰 원판 색상 + `S1..S8` 라벨. 구조·충돌·스폰·충전 구역·레이캐스트 판정은 5단계와 동일합니다.
+5. **연출·조작감**: 대시 잔상(파트 3개 + Trail) · 착지 먼지 링 · 실드 발동/종료/차단 링(서버 구체 옆 테두리 링 `PulseShieldRing` 포함) · 피격 화면 붉은 플래시 · CHARGER 충전 중 총구 발광(단계별 크기·색·완충 반짝임) · 충전 구역 발밑 펄스 링 · 처치·리스폰 링. RAPID 연사 중 카메라는 흔들리지 않습니다.
+6. **이탈 승리 규칙**: 1대1·2대2 경기(카운트다운 포함) 중 한 명이 나가면 이탈자가 점수표에서 빠지고 남은 플레이어(팀)가 `승리!`로 결과 화면을 받습니다. 결과 부제에 `상대 이탈로 종료`가 붙습니다. 개인전은 인원이 최소(2명) 미만이 되면 기존처럼 `경기 중단`입니다.
+7. **HUD**: 킬 피드·매치 정보·하단 상태 문구 폭이 조정되어 모바일 가로 화면에서 에너지 바·무기 칩·공격 버튼과 겹치지 않습니다. 리스폰을 반복해도 `PulseHud`는 1개만 유지됩니다(ResetOnSpawn=false).
+8. **사운드·애니메이션 에셋 연결 후 확인(선택)**: 아래 5-1을 참고해 ID를 넣으면 로비 BGM·버튼 클릭·카운트다운·발사·명중·대시·실드·처치·결과음이 바로 재생됩니다.
+
+### 5-1. 사운드 에셋 넣는 법 (권한 확인 필수)
+
+기본값은 모든 `SoundId = ""`(무음)입니다. 소리가 안 나도 게임은 정상이고, 넣은 항목만 들립니다.
+
+1. **음원 고르기** — Roblox Creator Dashboard → **Audio**(또는 Creator Store 오디오)에서 **내가 만들었거나 사용 권한이 확인된** 음원만 고릅니다. 외부 사이트 음원을 URL로 붙이지 말고, 라이선스(예: 내가 제작, CC0, 구매 라이선스)와 출처·날짜를 메모해 둡니다.
+2. **ID 확인** — 음원 페이지의 ID 숫자를 복사해 `rbxassetid://<숫자>` 형식으로 적습니다. Roblox 기본 제공음(`rbxasset://sounds/...`)도 쓸 수 있지만, 어떤 소리인지 확인된 경우에만 쓰세요.
+3. **Config.luau에 넣기** — `src/shared/PulseShared/Config.luau`의 `Config.Sounds` 항목을 고칩니다.
+
+```lua
+Fire_BLASTER = { SoundId = "rbxassetid://1234567890", Volume = 0.55, Cooldown = 0.08 },
+LobbyBGM = { SoundId = "rbxassetid://0987654321", Volume = 0.35, Cooldown = 0.5, Looped = true },
+```
+
+| 키 | 언제 | 비고 |
+|---|---|---|
+| `LobbyBGM` | 로비 화면 | `Looped = true`, 로비를 벗어나면 정지 |
+| `ButtonClick` | 로비·결과 버튼 | 짧게 |
+| `Countdown` | 카운트다운 숫자 3→2→1 | 숫자마다 1회 |
+| `MatchStart` | InProgress 진입 | 경기 시작 알림 |
+| `Fire_BLASTER` · `Fire_RAPID` · `Fire_CHARGER` | 발사가 서버에서 승인된 때 | 무기별 매핑 `Fire_<무기 id>` |
+| `ChargeReady` | CHARGER 완충 순간 | 1회 |
+| `Hit` | 내 공격이 명중 | |
+| `Dash` | 내 대시 승인 | |
+| `ShieldActivate` / `ShieldBlocked` | 내 실드 발동 / 차단 | |
+| `Kill` | 내가 처치 | |
+| `Respawn` | 경기 중 내 리스폰 | |
+| `MatchEnd` / `Victory` / `Defeat` | 결과 화면 | 무승부·연습·중단=MatchEnd, 경쟁 승=Victory, 패=Defeat |
+
+- `Volume` 0~1 (내부에서 `SoundSettings.MasterVolume`·`SfxVolume`·`MusicVolume`을 곱하고 다시 0~1로 클램프). `Cooldown`(초)은 같은 소리의 최소 간격, `SoundSettings.MaxInstancesPerKey`(기본 2)는 동시 재생 인스턴스 상한입니다. 겹치지 않게 자동으로 건너뜁니다.
+- 애니메이션은 `Config.Animations`에 같은 방식으로 `rbxassetid://<숫자>`를 넣으면 `Land`·`Jump`·`Fall`·`Dash`·`Hit` 등에서 pcall로 로드합니다. 기본 빈 문자열이면 절차적 모션만 동작합니다.
+
 ### 예전 방법(Command Bar)에 대해
 
 4단계까지는 매치 시작 UI가 없어 Studio Command Bar에서 `MatchService.registerPlayer`/`startMatch`를 직접 호출해야 했습니다. **5단계부터는 로비 UI의 PLAY로 매치가 시작되므로 Command Bar 호출이 필요 없습니다.** (테스트용으로 `MatchService.startMatch()`를 직접 부르는 것은 여전히 가능하지만, 로비 queue를 건너뛰므로 PLAY 흐름 확인에는 로비 UI를 쓰세요.)
@@ -188,6 +232,9 @@ rojo build default.project.json -o Pulse.rbxlx
 | 실드 구체가 캐릭터를 따라오지 않음 | `WeldConstraint`가 붙지 않았거나 캐릭터에 스크립트가 물리를 바꾼 경우 | Explorer에서 `PulseShieldWeld`(Part0 = HumanoidRootPart, Part1 = PulseShieldSphere) 확인. Output의 `ShieldVisualService` 경고 확인 |
 | 충전 표시가 안 바뀜 | 구역 판정은 `HumanoidRootPart.Position` 기준 | 원판(청록·보라·주황) 위에 실제로 서 있는지, Output에 오류가 없는지 확인 |
 | Studio 테스트 중 DataStore 경고 | (2단계 이후) API 액세스 꺼짐 | Studio → Home → Game Settings → Security → Enable Studio Access to API Services 켜기. 1단계에서는 DataStore를 부르지 않으므로 나오지 않아야 정상 |
+| 소리가 안 남 | `Config.Sounds[...].SoundId`가 기본 `""` | 5-1을 참고해 권한 확인된 ID를 넣습니다. 넣어도 안 들리면 `SoundSettings` 볼륨과 Output의 SoundService 경고 확인 |
+| 로비에서 카메라가 이상함 | 로비를 벗어나면 원래 CameraType으로 복원 | Output의 LobbyController 경고 확인. Play를 다시 실행하면 기본 카메라로 시작합니다 |
+| 1대1/2대2에서 한 명이 나가니 "승리!"가 떴다 | 6단계 이탈 승리 규칙(의도된 동작) | 남은 플레이어/팀이 승리합니다. 경기 중 인원을 유지해야 하면 Waiting에서 나가면 됩니다 |
 
 ---
 
@@ -207,7 +254,7 @@ git push -u origin main
 ```
 
 > 명령줄(git) 처음 사용이면 GitHub 로그인 창이 뜨거나 Personal Access Token을 물을 수 있습니다. GitHub Desktop 앱으로 폴더를 추가해 Push해도 됩니다.
-> `Pulse.rbxlx`와 문서는 함께 올라가고, `PULSE-phase1.zip` ~ `PULSE-phase5.zip`과 `sourcemap.json`은 `.gitignore`로 제외됩니다.
+> `Pulse.rbxlx`와 문서는 함께 올라가고, `PULSE-phase1.zip` ~ `PULSE-phase6.zip`과 `sourcemap.json`은 `.gitignore`로 제외됩니다.
 
 ### 다른 PC에서 이어서 할 때
 
@@ -220,22 +267,20 @@ rojo serve
 
 ---
 
-## 8. Studio에서 프로젝트가 준비됐는지 최종 확인 목록 (5단계)
+## 8. Studio에서 프로젝트가 준비됐는지 최종 확인 목록 (6단계)
 
 - [ ] Explorer에 `ReplicatedStorage.PulseShared`의 모듈 4개(Config, Types, Constants, Net)가 있다
-- [ ] `ServerScriptService.PulseServer`가 Script이고 자식 모듈 **11개**(DataService, MapService, EnergyService, MovementService, MatchService, ScoreService, CombatService, ShieldVisualService, ActionService, **LobbyService**)가 있다 (init 스크립트 포함 시 12개 노드)
-- [ ] `StarterPlayer.StarterPlayerScripts.PulseClient`가 LocalScript이고 자식 모듈 **5개**(InputController, HudController, EffectsController, **LobbyController**, **ResultController**)가 있다
-- [ ] ▶ Play 시 `[PulseServer] MapService: GRID 3D 맵 생성 — 구성 파트 43개 ... (Workspace.PulseGridMap)` 로그와 Explorer의 `Workspace.PulseGridMap`(바닥 · 경계벽 4 · 2층 2 · 램프 4 · 난간 10 · 엄폐물 18 · 장식 4 · SpawnPad_1..8)가 있다
-- [ ] ▶ Play 시 `[PulseServer] 5단계 초기화 완료 — PULSE v0.5.0-phase5 ...` 와 `[PulseServer] MatchService 초기화(5단계) ...` · `[PulseServer] LobbyService 초기화 ...` 로그가 나온다
-- [ ] ▶ Play 시 `[PulseClient] LobbyController 초기화 ...` · `[PulseClient] ResultController 초기화 ...` · `[PulseClient] 5단계 초기화 완료 ...` 로그가 나온다
-- [ ] Play 직후 **로비 패널**(`PulseLobby`)이 보이고 HUD·터치 버튼은 숨겨져 있다 — 모드 4개 · PLAY · 연습장 입장 · `대기 중: 0명 / 최소 2명 (최대 8명)`
-- [ ] `연습장 입장` → 3초 카운트다운(이동·점프·대시 고정) → HUD 등장 · 왼쪽 위 `연습장 · 시간 제한 없음 · 자유 연습` · 좌클릭 발사 승인
-- [ ] Local Server Players 2에서 둘 다 개인전 PLAY → 자동 카운트다운 → InProgress · 왼쪽 위 `개인전 · 02:5x · 점수 0 / 15 · N위`
-- [ ] 처치 시 점수 +1 · 리스폰 3초 후 적과 먼 스폰 · 15점 즉시 종료 또는 180초 TimeUp · 동점 무승부
-- [ ] 결과 패널(`PulseResult`): 승리!/패배/무승부 · 최종 점수 · 처치·사망·연속(최고)·점수 표 · 로비 복귀/다음 경기 버튼
-- [ ] **로비 복귀** → 로비 화면 / **다음 경기** → (인원 충족 시) 새 카운트다운, 이전 점수·킬·리스폰 잔류 없음
-- [ ] Players 4 Local Server에서 2대2 → 자동 2:2 팀 배정, 같은 팀 공격 시 `FRIENDLY_FIRE` 거부(에너지·체력 변화 없음), 상대 팀은 정상 피해
-- [ ] 진행 중 관전자(참가 안 한 클라이언트) 공격 → `NOT_IN_MATCH` · 경기 종료 후 공격/충전 → `NOT_IN_MATCH`
-- [ ] 모바일 에뮬레이터(가로): 로비 버튼이 터치되고, 경기 중 4단계 터치 버튼·무기 칩이 보이며, 결과 화면이 잘리지 않는다
-- [ ] `E` 실드 · `Q` 대시 · `Shift` 달리기 · 충전 구역 A/B/C · 무기 3종 · 킬 피드가 4단계와 같이 동작한다
+- [ ] `ServerScriptService.PulseServer`가 Script이고 자식 모듈 **11개**(DataService, MapService, EnergyService, MovementService, MatchService, ScoreService, CombatService, ShieldVisualService, ActionService, LobbyService)가 있다
+- [ ] `StarterPlayer.StarterPlayerScripts.PulseClient`가 LocalScript이고 자식 모듈 **7개**(InputController, HudController, EffectsController, LobbyController, ResultController, **SoundService**, **AnimationController**)가 있다
+- [ ] ▶ Play 시 `[PulseServer] MapService: GRID 3D 맵 생성 — 구성 파트 59개 ... 장식 20 ... (전체 67파트)` · `로비 3D 전시 무대 생성 — 파트 13개 + 조명 5개` 로그와 Explorer의 `Workspace.PulseGridMap`(구성 58 + 바닥 1 + SpawnPad_1..8) · `Workspace.PulseLobbyStage`가 있다
+- [ ] ▶ Play 시 `[PulseServer] 6단계 초기화 완료 — PULSE v0.6.0-phase6 ...` · `[PulseServer] MatchService 초기화(5단계) ...` · `[PulseServer] LobbyService 초기화 ...` 로그가 나온다
+- [ ] ▶ Play 시 `[PulseClient] SoundService 초기화 ...` · `AnimationController 초기화 ...` · `LobbyController 초기화 — 로비 v6 ...` · `ResultController 초기화 ...` · `6단계 초기화 완료 ...` 로그가 나온다
+- [ ] Play 직후 **로비 v6**: 왼쪽 패널(로고·펄스 라인·모드 2×2·PLAY 펄스 링) + 가운데 발광 무대 위 내 캐릭터 + 오른쪽 대기 인원/이름 목록. 카메라가 로비 환영 뷰입니다
+- [ ] 모드 선택·PLAY → 무대·조명이 숨고 카메라 복원 → 3초 카운트다운(숫자마다 카운트다운 소리) → HUD 등장
+- [ ] 경기 중 대시 잔상·실드 링(발동/종료/차단)·CHARGER 총구 발광·피격 화면 플래시·착지 먼지 링·충전 구역 펄스 링이 보인다
+- [ ] 1대1 또는 2대2에서 한 클라이언트가 나가면 남은 플레이어/팀이 `승리!` 결과를 받고 결과 부제에 `상대 이탈로 종료`가 붙는다(이탈자는 점수표에 없음)
+- [ ] 결과 화면 뒤 **로비 복귀/다음 경기** 정상 · 로비 복귀 후 전투 입력(공격·대시·실드)이 서버에서 차단된다
+- [ ] 리스폰을 반복해도 `PlayerGui.PulseHud`가 1개이고 HUD가 사라지지 않는다
+- [ ] 모바일 에뮬레이터(가로): 킬 피드·매치 정보·하단 문구가 에너지 바·무기 칩·버튼과 겹치지 않고, 버튼 라벨이 잘리지 않는다
+- [ ] (선택) `Config.Sounds`에 권한 확인된 ID를 넣으면 해당 소리가 한 번씩만(겹침 없이) 들린다
 - [ ] Output 창에 빨간 오류가 없다

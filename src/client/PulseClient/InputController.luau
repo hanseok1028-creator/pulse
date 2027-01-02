@@ -474,8 +474,8 @@ local function buildTouchControls(): ()
 	label.BackgroundTransparency = 1
 	label.Font = Enum.Font.GothamBold
 	label.TextSize = 18
+	label.TextScaled = true
 	label.TextColor3 = Color3.fromHex(ui.TextColor)
-	label.TextScaled = false
 	label.Text = "대시"
 	label.ZIndex = 2
 	label.Parent = dash
@@ -514,6 +514,7 @@ local function buildTouchControls(): ()
 	shieldText.BackgroundTransparency = 1
 	shieldText.Font = Enum.Font.GothamBold
 	shieldText.TextSize = 18
+	shieldText.TextScaled = true
 	shieldText.TextColor3 = Color3.fromHex(ui.TextColor)
 	shieldText.Text = "실드"
 	shieldText.ZIndex = 2

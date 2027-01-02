@@ -33,7 +33,9 @@ local Constants = require(ReplicatedStorage.PulseShared.Constants)
 local ShieldVisualService = {}
 
 local SHIELD_PART_NAME = "PulseShieldSphere"
+local SHIELD_RING_NAME = "PulseShieldRing"
 local SHIELD_WELD_NAME = "PulseShieldWeld"
+local SHIELD_RING_WELD_NAME = "PulseShieldRingWeld"
 
 -- 구체 중심을 HumanoidRootPart에서 위로 살짝 올려 바닥에 덜 파묻히게 합니다(studs).
 local SHIELD_VERTICAL_OFFSET = 0.75
@@ -128,6 +130,33 @@ function ShieldVisualService.attach(player: Player): boolean
 		weld.Part0 = rootPart
 		weld.Part1 = sphere
 		weld.Parent = sphere
+
+		-- 6단계: 구체 테두리 — 허리 높이에 두른 얇은 네온 링(원판). 과하지 않게 1개만 둡니다.
+		local ring = Instance.new("Part")
+		ring.Name = SHIELD_RING_NAME
+		ring.Shape = Enum.PartType.Cylinder
+		ring.Size = Vector3.new(0.16, diameter + 0.4, diameter + 0.4)
+		ring.Position = rootPart.Position + Vector3.new(0, SHIELD_VERTICAL_OFFSET, 0)
+		ring.CFrame = CFrame.Angles(0, 0, math.rad(90)) + ring.Position
+		ring.Anchored = false
+		ring.CanCollide = false
+		ring.CanTouch = false
+		ring.CanQuery = false
+		ring.Massless = true
+		ring.CastShadow = false
+		ring.Material = Enum.Material.Neon
+		ring.Color = color
+		ring.Transparency = 0.3
+		ring.TopSurface = Enum.SurfaceType.Smooth
+		ring.BottomSurface = Enum.SurfaceType.Smooth
+		ring:SetAttribute(Constants.Attributes.ShieldVisual, true)
+		ring.Parent = character
+
+		local ringWeld = Instance.new("WeldConstraint")
+		ringWeld.Name = SHIELD_RING_WELD_NAME
+		ringWeld.Part0 = rootPart
+		ringWeld.Part1 = ring
+		ringWeld.Parent = ring
 	end)
 	if not ok then
 		warn("[PulseServer] ShieldVisualService: 실드 구체 생성 실패 — " .. tostring(err))
@@ -137,24 +166,28 @@ function ShieldVisualService.attach(player: Player): boolean
 	return findShieldPart(character) ~= nil
 end
 
--- 캐릭터에 붙은 실드 구체를 확실히 Destroy합니다. 제거했으면 true.
+-- 캐릭터에 붙은 실드 구체·링을 확실히 Destroy합니다. 제거했으면 true.
 function ShieldVisualService.detach(player: Player): boolean
 	local character: Model? = player.Character
 	if character == nil then
 		return false
 	end
 	local removed = false
-	local direct = character:FindFirstChild(SHIELD_PART_NAME)
-	if direct ~= nil then
-		direct:Destroy()
-		removed = true
-	end
-	local root = character:FindFirstChild("HumanoidRootPart")
-	if root ~= nil then
-		local leftover = root:FindFirstChild(SHIELD_PART_NAME)
-		if leftover ~= nil then
-			leftover:Destroy()
+	local function removeNamed(parent: Instance?, name: string): ()
+		if parent == nil then
+			return
+		end
+		local found = parent:FindFirstChild(name)
+		if found ~= nil then
+			found:Destroy()
 			removed = true
+		end
+	end
+	for _, name in { SHIELD_PART_NAME, SHIELD_RING_NAME } do
+		removeNamed(character, name)
+		local root = character:FindFirstChild("HumanoidRootPart")
+		if root ~= nil then
+			removeNamed(root, name)
 		end
 	end
 	return removed
@@ -168,9 +201,13 @@ function ShieldVisualService.isAttached(player: Player): boolean
 	return findShieldPart(character) ~= nil
 end
 
--- 테스트·디버그용: 실드 구체 파트 이름
+-- 테스트·디버그용: 실드 구체 파트 이름 / 링 파트 이름
 function ShieldVisualService.getPartName(): string
 	return SHIELD_PART_NAME
+end
+
+function ShieldVisualService.getRingName(): string
+	return SHIELD_RING_NAME
 end
 
 return ShieldVisualService

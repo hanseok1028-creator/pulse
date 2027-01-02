@@ -26,6 +26,7 @@ local ResultController = {}
 export type SendLobbyRequestFn = (action: string, payload: { [string]: any }?) -> { [string]: any }
 export type InitOptions = {
 	sendLobbyRequest: SendLobbyRequestFn?,
+	onButtonClick: (() -> ())?,
 }
 
 type RowWidgets = {
@@ -54,6 +55,7 @@ local COL_SCORE_X = 608
 local COL_SCORE_W = 130
 
 local sendLobbyRequest: SendLobbyRequestFn? = nil
+local onButtonClick: (() -> ())? = nil
 
 local screenGui: ScreenGui? = nil
 local uiScale: UIScale? = nil
@@ -132,6 +134,10 @@ local function teamText(teamId: string): string
 end
 
 local function send(action: string): ()
+	local clickHandler = onButtonClick
+	if clickHandler ~= nil then
+		pcall(clickHandler)
+	end
 	local sender = sendLobbyRequest
 	if sender == nil then
 		return
@@ -153,6 +159,7 @@ function ResultController.init(options: InitOptions?): ()
 		screenGui = nil
 	end
 	sendLobbyRequest = if options ~= nil then options.sendLobbyRequest else nil
+	onButtonClick = if options ~= nil then options.onButtonClick else nil
 	rows = {}
 	visible = false
 
@@ -201,7 +208,15 @@ function ResultController.init(options: InitOptions?): ()
 	stroke.Transparency = 0.45
 	stroke.Parent = root
 
-	titleLabel = makeLabel("ResultTitle", root, UDim2.fromOffset(14, 10), UDim2.fromOffset(732, 44), 40, Config.UI.TextColor)
+	local titleWidget = makeLabel("ResultTitle", root, UDim2.fromOffset(14, 10), UDim2.fromOffset(732, 44), 40, Config.UI.TextColor)
+	titleLabel = titleWidget
+	local resultTitleStroke = Instance.new("UIStroke")
+	resultTitleStroke.Name = "ResultTitleStroke"
+	resultTitleStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Contextual
+	resultTitleStroke.Color = Color3.fromHex(Config.UI.EnergyColor)
+	resultTitleStroke.Thickness = 2
+	resultTitleStroke.Transparency = 0.35
+	resultTitleStroke.Parent = titleWidget
 	subtitleLabel = makeLabel("ResultSubtitle", root, UDim2.fromOffset(14, 56), UDim2.fromOffset(732, 22), 16, Config.UI.TextColor)
 
 	-- 점수표 머리글
@@ -366,6 +381,9 @@ function ResultController.show(result: Types.MatchResult, localUserId: number): 
 			scoreText = "내 점수 " .. tostring(myScore) .. "점 · 최고 " .. tostring(result.topScore) .. "점"
 		end
 		subtitleText = result.modeName .. " · " .. scoreText .. " · 경기 시간 " .. formatTime(result.durationSeconds)
+		if result.reason == "OpponentLeft" then
+			subtitleText ..= " · 상대 이탈로 종료"
+		end
 	end
 	local subtitle = subtitleLabel
 	if subtitle ~= nil then

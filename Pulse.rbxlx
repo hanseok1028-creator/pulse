@@ -56,6 +56,12 @@
 	4단계(v0.4.0-phase4): 무기 3종(BLASTER · RAPID · CHARGER)의 발사 쿨다운·최소/최대 피해·
 	충전(시간·곡선·이동 배율)·발사 빔 색/굵기, 전투 공통 규칙(확산·명중 반경·충전 단계),
 	점수(처치 점수), 공격 버튼·충전 게이지·처치/방어 알림 색을 추가했습니다.
+
+	6단계(v0.6.0-phase6): 사운드(Config.Sounds — 기본 빈 SoundId, 넣으면 바로 재생),
+	애니메이션(Config.Animations — 기본 빈 애니메이션 ID, 절차적 모션만 동작),
+	연출 설정(Config.Effects — 이펙트 풀·컷오프 거리·대시 잔상·실드 링·피격 플래시),
+	로비 3D 전시 무대(Config.Lobby — 무대 파트·스폰 자리·카메라), GRID 시각 장식과
+	전체 파트 예산(Match.MaxGridTotalParts = 70), 로비/결과/HUD UI 크기·색을 정비했습니다.
 ]]
 
 local Config = {}
@@ -78,8 +84,8 @@ local Game: GameInfo = {
 	Platforms = { "Mobile", "PC" },
 }
 
-Config.Version = "0.5.0-phase5"
-Config.Phase = 5
+Config.Version = "0.6.0-phase6"
+Config.Phase = 6
 Config.Game = Game
 
 -- 모든 "행동 요청"(대시·달리기 등)의 1인당 초당 요청 상한.
@@ -480,6 +486,9 @@ type MatchConfig = {
 	SpawnMarkerSize: number,
 	SpawnMarkerHeight: number,
 	MaxMapParts: number,
+	MaxGridTotalParts: number,
+	SpawnPadColors: { string },
+	SpawnPadLabelHeight: number,
 }
 
 local Match: MatchConfig = {
@@ -489,6 +498,11 @@ local Match: MatchConfig = {
 	SpawnMarkerSize = 4,
 	SpawnMarkerHeight = 0.2,
 	MaxMapParts = 160,
+	-- 6단계: 모바일 최적화 — GRID에 실제로 생기는 모든 파트(구성 파트 + 바닥 1 + 스폰 표시 8 + 충전 원판 3) 상한.
+	MaxGridTotalParts = 70,
+	-- 스폰 지점 표시 원판 색(Id 순서대로 순환) — 스폰 지점을 색으로 구분합니다.
+	SpawnPadColors = { "#22D3EE", "#A78BFA", "#F59E0B", "#34D399" },
+	SpawnPadLabelHeight = 1.6,
 }
 
 Config.Match = Match
@@ -629,14 +643,15 @@ local GRID: MapSpec = {
 		{ Name = "Boundary_East", Role = "Boundary", Size = { X = 2, Y = 26, Z = 112 }, Position = { X = 79, Y = 13, Z = 0 }, Color = "#0F172A", Material = "Concrete" },
 
 		-- ── 2층 전망대 2 (남북 · 윗면 Y=14 · 폭 16 · 길이 88) ──
-		{ Name = "SecondFloor_North", Role = "SecondFloor", Size = { X = 88, Y = 1, Z = 16 }, Position = { X = 0, Y = 13.5, Z = -46 }, Color = "#1E3A5F", Material = "SmoothPlastic" },
-		{ Name = "SecondFloor_South", Role = "SecondFloor", Size = { X = 88, Y = 1, Z = 16 }, Position = { X = 0, Y = 13.5, Z = 46 }, Color = "#1E3A5F", Material = "SmoothPlastic" },
+		-- 6단계: 2층 바닥 색을 1층(#1E293B)과 뚜렷이 구분되는 청록 남색으로 올리고, 앞쪽 가장자리에 안내 스트립을 둡니다.
+		{ Name = "SecondFloor_North", Role = "SecondFloor", Size = { X = 88, Y = 1, Z = 16 }, Position = { X = 0, Y = 13.5, Z = -46 }, Color = "#1D4E73", Material = "SmoothPlastic" },
+		{ Name = "SecondFloor_South", Role = "SecondFloor", Size = { X = 88, Y = 1, Z = 16 }, Position = { X = 0, Y = 13.5, Z = 46 }, Color = "#1D4E73", Material = "SmoothPlastic" },
 
 		-- ── 2층 램프 4 (폭 8 · 수평 24 studs로 14 상승 ≈ 30.26°) ──
-		{ Name = "Ramp_NorthWest", Role = "Ramp", Size = { X = 8, Y = 1, Z = 27.8 }, Position = { X = -28, Y = 6.6, Z = -26 }, Rotation = { X = 30.26, Y = 0, Z = 0 }, Color = "#334155", Material = "SmoothPlastic" },
-		{ Name = "Ramp_NorthEast", Role = "Ramp", Size = { X = 8, Y = 1, Z = 27.8 }, Position = { X = 28, Y = 6.6, Z = -26 }, Rotation = { X = 30.26, Y = 0, Z = 0 }, Color = "#334155", Material = "SmoothPlastic" },
-		{ Name = "Ramp_SouthWest", Role = "Ramp", Size = { X = 8, Y = 1, Z = 27.8 }, Position = { X = -28, Y = 6.6, Z = 26 }, Rotation = { X = -30.26, Y = 0, Z = 0 }, Color = "#334155", Material = "SmoothPlastic" },
-		{ Name = "Ramp_SouthEast", Role = "Ramp", Size = { X = 8, Y = 1, Z = 27.8 }, Position = { X = 28, Y = 6.6, Z = 26 }, Rotation = { X = -30.26, Y = 0, Z = 0 }, Color = "#334155", Material = "SmoothPlastic" },
+		{ Name = "Ramp_NorthWest", Role = "Ramp", Size = { X = 8, Y = 1, Z = 27.8 }, Position = { X = -28, Y = 6.6, Z = -26 }, Rotation = { X = 30.26, Y = 0, Z = 0 }, Color = "#3B4A63", Material = "Metal" },
+		{ Name = "Ramp_NorthEast", Role = "Ramp", Size = { X = 8, Y = 1, Z = 27.8 }, Position = { X = 28, Y = 6.6, Z = -26 }, Rotation = { X = 30.26, Y = 0, Z = 0 }, Color = "#3B4A63", Material = "Metal" },
+		{ Name = "Ramp_SouthWest", Role = "Ramp", Size = { X = 8, Y = 1, Z = 27.8 }, Position = { X = -28, Y = 6.6, Z = 26 }, Rotation = { X = -30.26, Y = 0, Z = 0 }, Color = "#3B4A63", Material = "Metal" },
+		{ Name = "Ramp_SouthEast", Role = "Ramp", Size = { X = 8, Y = 1, Z = 27.8 }, Position = { X = 28, Y = 6.6, Z = 26 }, Rotation = { X = -30.26, Y = 0, Z = 0 }, Color = "#3B4A63", Material = "Metal" },
 
 		-- ── 2층 난간 10 (높이 3 · 램프 입구는 비워 둠 · 추락 방지) ──
 		{ Name = "Railing_NorthLeft", Role = "Railing", Size = { X = 11, Y = 3, Z = 1 }, Position = { X = -38.5, Y = 15.5, Z = -37.5 }, Color = "#0E7490", Material = "SmoothPlastic" },
@@ -663,24 +678,51 @@ local GRID: MapSpec = {
 		{ Name = "Barrier_RightSouth", Role = "Barrier", Size = { X = 6, Y = 3, Z = 2 }, Position = { X = 36, Y = 1.5, Z = 24 }, Color = "#F59E0B", Material = "SmoothPlastic" },
 
 		-- ── 기둥 엄폐물 6 (높이 8 — 시야 차단 · 통로와 모서리 사이) ──
-		{ Name = "Pillar_WestNorth", Role = "Pillar", Size = { X = 4, Y = 8, Z = 4 }, Position = { X = -48, Y = 4, Z = -24 }, Color = "#334155", Material = "Concrete" },
-		{ Name = "Pillar_WestMid", Role = "Pillar", Size = { X = 4, Y = 8, Z = 4 }, Position = { X = -48, Y = 4, Z = 0 }, Color = "#334155", Material = "Concrete" },
-		{ Name = "Pillar_WestSouth", Role = "Pillar", Size = { X = 4, Y = 8, Z = 4 }, Position = { X = -48, Y = 4, Z = 24 }, Color = "#334155", Material = "Concrete" },
-		{ Name = "Pillar_EastNorth", Role = "Pillar", Size = { X = 4, Y = 8, Z = 4 }, Position = { X = 48, Y = 4, Z = -24 }, Color = "#334155", Material = "Concrete" },
-		{ Name = "Pillar_EastMid", Role = "Pillar", Size = { X = 4, Y = 8, Z = 4 }, Position = { X = 48, Y = 4, Z = 0 }, Color = "#334155", Material = "Concrete" },
-		{ Name = "Pillar_EastSouth", Role = "Pillar", Size = { X = 4, Y = 8, Z = 4 }, Position = { X = 48, Y = 4, Z = 24 }, Color = "#334155", Material = "Concrete" },
+		-- 6단계: 기둥은 금속 재질·밝은 회색으로 벽(짙은 콘크리트)과 구분합니다.
+		{ Name = "Pillar_WestNorth", Role = "Pillar", Size = { X = 4, Y = 8, Z = 4 }, Position = { X = -48, Y = 4, Z = -24 }, Color = "#64748B", Material = "Metal" },
+		{ Name = "Pillar_WestMid", Role = "Pillar", Size = { X = 4, Y = 8, Z = 4 }, Position = { X = -48, Y = 4, Z = 0 }, Color = "#64748B", Material = "Metal" },
+		{ Name = "Pillar_WestSouth", Role = "Pillar", Size = { X = 4, Y = 8, Z = 4 }, Position = { X = -48, Y = 4, Z = 24 }, Color = "#64748B", Material = "Metal" },
+		{ Name = "Pillar_EastNorth", Role = "Pillar", Size = { X = 4, Y = 8, Z = 4 }, Position = { X = 48, Y = 4, Z = -24 }, Color = "#64748B", Material = "Metal" },
+		{ Name = "Pillar_EastMid", Role = "Pillar", Size = { X = 4, Y = 8, Z = 4 }, Position = { X = 48, Y = 4, Z = 0 }, Color = "#64748B", Material = "Metal" },
+		{ Name = "Pillar_EastSouth", Role = "Pillar", Size = { X = 4, Y = 8, Z = 4 }, Position = { X = 48, Y = 4, Z = 24 }, Color = "#64748B", Material = "Metal" },
 
 		-- ── 측면 크레이트 4 (스폰 근처 엄폐물 · 스폰에서 16 studs 이상) ──
-		{ Name = "Cover_WestNorth", Role = "Cover", Size = { X = 6, Y = 3, Z = 4 }, Position = { X = -64, Y = 1.5, Z = -24 }, Color = "#334155", Material = "SmoothPlastic" },
-		{ Name = "Cover_WestSouth", Role = "Cover", Size = { X = 6, Y = 3, Z = 4 }, Position = { X = -64, Y = 1.5, Z = 24 }, Color = "#334155", Material = "SmoothPlastic" },
-		{ Name = "Cover_EastNorth", Role = "Cover", Size = { X = 6, Y = 3, Z = 4 }, Position = { X = 64, Y = 1.5, Z = -24 }, Color = "#334155", Material = "SmoothPlastic" },
-		{ Name = "Cover_EastSouth", Role = "Cover", Size = { X = 6, Y = 3, Z = 4 }, Position = { X = 64, Y = 1.5, Z = 24 }, Color = "#334155", Material = "SmoothPlastic" },
+		{ Name = "Cover_WestNorth", Role = "Cover", Size = { X = 6, Y = 3, Z = 4 }, Position = { X = -64, Y = 1.5, Z = -24 }, Color = "#155E75", Material = "SmoothPlastic" },
+		{ Name = "Cover_WestSouth", Role = "Cover", Size = { X = 6, Y = 3, Z = 4 }, Position = { X = -64, Y = 1.5, Z = 24 }, Color = "#155E75", Material = "SmoothPlastic" },
+		{ Name = "Cover_EastNorth", Role = "Cover", Size = { X = 6, Y = 3, Z = 4 }, Position = { X = 64, Y = 1.5, Z = -24 }, Color = "#155E75", Material = "SmoothPlastic" },
+		{ Name = "Cover_EastSouth", Role = "Cover", Size = { X = 6, Y = 3, Z = 4 }, Position = { X = 64, Y = 1.5, Z = 24 }, Color = "#155E75", Material = "SmoothPlastic" },
+
+		-- ── 6단계 시각 장식 (전부 Decor · Solid=false → CanCollide/CanQuery/CastShadow 영향 없음) ──
+		-- 경계 에너지 배리어: 외곽 벽 안쪽 면에 얇게 둔 반투명 네온 패널 (좌 보라 · 우 주황 색 코딩 유지)
+		{ Name = "BarrierPanel_North", Role = "Decor", Size = { X = 158, Y = 24, Z = 0.25 }, Position = { X = 0, Y = 12.2, Z = -53.85 }, Color = "#22D3EE", Material = "Neon", Solid = false, Transparency = 0.9 },
+		{ Name = "BarrierPanel_South", Role = "Decor", Size = { X = 158, Y = 24, Z = 0.25 }, Position = { X = 0, Y = 12.2, Z = 53.85 }, Color = "#22D3EE", Material = "Neon", Solid = false, Transparency = 0.9 },
+		{ Name = "BarrierPanel_West", Role = "Decor", Size = { X = 0.25, Y = 24, Z = 110 }, Position = { X = -77.85, Y = 12.2, Z = 0 }, Color = "#A78BFA", Material = "Neon", Solid = false, Transparency = 0.9 },
+		{ Name = "BarrierPanel_East", Role = "Decor", Size = { X = 0.25, Y = 24, Z = 110 }, Position = { X = 77.85, Y = 12.2, Z = 0 }, Color = "#F59E0B", Material = "Neon", Solid = false, Transparency = 0.9 },
+
+		-- 중앙 전투 구역(광장) 테두리 네온 라인 4 (충전 구역 A 바깥 반지름 16.5 정사각형) + 중앙 엠블럼 2
+		{ Name = "PlazaRing_North", Role = "Decor", Size = { X = 33, Y = 0.12, Z = 0.35 }, Position = { X = 0, Y = 0.12, Z = -16.5 }, Color = "#22D3EE", Material = "Neon", Solid = false, Transparency = 0.25 },
+		{ Name = "PlazaRing_South", Role = "Decor", Size = { X = 33, Y = 0.12, Z = 0.35 }, Position = { X = 0, Y = 0.12, Z = 16.5 }, Color = "#22D3EE", Material = "Neon", Solid = false, Transparency = 0.25 },
+		{ Name = "PlazaRing_West", Role = "Decor", Size = { X = 0.35, Y = 0.12, Z = 33 }, Position = { X = -16.5, Y = 0.12, Z = 0 }, Color = "#22D3EE", Material = "Neon", Solid = false, Transparency = 0.25 },
+		{ Name = "PlazaRing_East", Role = "Decor", Size = { X = 0.35, Y = 0.12, Z = 33 }, Position = { X = 16.5, Y = 0.12, Z = 0 }, Color = "#22D3EE", Material = "Neon", Solid = false, Transparency = 0.25 },
+		{ Name = "Emblem_CenterX", Role = "Decor", Size = { X = 8, Y = 0.12, Z = 0.4 }, Position = { X = 0, Y = 0.18, Z = 0 }, Color = "#A78BFA", Material = "Neon", Solid = false, Transparency = 0.3 },
+		{ Name = "Emblem_CenterZ", Role = "Decor", Size = { X = 0.4, Y = 0.12, Z = 8 }, Position = { X = 0, Y = 0.18, Z = 0 }, Color = "#A78BFA", Material = "Neon", Solid = false, Transparency = 0.3 },
+
+		-- 2층 앞 가장자리 안내 스트립 2
+		{ Name = "Trim_SecondFloorNorth", Role = "Decor", Size = { X = 86, Y = 0.12, Z = 0.35 }, Position = { X = 0, Y = 14.06, Z = -38.55 }, Color = "#A78BFA", Material = "Neon", Solid = false, Transparency = 0.25 },
+		{ Name = "Trim_SecondFloorSouth", Role = "Decor", Size = { X = 86, Y = 0.12, Z = 0.35 }, Position = { X = 0, Y = 14.06, Z = 38.55 }, Color = "#A78BFA", Material = "Neon", Solid = false, Transparency = 0.25 },
+
+		-- 램프 입구 표시 4 (좌측 보라 · 우측 주황 — 좌우 통로 색 코딩과 동일)
+		{ Name = "Guide_RampNorthWest", Role = "Decor", Size = { X = 8, Y = 0.3, Z = 0.6 }, Position = { X = -28, Y = 0.2, Z = -13.2 }, Color = "#A78BFA", Material = "Neon", Solid = false, Transparency = 0.2 },
+		{ Name = "Guide_RampNorthEast", Role = "Decor", Size = { X = 8, Y = 0.3, Z = 0.6 }, Position = { X = 28, Y = 0.2, Z = -13.2 }, Color = "#F59E0B", Material = "Neon", Solid = false, Transparency = 0.2 },
+		{ Name = "Guide_RampSouthWest", Role = "Decor", Size = { X = 8, Y = 0.3, Z = 0.6 }, Position = { X = -28, Y = 0.2, Z = 13.2 }, Color = "#A78BFA", Material = "Neon", Solid = false, Transparency = 0.2 },
+		{ Name = "Guide_RampSouthEast", Role = "Decor", Size = { X = 8, Y = 0.3, Z = 0.6 }, Position = { X = 28, Y = 0.2, Z = 13.2 }, Color = "#F59E0B", Material = "Neon", Solid = false, Transparency = 0.2 },
 
 		-- ── 네온 장식 스트립 4 (경계벽 안쪽 발치 · CanCollide=false · 레이캐스트/대시에 영향 없음) ──
+		-- 6단계: 좌측 통로 = 보라 · 우측 통로 = 주황으로 좌우 색 코딩 강화
 		{ Name = "Neon_North", Role = "Decor", Size = { X = 154, Y = 0.5, Z = 0.3 }, Position = { X = 0, Y = 0.4, Z = -53.8 }, Color = "#22D3EE", Material = "Neon", Solid = false, Transparency = 0.15 },
 		{ Name = "Neon_South", Role = "Decor", Size = { X = 154, Y = 0.5, Z = 0.3 }, Position = { X = 0, Y = 0.4, Z = 53.8 }, Color = "#22D3EE", Material = "Neon", Solid = false, Transparency = 0.15 },
-		{ Name = "Neon_West", Role = "Decor", Size = { X = 0.3, Y = 0.5, Z = 106 }, Position = { X = -77.8, Y = 0.4, Z = 0 }, Color = "#22D3EE", Material = "Neon", Solid = false, Transparency = 0.15 },
-		{ Name = "Neon_East", Role = "Decor", Size = { X = 0.3, Y = 0.5, Z = 106 }, Position = { X = 77.8, Y = 0.4, Z = 0 }, Color = "#22D3EE", Material = "Neon", Solid = false, Transparency = 0.15 },
+		{ Name = "Neon_West", Role = "Decor", Size = { X = 0.3, Y = 0.5, Z = 106 }, Position = { X = -77.8, Y = 0.4, Z = 0 }, Color = "#A78BFA", Material = "Neon", Solid = false, Transparency = 0.15 },
+		{ Name = "Neon_East", Role = "Decor", Size = { X = 0.3, Y = 0.5, Z = 106 }, Position = { X = 77.8, Y = 0.4, Z = 0 }, Color = "#F59E0B", Material = "Neon", Solid = false, Transparency = 0.15 },
 	},
 }
 
@@ -805,6 +847,230 @@ Config.TestZonePartRoles = { "Wall", "Cover", "Boundary" }
 Config.TestZoneMaterials = { "Concrete", "SmoothPlastic", "Plastic", "Metal" }
 
 -- ────────────────────────────────────────────────────────────────
+-- 5-2. 6단계: 사운드 · 애니메이션 · 연출 설정 · 로비 3D 전시 무대
+--   · 외부 에셋 ID는 절대 지어내지 않습니다. 사운드/애니메이션은 기본 빈 문자열("")이고,
+--     직접 권한이 확인된 에셋 ID를 넣으면 그 즉시 동작합니다(빈 값이면 안전하게 건너뜀).
+--   · SoundId 형식: "" 또는 "rbxassetid://숫자" / "rbxasset://경로"(Roblox 제공 기본 리소스)
+-- ────────────────────────────────────────────────────────────────
+
+type SoundSpec = {
+	SoundId: string, -- "" = 재생 안 함(에셋 미연결). 권한 확인된 ID를 넣으면 재생됩니다.
+	Volume: number, -- 0~1 (클램프해서 사용)
+	Cooldown: number, -- 같은 소리의 최소 재생 간격(초) — 겹침 방지
+	Looped: boolean?, -- 배경음악처럼 반복 재생할지
+}
+
+local Sounds: { [string]: SoundSpec } = {
+	-- 로비·UI
+	LobbyBGM = { SoundId = "", Volume = 0.35, Cooldown = 0.5, Looped = true },
+	ButtonClick = { SoundId = "", Volume = 0.5, Cooldown = 0.05 },
+	-- 매치 진행
+	Countdown = { SoundId = "", Volume = 0.6, Cooldown = 0.15 },
+	MatchStart = { SoundId = "", Volume = 0.7, Cooldown = 0.5 },
+	-- 무기별 발사음 (키 규칙: "Fire_" .. 무기 id)
+	Fire_BLASTER = { SoundId = "", Volume = 0.55, Cooldown = 0.08 },
+	Fire_RAPID = { SoundId = "", Volume = 0.4, Cooldown = 0.06 },
+	Fire_CHARGER = { SoundId = "", Volume = 0.7, Cooldown = 0.15 },
+	ChargeReady = { SoundId = "", Volume = 0.55, Cooldown = 0.4 },
+	Hit = { SoundId = "", Volume = 0.5, Cooldown = 0.05 },
+	-- 이동·실드
+	Dash = { SoundId = "", Volume = 0.5, Cooldown = 0.12 },
+	ShieldActivate = { SoundId = "", Volume = 0.55, Cooldown = 0.2 },
+	ShieldBlocked = { SoundId = "", Volume = 0.5, Cooldown = 0.1 },
+	Respawn = { SoundId = "", Volume = 0.5, Cooldown = 0.2 },
+	-- 처치·경기 결과
+	Kill = { SoundId = "", Volume = 0.65, Cooldown = 0.2 },
+	MatchEnd = { SoundId = "", Volume = 0.6, Cooldown = 0.5 },
+	Victory = { SoundId = "", Volume = 0.7, Cooldown = 0.5 },
+	Defeat = { SoundId = "", Volume = 0.6, Cooldown = 0.5 },
+}
+
+Config.Sounds = Sounds
+-- 필수 사운드 키 목록(validate·테스트가 이 목록을 그대로 검사합니다)
+Config.SoundKeys = {
+	"LobbyBGM",
+	"ButtonClick",
+	"Countdown",
+	"MatchStart",
+	"Fire_BLASTER",
+	"Fire_RAPID",
+	"Fire_CHARGER",
+	"ChargeReady",
+	"Hit",
+	"Dash",
+	"ShieldActivate",
+	"ShieldBlocked",
+	"Respawn",
+	"Kill",
+	"MatchEnd",
+	"Victory",
+	"Defeat",
+}
+
+Config.SoundSettings = {
+	MasterVolume = 1,
+	SfxVolume = 1,
+	MusicVolume = 0.8,
+	MaxInstancesPerKey = 2, -- 같은 소리 동시 재생 상한(겹침 방지)
+}
+
+type AnimationsConfig = {
+	UseDefaultAnimate: boolean, -- Roblox 기본 Animate 스크립트 유지(항상 true 권장)
+	FadeTime: number,
+	Idle: string,
+	Walk: string,
+	Run: string,
+	Jump: string,
+	Fall: string,
+	Land: string,
+	Dash: string,
+	Shield: string,
+	Fire: string,
+	Hit: string,
+	Respawn: string,
+}
+
+-- 6단계: 애니메이션 에셋 ID — 기본은 전부 빈 문자열(외부 에셋 없음).
+--   빈 값이면 그 애니메이션은 건너뛰고 절차적 모션(잔상·링·플래시·FOV 등)만 동작합니다.
+local Animations: AnimationsConfig = {
+	UseDefaultAnimate = true,
+	FadeTime = 0.15,
+	Idle = "",
+	Walk = "",
+	Run = "",
+	Jump = "",
+	Fall = "",
+	Land = "",
+	Dash = "",
+	Shield = "",
+	Fire = "",
+	Hit = "",
+	Respawn = "",
+}
+
+Config.Animations = Animations
+Config.AnimationKeys = { "Idle", "Walk", "Run", "Jump", "Fall", "Land", "Dash", "Shield", "Fire", "Hit", "Respawn" }
+
+type EffectsConfig = {
+	MaxActiveParts: number, -- 동시에 살아 있는 이펙트 파트 상한(모바일 보호)
+	PoolPartBudget: number, -- 풀에 만들어 둘 수 있는 파트 총량 상한
+	CutoffDistance: number, -- 카메라에서 이보다 먼 이펙트는 그리지 않음(studs)
+	DashAfterimageCount: number,
+	DashAfterimageLifetime: number,
+	DashAfterimageInterval: number,
+	RingExpansionScale: number,
+	RapidCameraShake: boolean, -- RAPID 연사 중 카메라 흔들림(금지: false)
+	ChargeGlowMinSize: number,
+	ChargeGlowMaxSize: number,
+	ChargeGlowDistance: number,
+	ShieldRingDiameter: number,
+	ShieldEndRingLifetime: number,
+	HitFlashColor: string,
+	HitFlashDuration: number,
+	HitFlashTransparency: number,
+	LandingRingLifetime: number,
+	RespawnRingLifetime: number,
+	ZonePulseLifetime: number,
+}
+
+local Effects: EffectsConfig = {
+	MaxActiveParts = 40,
+	PoolPartBudget = 56,
+	CutoffDistance = 240,
+	DashAfterimageCount = 3,
+	DashAfterimageLifetime = 0.22,
+	DashAfterimageInterval = 0.05,
+	RingExpansionScale = 2.2,
+	RapidCameraShake = false,
+	ChargeGlowMinSize = 0.35,
+	ChargeGlowMaxSize = 1.4,
+	ChargeGlowDistance = 4,
+	ShieldRingDiameter = 7.4,
+	ShieldEndRingLifetime = 0.22,
+	HitFlashColor = "#F43F5E",
+	HitFlashDuration = 0.22,
+	HitFlashTransparency = 0.55,
+	LandingRingLifetime = 0.25,
+	RespawnRingLifetime = 0.45,
+	ZonePulseLifetime = 0.6,
+}
+
+Config.Effects = Effects
+
+type LobbySpot = { X: number, Z: number }
+
+type LobbyStagePart = {
+	Name: string,
+	Role: string, -- "Platform" | "Trim" | "Pillar" | "Backdrop" | "Light"
+	Shape: string, -- "Block" | "Cylinder"
+	Size: Vec3,
+	Position: Vec3,
+	Color: string,
+	Material: string,
+	Transparency: number?,
+	Rotation: Vec3?,
+}
+
+type LobbyConfig = {
+	Center: Vec3, -- 전시 무대 기준점(바닥 윗면 높이 = Center.Y)
+	PlatformRadius: number,
+	CameraPosition: Vec3,
+	CameraLookAt: Vec3,
+	Spots: { LobbySpot }, -- 플레이어가 서는 자리(무대 기준 상대 X/Z, 최대 8명)
+	MaxStageParts: number,
+	StageParts: { LobbyStagePart },
+	LightColor: string,
+	MaxPlayersDisplayed: number,
+}
+
+-- 6단계: 로비 전시 무대 — GRID 경기장 밖 북쪽(Z=-130)에 있습니다. 로비 상태일 때만 보입니다.
+--   무대 윗면이 Center.Y = 5 이고, 플레이어 루트는 그 위 4 studs(기존 스폰과 같은 방식)에 섭니다.
+local Lobby: LobbyConfig = {
+	Center = { X = 0, Y = 5, Z = -130 },
+	PlatformRadius = 12,
+	-- 카메라를 왼쪽으로 4 studs 비켜 잡아, 캐릭터가 화면 오른쪽 중앙(로비 패널 사이 무대 영역)에 보이게 합니다.
+	CameraPosition = { X = -4, Y = 9.6, Z = -116.5 },
+	CameraLookAt = { X = -4, Y = 8.2, Z = -130 },
+	Spots = {
+		{ X = -5, Z = 1 },
+		{ X = 5, Z = 1 },
+		{ X = -8, Z = -2 },
+		{ X = 8, Z = -2 },
+		{ X = 0, Z = 2.5 },
+		{ X = -2.5, Z = -4 },
+		{ X = 2.5, Z = -4 },
+		{ X = 0, Z = -7 },
+	},
+	MaxStageParts = 24,
+	LightColor = "#22D3EE",
+	MaxPlayersDisplayed = 8,
+	StageParts = {
+		-- 바닥 원판(단단함 · 캐릭터가 이 위에 섬 · 윗면 Y = 5)
+		{ Name = "LobbyStage_Platform", Role = "Platform", Shape = "Cylinder", Size = { X = 1.2, Y = 24, Z = 24 }, Position = { X = 0, Y = 4.4, Z = -130 }, Color = "#0F172A", Material = "SmoothPlastic" },
+		-- 발광 테두리 링(얇은 원판) · 안쪽 원판
+		{ Name = "LobbyStage_GlowRing", Role = "Trim", Shape = "Cylinder", Size = { X = 0.12, Y = 25.4, Z = 25.4 }, Position = { X = 0, Y = 5.02, Z = -130 }, Color = "#22D3EE", Material = "Neon", Transparency = 0.25 },
+		{ Name = "LobbyStage_InnerDisc", Role = "Trim", Shape = "Cylinder", Size = { X = 0.1, Y = 15, Z = 15 }, Position = { X = 0, Y = 5.03, Z = -130 }, Color = "#1E3A8A", Material = "Neon", Transparency = 0.55 },
+		-- 무대 앞쪽 포인트 스트립 2
+		{ Name = "LobbyStage_AccentA", Role = "Trim", Shape = "Block", Size = { X = 6, Y = 0.12, Z = 0.4 }, Position = { X = -6, Y = 5.07, Z = -121.5 }, Color = "#A78BFA", Material = "Neon", Transparency = 0.2 },
+		{ Name = "LobbyStage_AccentB", Role = "Trim", Shape = "Block", Size = { X = 6, Y = 0.12, Z = 0.4 }, Position = { X = 6, Y = 5.07, Z = -121.5 }, Color = "#F59E0B", Material = "Neon", Transparency = 0.2 },
+		-- 뒤쪽 배경 패널 + 펄스 라인 3
+		{ Name = "LobbyStage_Backdrop", Role = "Backdrop", Shape = "Block", Size = { X = 34, Y = 16, Z = 0.5 }, Position = { X = 0, Y = 12, Z = -143 }, Color = "#0B1220", Material = "SmoothPlastic" },
+		{ Name = "LobbyStage_BackdropLineA", Role = "Trim", Shape = "Block", Size = { X = 26, Y = 0.35, Z = 0.25 }, Position = { X = -2, Y = 15.5, Z = -142.6 }, Color = "#22D3EE", Material = "Neon", Transparency = 0.2 },
+		{ Name = "LobbyStage_BackdropLineB", Role = "Trim", Shape = "Block", Size = { X = 10, Y = 0.35, Z = 0.25 }, Position = { X = -10, Y = 13.8, Z = -142.6 }, Color = "#A78BFA", Material = "Neon", Transparency = 0.2 },
+		{ Name = "LobbyStage_BackdropLineC", Role = "Trim", Shape = "Block", Size = { X = 4, Y = 0.35, Z = 0.25 }, Position = { X = 9, Y = 13.8, Z = -142.6 }, Color = "#F59E0B", Material = "Neon", Transparency = 0.2 },
+		-- 조명 기둥 4 (Role = Light → PointLight 부착)
+		{ Name = "LobbyStage_LightA", Role = "Light", Shape = "Block", Size = { X = 1.2, Y = 9, Z = 1.2 }, Position = { X = -13, Y = 9.5, Z = -134 }, Color = "#1E293B", Material = "Metal" },
+		{ Name = "LobbyStage_LightB", Role = "Light", Shape = "Block", Size = { X = 1.2, Y = 9, Z = 1.2 }, Position = { X = 13, Y = 9.5, Z = -134 }, Color = "#1E293B", Material = "Metal" },
+		{ Name = "LobbyStage_LightC", Role = "Light", Shape = "Block", Size = { X = 1.2, Y = 9, Z = 1.2 }, Position = { X = -13, Y = 9.5, Z = -126 }, Color = "#1E293B", Material = "Metal" },
+		{ Name = "LobbyStage_LightD", Role = "Light", Shape = "Block", Size = { X = 1.2, Y = 9, Z = 1.2 }, Position = { X = 13, Y = 9.5, Z = -126 }, Color = "#1E293B", Material = "Metal" },
+	},
+}
+
+Config.Lobby = Lobby
+Config.LobbyStageRoles = { "Platform", "Trim", "Pillar", "Backdrop", "Light" }
+Config.LobbyStageShapes = { "Block", "Cylinder" }
+
+-- ────────────────────────────────────────────────────────────────
 -- 6. UI · 입력 기본 설정 (모바일 우선)
 --    · 색상은 "#RRGGBB" 문자열, 실제 Color3 변환은 클라이언트에서 합니다.
 -- ────────────────────────────────────────────────────────────────
@@ -862,6 +1128,10 @@ type UIConfig = {
 	ResultLoseColor: string,
 	ResultDrawColor: string,
 	ResultRowHeight: number,
+	-- 6단계: HUD/로비 겹침 방지·가독성 조정
+	KillFeedWidth: number,
+	StatusWidth: number,
+	NoticeWidth: number,
 }
 
 local UI: UIConfig = {
@@ -909,7 +1179,7 @@ local UI: UIConfig = {
 	WeaponChipHeight = 30, -- 모바일 무기 칩 높이(px)
 	WeaponChipActiveColor = "#22D3EE", -- 현재 장착 무기 칩 강조 색
 	-- 5단계: 매치 HUD(왼쪽 위 모드·시간·점수 줄) · 카운트다운 · 로비/결과 버튼·패널
-	MatchInfoWidth = 240, -- 매치 정보 줄 너비(px)
+	MatchInfoWidth = 228, -- 매치 정보 줄 너비(px) — 6단계: 모바일에서 가운데 에너지 바(250~550)와 겹치지 않게 228
 	MatchInfoHeight = 20, -- 매치 정보 줄 높이(px)
 	CountdownTextSize = 64, -- 카운트다운 숫자 크기(px)
 	LobbyButtonColor = "#22D3EE", -- 로비 PLAY 버튼
@@ -920,6 +1190,10 @@ local UI: UIConfig = {
 	ResultLoseColor = "#F43F5E", -- 결과: 패배
 	ResultDrawColor = "#F59E0B", -- 결과: 무승부
 	ResultRowHeight = 22, -- 결과 점수표 한 줄 높이(px)
+	-- 6단계: HUD 요소 폭 조정 (에너지 바·무기 칩과 겹치지 않게)
+	KillFeedWidth = 220, -- 킬 피드 한 줄 너비(px) — 무기 칩 아래·에너지 바 오른쪽과 겹치지 않음
+	StatusWidth = 260, -- 하단 중앙 상태 문구 너비(px) — 모바일 공격 버튼과 겹치지 않음
+	NoticeWidth = 420, -- 알림 문구 너비(px)
 }
 
 Config.UI = UI
@@ -1295,6 +1569,9 @@ function Config.validate(): (boolean, { string })
 		check(isPositive(spec.FloorThickness), "맵 " .. mapId .. ": FloorThickness는 양수여야 합니다.")
 		check(#spec.Parts >= 10, "맵 " .. mapId .. ": 구성 파트가 최소 10개 필요합니다.")
 		check(#spec.Parts <= Match.MaxMapParts, "맵 " .. mapId .. ": 구성 파트가 상한(" .. tostring(Match.MaxMapParts) .. ")을 넘습니다(모바일 최적화).")
+		-- 6단계: 실제로 생기는 모든 파트(구성 + 바닥 1 + 스폰 표시 + 충전 원판) 예산 검사
+		local totalParts = #spec.Parts + 1 + #spec.SpawnPoints + #spec.EnergyZones
+		check(totalParts <= Match.MaxGridTotalParts, "맵 " .. mapId .. ": 전체 파트 수(" .. tostring(totalParts) .. ")가 예산(" .. tostring(Match.MaxGridTotalParts) .. ")을 넘습니다.")
 		local partRoleCounts: { [string]: number } = {}
 		local partNameSet: { [string]: boolean } = {}
 		for _, part in spec.Parts do
@@ -1324,6 +1601,10 @@ function Config.validate(): (boolean, { string })
 			-- 엄폐물·기둥·배리어는 단단해야 합니다(CanCollide · 레이캐스트로 공격 차단).
 			if part.Role == "Cover" or part.Role == "Pillar" or part.Role == "Barrier" then
 				check(part.Solid ~= false, "맵 " .. mapId .. " 파트 " .. part.Name .. ": 엄폐물은 Solid여야 합니다.")
+			end
+			-- 6단계: 장식(Decor)은 판정·충돌에 영향이 없도록 Solid=false여야 합니다.
+			if part.Role == "Decor" then
+				check(part.Solid == false, "맵 " .. mapId .. " 장식 " .. part.Name .. ": Solid=false여야 합니다(판정 영향 없음).")
 			end
 		end
 		check((partRoleCounts["Boundary"] or 0) >= 4, "맵 " .. mapId .. ": 외곽 경계벽 4개가 필요합니다.")
@@ -1454,6 +1735,134 @@ function Config.validate(): (boolean, { string })
 	check(UI.FireButtonColor ~= UI.JumpButtonColor and UI.FireButtonColor ~= UI.DashButtonColor and UI.FireButtonColor ~= UI.ShieldButtonColor, "공격 버튼 색이 점프·대시·실드 버튼과 구분됩니다.")
 	check(UI.ShieldBlockedColor ~= UI.ShieldDefendColor, "공격자 실드 차단 알림 색과 방어자 방어 알림 색이 구분됩니다.")
 	check(UI.KillFeedColor ~= UI.DeathFeedColor, "처치 알림 색과 사망 알림 색이 구분됩니다.")
+	-- 6단계: HUD 폭 조정
+	check(isPositive(UI.KillFeedWidth) and UI.KillFeedWidth <= 260, "UI.KillFeedWidth는 260 이하여야 합니다(모바일 겹침 방지).")
+	check(isPositive(UI.StatusWidth) and UI.StatusWidth <= 300, "UI.StatusWidth는 300 이하여야 합니다.")
+	check(isPositive(UI.NoticeWidth) and UI.NoticeWidth <= 480, "UI.NoticeWidth는 480 이하여야 합니다.")
+
+	-- 6단계: 매치 파트 예산·스폰 색
+	check(isPositive(Match.MaxGridTotalParts) and Match.MaxGridTotalParts >= 50 and Match.MaxGridTotalParts <= 90, "Match.MaxGridTotalParts는 50~90 사이여야 합니다(모바일 파트 예산).")
+	check(#Match.SpawnPadColors >= 2, "Match.SpawnPadColors는 2개 이상이어야 합니다.")
+	for index, colorHex in Match.SpawnPadColors do
+		checkHexColor(issues, "Match.SpawnPadColors[" .. tostring(index) .. "]", colorHex)
+	end
+	check(isPositive(Match.SpawnPadLabelHeight), "Match.SpawnPadLabelHeight는 양수여야 합니다.")
+
+	-- 6단계: 사운드 (Config.Sounds) — 외부 에셋은 기본 빈 값, 넣을 때는 형식 검증
+	local function isValidAssetId(value: string): boolean
+		if value == "" then
+			return true
+		end
+		return string.match(value, "^rbxassetid://%d+$") ~= nil or string.match(value, "^rbxasset://[%w%./_%-]+$") ~= nil
+	end
+	check(type(Sounds) == "table", "Config.Sounds 표가 있어야 합니다.")
+	check(type(Config.SoundSettings) == "table", "Config.SoundSettings 표가 있어야 합니다.")
+	check(Config.SoundSettings.MasterVolume >= 0 and Config.SoundSettings.MasterVolume <= 1, "SoundSettings.MasterVolume은 0~1이어야 합니다.")
+	check(Config.SoundSettings.SfxVolume >= 0 and Config.SoundSettings.SfxVolume <= 1, "SoundSettings.SfxVolume은 0~1이어야 합니다.")
+	check(Config.SoundSettings.MusicVolume >= 0 and Config.SoundSettings.MusicVolume <= 1, "SoundSettings.MusicVolume은 0~1이어야 합니다.")
+	check(Config.SoundSettings.MaxInstancesPerKey >= 1 and Config.SoundSettings.MaxInstancesPerKey <= 4, "SoundSettings.MaxInstancesPerKey는 1~4여야 합니다.")
+	check(#Config.SoundKeys >= 15, "Config.SoundKeys가 너무 적습니다.")
+	for _, key in Config.SoundKeys do
+		local spec: SoundSpec? = Sounds[key]
+		if spec == nil then
+			table.insert(issues, "Config.Sounds에 빠진 사운드 키: " .. tostring(key))
+			continue
+		end
+		check(type(spec.SoundId) == "string" and isValidAssetId(spec.SoundId), "Sounds[" .. key .. "].SoundId는 빈 값 또는 rbxassetid://숫자 / rbxasset://경로여야 합니다.")
+		check(type(spec.Volume) == "number" and spec.Volume >= 0 and spec.Volume <= 1, "Sounds[" .. key .. "].Volume은 0~1이어야 합니다.")
+		check(type(spec.Cooldown) == "number" and spec.Cooldown >= 0 and spec.Cooldown <= 5, "Sounds[" .. key .. "].Cooldown은 0~5초여야 합니다.")
+		if spec.Looped ~= nil then
+			check(type(spec.Looped) == "boolean", "Sounds[" .. key .. "].Looped는 boolean이어야 합니다.")
+		end
+	end
+	for _, key in Sounds do
+		check(type(key.SoundId) == "string" and isValidAssetId(key.SoundId), "Config.Sounds의 모든 항목 SoundId 형식 검사")
+		check(key.Volume >= 0 and key.Volume <= 1, "Config.Sounds의 모든 항목 Volume 범위 검사")
+		check(key.Cooldown >= 0, "Config.Sounds의 모든 항목 Cooldown 검사")
+	end
+	for _, weaponId in Config.WeaponOrder do
+		check(Sounds["Fire_" .. weaponId] ~= nil, "무기별 발사음 키가 필요합니다: Fire_" .. weaponId)
+	end
+
+	-- 6단계: 애니메이션 (Config.Animations) — 기본 빈 문자열, ID를 넣으면 형식 검사
+	check(type(Animations) == "table", "Config.Animations 표가 있어야 합니다.")
+	check(type(Animations.UseDefaultAnimate) == "boolean", "Animations.UseDefaultAnimate는 boolean이어야 합니다.")
+	check(Animations.FadeTime >= 0 and Animations.FadeTime <= 1, "Animations.FadeTime은 0~1초여야 합니다.")
+	for _, key in Config.AnimationKeys do
+		local value: any = (Animations :: any)[key]
+		check(type(value) == "string" and isValidAssetId(value), "Animations." .. key .. "는 빈 값 또는 rbxassetid://숫자여야 합니다(에셋 ID를 지어내지 않음).")
+	end
+
+	-- 6단계: 연출 설정 (Config.Effects)
+	check(type(Effects) == "table", "Config.Effects 표가 있어야 합니다.")
+	check(Effects.MaxActiveParts >= 10 and Effects.MaxActiveParts <= 80, "Effects.MaxActiveParts는 10~80이어야 합니다.")
+	check(Effects.PoolPartBudget >= Effects.MaxActiveParts and Effects.PoolPartBudget <= 96, "Effects.PoolPartBudget은 MaxActiveParts 이상 96 이하여야 합니다.")
+	check(Effects.CutoffDistance >= 80 and Effects.CutoffDistance <= 600, "Effects.CutoffDistance는 80~600 studs여야 합니다.")
+	check(Effects.DashAfterimageCount >= 0 and Effects.DashAfterimageCount <= 6, "Effects.DashAfterimageCount는 0~6이어야 합니다.")
+	check(Effects.DashAfterimageLifetime > 0 and Effects.DashAfterimageInterval > 0, "대시 잔상 시간·간격은 양수여야 합니다.")
+	check(Effects.RingExpansionScale > 1 and Effects.RingExpansionScale <= 4, "Effects.RingExpansionScale은 1~4여야 합니다.")
+	check(Effects.RapidCameraShake == false, "Effects.RapidCameraShake는 false여야 합니다(RAPID 연사 시 화면 흔들림 금지).")
+	check(Effects.ChargeGlowMinSize > 0 and Effects.ChargeGlowMaxSize > Effects.ChargeGlowMinSize, "충전 발광 크기 범위가 올바르지 않습니다.")
+	check(Effects.ChargeGlowDistance > 0 and Effects.ChargeGlowDistance <= 10, "Effects.ChargeGlowDistance는 0~10 studs여야 합니다.")
+	check(Effects.ShieldRingDiameter > Energy.ShieldVisualDiameter, "실드 링 지름은 실드 구체 지름보다 커야 합니다.")
+	check(Effects.ShieldEndRingLifetime > 0 and Effects.LandingRingLifetime > 0 and Effects.RespawnRingLifetime > 0 and Effects.ZonePulseLifetime > 0, "연출 지속 시간은 양수여야 합니다.")
+	check(Effects.HitFlashDuration > 0 and Effects.HitFlashTransparency >= 0 and Effects.HitFlashTransparency <= 1, "피격 플래시 설정이 올바르지 않습니다.")
+	checkHexColor(issues, "Effects.HitFlashColor", Effects.HitFlashColor)
+
+	-- 6단계: 로비 3D 전시 무대 (Config.Lobby)
+	check(type(Lobby) == "table", "Config.Lobby 설정이 있어야 합니다.")
+	check(isPositive(Lobby.PlatformRadius) and Lobby.PlatformRadius >= 8, "Lobby.PlatformRadius는 8 이상이어야 합니다.")
+	check(#Lobby.Spots >= 8 and #Lobby.Spots <= Lobby.MaxPlayersDisplayed, "Lobby.Spots는 8곳(최대 표시 인원)이어야 합니다.")
+	local spotKeys: { [string]: boolean } = {}
+	for index, spot in Lobby.Spots do
+		local distance = math.sqrt(spot.X * spot.X + spot.Z * spot.Z)
+		check(distance <= Lobby.PlatformRadius - 1.5, "Lobby.Spots[" .. tostring(index) .. "]가 무대 원판 안이어야 합니다.")
+		local key = tostring(spot.X) .. "," .. tostring(spot.Z)
+		check(not spotKeys[key], "Lobby.Spots 자리가 중복됩니다.")
+		spotKeys[key] = true
+	end
+	check(Lobby.CameraPosition.Z ~= Lobby.CameraLookAt.Z and Lobby.CameraPosition.Y > Lobby.Center.Y, "로비 카메라가 무대를 바라보는 위치여야 합니다.")
+	check(#Lobby.StageParts >= 5 and #Lobby.StageParts <= Lobby.MaxStageParts, "로비 무대 파트 수는 5~" .. tostring(Lobby.MaxStageParts) .. "개여야 합니다.")
+	local validStageRoles: { [string]: boolean } = {}
+	for _, roleName in Config.LobbyStageRoles do
+		validStageRoles[roleName] = true
+	end
+	local validStageShapes: { [string]: boolean } = {}
+	for _, shapeName in Config.LobbyStageShapes do
+		validStageShapes[shapeName] = true
+	end
+	local stageRoleCounts: { [string]: number } = {}
+	local stageNames: { [string]: boolean } = {}
+	for _, part in Lobby.StageParts do
+		check(#part.Name > 0 and not stageNames[part.Name], "로비 무대 파트 이름이 비었거나 중복됩니다: " .. tostring(part.Name))
+		stageNames[part.Name] = true
+		check(validStageRoles[part.Role] == true, "로비 무대 파트 " .. part.Name .. ": 알 수 없는 Role " .. tostring(part.Role))
+		check(validStageShapes[part.Shape] == true, "로비 무대 파트 " .. part.Name .. ": 알 수 없는 Shape " .. tostring(part.Shape))
+		stageRoleCounts[part.Role] = (stageRoleCounts[part.Role] or 0) + 1
+		check(isPositive(part.Size.X) and isPositive(part.Size.Y) and isPositive(part.Size.Z), "로비 무대 파트 " .. part.Name .. ": Size는 양수여야 합니다.")
+		checkHexColor(issues, "로비 무대 파트 " .. part.Name .. " Color", part.Color)
+		local validMaterial = false
+		for _, materialName in Config.MapMaterials do
+			if materialName == part.Material then
+				validMaterial = true
+				break
+			end
+		end
+		check(validMaterial, "로비 무대 파트 " .. part.Name .. ": 허용되지 않은 Material " .. tostring(part.Material))
+		if part.Transparency ~= nil then
+			check(part.Transparency >= 0 and part.Transparency <= 1, "로비 무대 파트 " .. part.Name .. ": Transparency는 0~1이어야 합니다.")
+		end
+		local dx = part.Position.X - Lobby.Center.X
+		local dz = part.Position.Z - Lobby.Center.Z
+		check(math.sqrt(dx * dx + dz * dz) <= Lobby.PlatformRadius + 20, "로비 무대 파트 " .. part.Name .. "가 무대 주변 범위를 벗어났습니다.")
+		-- Cylinder는 눕혀서 놓으므로(Size.X = 두께, Size.Y/Z = 지름) 세로 길이는 Size.X입니다.
+		local verticalThickness = if part.Shape == "Cylinder" then part.Size.X else part.Size.Y
+		check(part.Position.Y - verticalThickness / 2 >= Lobby.Center.Y - 1.5, "로비 무대 파트 " .. part.Name .. "가 무대 바닥 아래로 내려갔습니다.")
+	end
+	check((stageRoleCounts["Platform"] or 0) >= 1, "로비 무대에 Platform 파트가 필요합니다.")
+	check((stageRoleCounts["Trim"] or 0) >= 1, "로비 무대에 발광 장식(Trim)이 필요합니다.")
+	check((stageRoleCounts["Light"] or 0) >= 1, "로비 무대에 조명(Light)이 필요합니다.")
+
 	check(UI.TouchButtonSize >= 72, "공격 버튼을 포함한 터치 버튼은 72px 안팎이어야 합니다.")
 	check(isPositive(Config.Input.MaxActionsPerSecond), "Input.MaxActionsPerSecond는 양수여야 합니다.")
 	check(#Config.Input.Desktop.Sprint >= 1, "Input.Desktop.Sprint 키가 비어 있습니다.")
@@ -1541,7 +1950,7 @@ return Config
 
 local Constants = {}
 
-Constants.Version = "0.5.0-phase5"
+Constants.Version = "0.6.0-phase6"
 
 -- ────────────────────────────────────────────────────────────────
 -- Remote 이름
@@ -1689,6 +2098,8 @@ Constants.Attributes = {
 	MatchScore = "Pulse_MatchScore", -- 매치 점수 (처치 × 모드 KillPoints · 목표 15점)
 	RespawnRemaining = "Pulse_RespawnRemaining", -- 리스폰까지 남은 시간(초), 살아 있으면 0
 	MapPartRole = "Pulse_MapPartRole", -- GRID 맵 파트 역할 ("Boundary"|"Cover"|"SecondFloor"|"Ramp"|"Railing"|"Pillar"|"Barrier"|"Decor"|"Floor")
+	-- 6단계: 로비 3D 전시 무대
+	LobbyStageRole = "Pulse_LobbyStageRole", -- 로비 무대 파트 역할 ("Platform"|"Trim"|"Pillar"|"Backdrop"|"Light")
 }
 
 Constants.Tags = {
@@ -1708,6 +2119,8 @@ Constants.Tags = {
 	Railing = "Pulse_Railing", -- 2층 난간 (추락 방지)
 	Pillar = "Pulse_Pillar", -- 기둥 엄폐물
 	Barrier = "Pulse_Barrier", -- 통로 배리어 엄폐물
+	-- 6단계: 로비 3D 전시 무대
+	LobbyStage = "Pulse_LobbyStage", -- Workspace.PulseLobbyStage 폴더·파트
 }
 
 -- ────────────────────────────────────────────────────────────────
@@ -1761,12 +2174,24 @@ Constants.Errors = {
 	NotInLobby = "NOT_IN_LOBBY", -- 로비/결과 화면에서만 할 수 있는 요청 (지금 단계에서는 불가)
 	FriendlyFire = "FRIENDLY_FIRE", -- 같은 팀(아군) 공격 차단 (피해 0 · 요청 거부)
 	MoveLocked = "MOVE_LOCKED", -- 카운트다운/결과 화면 등 이동 고정 중
+	-- 6단계: 플레이어 이탈로 경기 종료(남은 팀 승리) 시 결과 사유
+	OpponentLeft = "OPPONENT_LEFT", -- 상대/팀원 이탈로 남은 플레이어(팀) 승리
 }
 
 Constants.Limits = {
 	-- 1인당 초당 요청 상한 (서버가 토큰 버킷으로 검사). Config.Input.MaxActionsPerSecond · Config.Dash.RequestRateLimit와 같은 값을 씁니다.
 	ActionBurstCapacity = 20,
 	ActionRefillPerSecond = 20,
+}
+
+-- 6단계: 경기 종료 사유 (MatchResult.reason)
+Constants.MatchEndReasons = {
+	TimeUp = "TimeUp", -- 경기 시간 종료
+	ScoreLimit = "ScoreLimit", -- 목표 점수 선도달
+	NotEnoughPlayers = "NotEnoughPlayers", -- 인원 미달로 중단(개인전·연습장)
+	OpponentLeft = "OpponentLeft", -- 1대1·2대2에서 이탈 → 남은 플레이어/팀 승리
+	Practice = "Practice", -- 연습장 종료
+	Manual = "Manual", -- 수동 종료
 }
 
 return Constants
@@ -2370,6 +2795,88 @@ export type ProfileData = {
 	Settings: ProfileSettings,
 }
 
+-- ────────────────────────────────────────────────────────────────
+-- 6단계: 사운드 · 애니메이션 · 연출 · 로비 무대 설정 구조 (Config와 같은 모양)
+-- ────────────────────────────────────────────────────────────────
+
+export type SoundSpec = {
+	SoundId: string, -- "" = 미연결(재생 건너뜀) · "rbxassetid://숫자" 또는 "rbxasset://경로"
+	Volume: number, -- 0~1
+	Cooldown: number, -- 같은 소리 최소 재생 간격(초)
+	Looped: boolean?,
+}
+
+export type SoundSettings = {
+	MasterVolume: number,
+	SfxVolume: number,
+	MusicVolume: number,
+	MaxInstancesPerKey: number,
+}
+
+export type AnimationsConfig = {
+	UseDefaultAnimate: boolean,
+	FadeTime: number,
+	Idle: string,
+	Walk: string,
+	Run: string,
+	Jump: string,
+	Fall: string,
+	Land: string,
+	Dash: string,
+	Shield: string,
+	Fire: string,
+	Hit: string,
+	Respawn: string,
+}
+
+export type EffectsConfig = {
+	MaxActiveParts: number,
+	PoolPartBudget: number,
+	CutoffDistance: number,
+	DashAfterimageCount: number,
+	DashAfterimageLifetime: number,
+	DashAfterimageInterval: number,
+	RingExpansionScale: number,
+	RapidCameraShake: boolean,
+	ChargeGlowMinSize: number,
+	ChargeGlowMaxSize: number,
+	ChargeGlowDistance: number,
+	ShieldRingDiameter: number,
+	ShieldEndRingLifetime: number,
+	HitFlashColor: string,
+	HitFlashDuration: number,
+	HitFlashTransparency: number,
+	LandingRingLifetime: number,
+	RespawnRingLifetime: number,
+	ZonePulseLifetime: number,
+}
+
+export type LobbySpot = { X: number, Z: number }
+
+export type LobbyStagePart = {
+	Name: string,
+	Role: string,
+	Shape: string,
+	Size: Vec3,
+	Position: Vec3,
+	Color: string,
+	Material: string,
+	Transparency: number?,
+	Rotation: Vec3?,
+}
+
+export type LobbyConfig = {
+	Center: Vec3,
+	PlatformRadius: number,
+	CameraPosition: Vec3,
+	CameraLookAt: Vec3,
+	Spots: { LobbySpot },
+	MaxStageParts: number,
+	StageParts: { LobbyStagePart },
+	LightColor: string,
+	MaxPlayersDisplayed: number,
+}
+
 return Types
 ]]></string>
         </Properties>
@@ -2505,6 +3012,14 @@ LobbyService.init()
 
 -- 서버가 가진 에너지·실드·충전 구역·이동 상태를 한 번에 묶어 PlayerStateChanged로 보냅니다.
 -- (클라이언트는 이 값으로 HUD 에너지 바·대시/실드 상태·충전 표시를 표시만 합니다.)
+-- 6단계: 직전 전송과 같은 값이면 RemoteEvent를 다시 쓰지 않습니다(변경분만 전송 — 대역폭 절감).
+local lastStateSignature: { [number]: string } = {}
+
+local function roundTo(value: number, digits: number): number
+	local mult = 10 ^ digits
+	return math.floor(value * mult + 0.5) / mult
+end
+
 local function sendPlayerState(player: Player): ()
 	local entry = EnergyService.get(player)
 	if entry == nil then
@@ -2533,6 +3048,39 @@ local function sendPlayerState(player: Player): ()
 	local attackState = CombatService.getAttackState(player, time)
 	local attackCooldownRemaining = CombatService.getCooldownRemaining(player, time)
 	local stats = ScoreService.getStats(player)
+
+	-- 6단계: 변경분만 전송하기 위한 경량 서명
+	local signature = table.concat({
+		tostring(roundTo(entry.Current, 1)),
+		tostring(shieldActiveNow),
+		tostring(roundTo(shieldRemaining, 2)),
+		tostring(roundTo(shieldCooldownRemaining, 2)),
+		tostring(dashAvailable),
+		tostring(shieldAvailable),
+		tostring(snapshot.Sprinting),
+		tostring(snapshot.Dashing),
+		tostring(snapshot.MoveMode),
+		tostring(roundTo(snapshot.DashCooldownRemaining, 2)),
+		tostring(zoneLabel),
+		tostring(chargingRate),
+		tostring(zoneRegen),
+		tostring(isCharging),
+		tostring(weaponId),
+		tostring(charging),
+		tostring(roundTo(chargeRatio, 2)),
+		tostring(chargeStage),
+		tostring(attackState),
+		tostring(roundTo(attackCooldownRemaining, 2)),
+		tostring(stats.kills),
+		tostring(stats.deaths),
+		tostring(stats.score),
+		tostring(stats.streak),
+		tostring(stats.maxStreak),
+	}, "|")
+	if lastStateSignature[player.UserId] == signature then
+		return
+	end
+	lastStateSignature[player.UserId] = signature
 
 	-- 서버 값 확인용 속성 (Studio Explorer에서도 보임)
 	player:SetAttribute(Constants.Attributes.Energy, entry.Current)
@@ -2601,7 +3149,71 @@ EnergyService.setShieldVisualListener(function(player: Player, active: boolean)
 	end
 end)
 
+-- 6단계: 매치 스냅샷 변경분만 전송 + 로비 3D 무대는 로비 상태에서만 보이게 합니다.
+local lastMatchSignature = ""
+
+local function buildMatchSignature(state: any): string
+	local parts: { string } = {
+		tostring(state.Phase),
+		tostring(state.ModeId),
+		tostring(state.PlayerCount),
+		tostring(if state.CountdownRemaining > 0 then math.ceil(state.CountdownRemaining) else 0),
+		tostring(math.ceil(tonumber(state.RemainingSeconds) or 0)),
+		tostring(state.ScoreLimit),
+	}
+	if type(state.TeamScores) == "table" then
+		table.insert(parts, tostring(state.TeamScores["TeamA"] or 0) .. ":" .. tostring(state.TeamScores["TeamB"] or 0))
+	end
+	if type(state.Scoreboard) == "table" then
+		for _, entry in state.Scoreboard do
+			table.insert(
+				parts,
+				tostring(entry.userId)
+					.. ":"
+					.. tostring(entry.score)
+					.. ":"
+					.. tostring(entry.kills)
+					.. ":"
+					.. tostring(entry.deaths)
+					.. ":"
+					.. tostring(entry.maxStreak)
+					.. ":"
+					.. tostring(entry.teamId)
+			)
+		end
+	end
+	if type(state.Participants) == "table" then
+		table.insert(parts, table.concat(state.Participants, ","))
+	end
+	if state.Result ~= nil then
+		table.insert(
+			parts,
+			"R:"
+				.. tostring(state.Result.reason)
+				.. ":"
+				.. tostring(state.Result.winnerTeam)
+				.. ":"
+				.. tostring(state.Result.draw)
+				.. ":"
+				.. tostring(state.Result.cancelled)
+				.. ":"
+				.. tostring(state.Result.ranked)
+				.. ":"
+				.. table.concat(state.Result.winnerUserIds or {}, ",")
+		)
+	end
+	return table.concat(parts, "|")
+end
+
 MatchService.onChanged(function(matchState: any)
+	local phase = matchState.Phase
+	local lobbyVisible = phase == "Idle" or phase == "Waiting" or phase == "Returning"
+	MapService.setLobbyStageVisible(lobbyVisible)
+	local signature = buildMatchSignature(matchState)
+	if signature == lastMatchSignature then
+		return
+	end
+	lastMatchSignature = signature
 	matchStateChanged:FireAllClients(matchState)
 end)
 
@@ -2708,8 +3320,12 @@ local function resetPlayerForMatch(player: Player, spawn: Types.SpawnPointSpec, 
 	teleportToSpawn(player, spawn)
 end
 
--- 로비/대기 중인 플레이어가 설 자리 (UserId 기준으로 스폰 지점에 분산)
+-- 로비/대기 중인 플레이어가 설 자리 (6단계: GRID 밖 로비 3D 전시 무대 위 8자리 · UserId로 배번)
 local function lobbySpawnFor(player: Player): Types.SpawnPointSpec?
+	local stageSpawn = MapService.getLobbySpawnPoint(player)
+	if stageSpawn ~= nil then
+		return stageSpawn
+	end
 	local spawns = MapService.getSpawnPoints()
 	if #spawns == 0 then
 		return nil
@@ -2808,12 +3424,10 @@ MatchService.onResult(function(result: Types.MatchResult)
 	matchResult:FireAllClients(result)
 end)
 
--- 경기 진행 중에는 참가자만 행동 요청을 보낼 수 있습니다(관전자 차단).
+-- 6단계: 경기 진행 중(InProgress) 참가자만 행동 요청을 허용합니다.
+--   로비·카운트다운·결과 화면에서는 대시·실드·발사·무기 교체·달리기를 모두 차단합니다(전투 입력 차단).
 ActionService.setParticipantChecker(function(player: Player): boolean
-	if MatchService.getPhase() == Constants.MatchPhase.InProgress then
-		return MatchService.isParticipant(player)
-	end
-	return true
+	return MatchService.getPhase() == Constants.MatchPhase.InProgress and MatchService.isParticipant(player)
 end)
 
 -- 로비 요청(RemoteFunction) — 검증은 LobbyService, 실제 상태 변경은 MatchService만 합니다.
@@ -3037,6 +3651,7 @@ local function onPlayerRemoving(player: Player): ()
 	EnergyService.remove(player)
 	ScoreService.remove(player)
 	lastZoneLabel[player.UserId] = nil
+	lastStateSignature[player.UserId] = nil
 	DataService.releaseProfile(player)
 	-- 퇴장한 플레이어가 쓰던 충전 구역 점유 표시를 즉시 정리합니다.
 	recomputeZoneOccupancy()
@@ -3093,7 +3708,7 @@ end)
 
 Net.setServerReady(true)
 log(
-	"5단계 초기화 완료 — PULSE v"
+	"6단계 초기화 완료 — PULSE v"
 		.. Config.Version
 		.. " / 걷기 "
 		.. tostring(Config.Movement.WalkSpeed)
@@ -3125,7 +3740,9 @@ log(
 		.. tostring(MapService.getCurrentMapId())
 		.. " / 매치 5단계: 카운트다운 "
 		.. tostring(Config.Match.CountdownSeconds)
-		.. "초 · 목표 점수 15 · 경기 180초 · 로비/결과 UI · GRID 3D 맵 준비 완료"
+		.. "초 · 목표 점수 15 · 경기 180초 · 로비/결과 UI · GRID 3D 맵 준비 완료 · 6단계 완성도(사운드 "
+		.. tostring(#Config.SoundKeys)
+		.. "키 · 애니메이션 절차적 모션 · 이펙트 풀 · 로비 3D 전시 무대 · 이탈 승리 규칙) 준비 완료"
 )
 
 ]]></string>
@@ -5569,6 +6186,7 @@ local MATERIALS: { [string]: Enum.Material } = {
 local TEST_ZONE_FOLDER_NAME = "PulseTestZone"
 local ENERGY_ZONE_FOLDER_NAME = "PulseEnergyZones"
 local GRID_FOLDER_NAME = "PulseGridMap"
+local LOBBY_STAGE_FOLDER_NAME = "PulseLobbyStage"
 
 -- 5단계: GRID 파트 역할 → CollectionService 태그
 local ROLE_TAGS: { [string]: string } = {
@@ -5600,6 +6218,16 @@ type ZoneEntry = {
 
 local zoneEntries: { [string]: ZoneEntry } = {}
 
+-- 6단계: 로비 3D 전시 무대 — 파트별 원래 투명도·조명을 기억해 두고 로비 상태에 따라서만 보이게 합니다.
+type LobbyStageEntry = {
+	Part: BasePart,
+	BaseTransparency: number,
+	Light: PointLight?,
+}
+local lobbyStageEntries: { LobbyStageEntry } = {}
+local lobbyStageFolder: Folder? = nil
+local lobbyStageVisible: boolean = true
+
 -- ────────────────────────────────────────────────────────────────
 -- 공개 API
 -- ────────────────────────────────────────────────────────────────
@@ -5630,6 +6258,7 @@ function MapService.init(): ()
 	)
 	MapService.buildGridMap()
 	MapService.buildEnergyZones()
+	MapService.buildLobbyStage()
 end
 
 -- ────────────────────────────────────────────────────────────────
@@ -5712,8 +6341,10 @@ function MapService.buildGridMap(): number
 	end
 
 	-- 스폰 지점 표시 원판 (시각 전용 · 충돌/레이캐스트/터치 없음)
+	-- 6단계: 스폰 번호별 색 순환 + 바닥 위 작은 "S1" 라벨로 스폰 지점을 구분합니다.
 	local markerDiameter = Config.Match.SpawnMarkerSize
 	local markerHeight = Config.Match.SpawnMarkerHeight
+	local padColors = Config.Match.SpawnPadColors
 	for _, spawn in spec.SpawnPoints do
 		local pad = Instance.new("Part")
 		pad.Name = "SpawnPad_" .. tostring(spawn.Id)
@@ -5726,7 +6357,8 @@ function MapService.buildGridMap(): number
 		pad.Size = Vector3.new(markerHeight, markerDiameter, markerDiameter)
 		pad.CFrame = CFrame.Angles(0, 0, math.rad(90))
 			+ Vector3.new(spawn.Position.X, spec.FloorY + markerHeight / 2 + 0.02, spawn.Position.Z)
-		pad.Color = Color3.fromHex(Config.UI.EnergyColor)
+		local padColorHex = if #padColors > 0 then padColors[((spawn.Id - 1) % #padColors) + 1] else Config.UI.EnergyColor
+		pad.Color = Color3.fromHex(padColorHex)
 		pad.Material = Enum.Material.Neon
 		pad.Transparency = 0.35
 		pad.TopSurface = Enum.SurfaceType.Smooth
@@ -5734,6 +6366,26 @@ function MapService.buildGridMap(): number
 		pad.Parent = folder
 		pad:SetAttribute(Constants.Attributes.SpawnIndex, spawn.Id)
 		CollectionService:AddTag(pad, Constants.Tags.SpawnPoint)
+
+		-- 스폰 번호 라벨 (빌보드 GUI — 파트 수를 늘리지 않는 표시)
+		local spawnBillboard = Instance.new("BillboardGui")
+		spawnBillboard.Name = "SpawnLabel"
+		spawnBillboard.Size = UDim2.fromOffset(48, 22)
+		spawnBillboard.StudsOffset = Vector3.new(0, Config.Match.SpawnPadLabelHeight, 0)
+		spawnBillboard.MaxDistance = 150
+		spawnBillboard.AlwaysOnTop = false
+		spawnBillboard.Adornee = pad
+		spawnBillboard.Parent = pad
+		local spawnText = Instance.new("TextLabel")
+		spawnText.Name = "Text"
+		spawnText.Size = UDim2.fromScale(1, 1)
+		spawnText.BackgroundTransparency = 1
+		spawnText.Font = Enum.Font.GothamBold
+		spawnText.TextScaled = true
+		spawnText.TextColor3 = Color3.fromHex(padColorHex)
+		spawnText.TextStrokeTransparency = 0.4
+		spawnText.Text = "S" .. tostring(spawn.Id)
+		spawnText.Parent = spawnBillboard
 	end
 
 	print(
@@ -5753,11 +6405,166 @@ function MapService.buildGridMap(): number
 			.. tostring(roleCounts["Decor"] or 0)
 			.. ") + 스폰 표시 "
 			.. tostring(#spec.SpawnPoints)
-			.. "곳 (Workspace."
+			.. "곳 (전체 "
+			.. tostring(partCount + #spec.SpawnPoints)
+			.. "파트 · Workspace."
 			.. GRID_FOLDER_NAME
 			.. ")"
 	)
 	return partCount
+end
+
+-- ────────────────────────────────────────────────────────────────
+-- 6단계: 로비 3D 전시 무대 (Workspace.PulseLobbyStage)
+--   · Config.Lobby.StageParts로 무대 바닥·발광 링·조명 기둥·배경 패널을 만듭니다(GRID 밖 북쪽).
+--   · 로비 상태(Idle/Waiting/Returning)일 때만 보이고, 경기 중에는 투명하게 숨깁니다.
+--   · Platform 파트는 카누기 둔탁(CanCollide=true)이라 캐릭터가 이 위에 섭니다.
+-- ────────────────────────────────────────────────────────────────
+function MapService.buildLobbyStage(): number
+	local lobby = Config.Lobby
+	local existing = Workspace:FindFirstChild(LOBBY_STAGE_FOLDER_NAME)
+	if existing ~= nil then
+		existing:Destroy()
+	end
+	lobbyStageEntries = {}
+
+	local folder = Instance.new("Folder")
+	folder.Name = LOBBY_STAGE_FOLDER_NAME
+	folder.Parent = Workspace
+	CollectionService:AddTag(folder, Constants.Tags.LobbyStage)
+	lobbyStageFolder = folder
+
+	local created = 0
+	for _, partSpec in lobby.StageParts do
+		local part = Instance.new("Part")
+		part.Name = partSpec.Name
+		part.Anchored = true
+		local isPlatform = partSpec.Role == "Platform"
+		part.CanCollide = isPlatform
+		if not isPlatform then
+			part.CanTouch = false
+			part.CanQuery = false
+			part.CastShadow = false
+		end
+		if partSpec.Shape == "Cylinder" then
+			part.Shape = Enum.PartType.Cylinder
+			part.Size = Vector3.new(partSpec.Size.X, partSpec.Size.Y, partSpec.Size.Z)
+			local position = Vector3.new(partSpec.Position.X, partSpec.Position.Y, partSpec.Position.Z)
+			part.CFrame = CFrame.Angles(0, 0, math.rad(90)) + position
+		else
+			part.Size = Vector3.new(partSpec.Size.X, partSpec.Size.Y, partSpec.Size.Z)
+			part.Position = Vector3.new(partSpec.Position.X, partSpec.Position.Y, partSpec.Position.Z)
+		end
+		part.Color = Color3.fromHex(partSpec.Color)
+		part.Material = MATERIALS[partSpec.Material] or Enum.Material.SmoothPlastic
+		part.Transparency = if partSpec.Transparency ~= nil then partSpec.Transparency else 0
+		part.TopSurface = Enum.SurfaceType.Smooth
+		part.BottomSurface = Enum.SurfaceType.Smooth
+		part.Parent = folder
+		part:SetAttribute(Constants.Attributes.LobbyStageRole, partSpec.Role)
+		CollectionService:AddTag(part, Constants.Tags.LobbyStage)
+
+		local light: PointLight? = nil
+		if partSpec.Role == "Light" then
+			local pointLight = Instance.new("PointLight")
+			pointLight.Name = "StageLight"
+			pointLight.Color = Color3.fromHex(lobby.LightColor)
+			pointLight.Range = 22
+			pointLight.Brightness = 1.1
+			pointLight.Enabled = true
+			pointLight.Parent = part
+			light = pointLight
+		end
+
+		table.insert(lobbyStageEntries, {
+			Part = part,
+			BaseTransparency = part.Transparency,
+			Light = light,
+		})
+		created += 1
+	end
+
+	-- 무대 위 은은한 중심 조명 1개 (파트 추가 없이 PointLight만)
+	local centerLight = Instance.new("PointLight")
+	centerLight.Name = "StageAmbientLight"
+	centerLight.Color = Color3.fromHex(lobby.LightColor)
+	centerLight.Range = 30
+	centerLight.Brightness = 0.9
+	centerLight.Enabled = true
+	local anchor = Instance.new("Part")
+	anchor.Name = "LobbyStage_AmbientAnchor"
+	anchor.Anchored = true
+	anchor.CanCollide = false
+	anchor.CanTouch = false
+	anchor.CanQuery = false
+	anchor.CastShadow = false
+	anchor.Transparency = 1
+	anchor.Size = Vector3.new(1, 1, 1)
+	anchor.Position = Vector3.new(lobby.Center.X, lobby.Center.Y + 10, lobby.Center.Z)
+	anchor.Parent = folder
+	centerLight.Parent = anchor
+table.insert(lobbyStageEntries, { Part = anchor, BaseTransparency = 1, Light = centerLight })
+
+	lobbyStageVisible = true
+	MapService.setLobbyStageVisible(true)
+	print(
+		"[PulseServer] MapService: 로비 3D 전시 무대 생성 — 파트 "
+			.. tostring(created)
+			.. "개 + 조명 5개 (무대 중심 "
+			.. tostring(lobby.Center.X)
+			.. ", "
+			.. tostring(lobby.Center.Y)
+			.. ", "
+			.. tostring(lobby.Center.Z)
+			.. " · Workspace."
+			.. LOBBY_STAGE_FOLDER_NAME
+			.. ")"
+	)
+	return created
+end
+
+-- 로비 무대 보이기/숨기기 (로비 상태에서만 보임). 파트를 다시 만들지 않고 투명도·조명만 바꿉니다.
+function MapService.setLobbyStageVisible(visible: boolean): ()
+	lobbyStageVisible = visible
+	for _, entry in lobbyStageEntries do
+		local part = entry.Part
+		if visible then
+			part.Transparency = entry.BaseTransparency
+		else
+			part.Transparency = 1
+		end
+		local light = entry.Light
+		if light ~= nil then
+			light.Enabled = visible
+		end
+	end
+end
+
+function MapService.isLobbyStageVisible(): boolean
+	return lobbyStageVisible
+end
+
+function MapService.getLobbyStageFolder(): Folder?
+	return lobbyStageFolder
+end
+
+-- 로비에서 플레이어가 설 자리를 UserId로 배번해 돌려줍니다(무대 위 8자리).
+function MapService.getLobbySpawnPoint(player: Player): Types.SpawnPointSpec?
+	local lobby = Config.Lobby
+	local spots = lobby.Spots
+	if #spots == 0 then
+		return nil
+	end
+	local index = (math.abs(player.UserId) % #spots) + 1
+	local spot = spots[index]
+	return {
+		Id = index,
+		Position = {
+			X = lobby.Center.X + spot.X,
+			Y = lobby.Center.Y + 4,
+			Z = lobby.Center.Z + spot.Z,
+		},
+	}
 end
 
 -- ────────────────────────────────────────────────────────────────
@@ -5933,6 +6740,15 @@ function MapService.buildEnergyZones(): number
 		labelText.TextStrokeTransparency = 0.35
 		labelText.Text = makeZoneLabelText(zone.Label, zone.RegenPerSecond, 0)
 		labelText.Parent = billboard
+
+		-- 6단계: 라벨 가독성 통일 — 크고 얇은 외곽선(UIStroke)으로 A/B/C 디자인을 맞춥니다.
+		local labelStroke = Instance.new("UIStroke")
+		labelStroke.Name = "LabelStroke"
+		labelStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Contextual
+		labelStroke.Color = Color3.fromHex(Config.UI.PanelColor)
+		labelStroke.Thickness = 2
+		labelStroke.Transparency = 0.25
+		labelStroke.Parent = labelText
 
 		zoneEntries[zone.Label] = {
 			Label = zone.Label,
@@ -6258,6 +7074,11 @@ local matchKills: { [number]: number } = {}
 local matchDeaths: { [number]: number } = {}
 local assignedSpawns: { [number]: number } = {}
 local respawnRemaining: { [number]: number } = {}
+-- 6단계: 리스폰 토큰 — 예전 예약이 늦게 끝나 중복 리스폰되는 것을 막습니다(예약할 때마다 새 토큰).
+local respawnTokens: { [number]: number } = {}
+local nextRespawnToken: number = 0
+-- 6단계: 한 경기에 결과(전적)를 정확히 한 번만 기록하기 위한 가드
+local resultRecordedForMatch: boolean = false
 local disconnected: { [number]: DisconnectedInfo } = {}
 local decided: { [number]: boolean } = {}
 local nextMatch: { [number]: boolean } = {}
@@ -6331,6 +7152,7 @@ local function clearPlayerMatchData(userId: number): ()
 	matchDeaths[userId] = nil
 	assignedSpawns[userId] = nil
 	respawnRemaining[userId] = nil
+	respawnTokens[userId] = nil
 	disconnected[userId] = nil
 	decided[userId] = nil
 	nextMatch[userId] = nil
@@ -6520,7 +7342,8 @@ local function allDecided(): boolean
 end
 
 -- 결과 계산 (승리/패배/무승부 · 점수표)
-local function finalizeResult(reason: string): Types.MatchResult
+-- forcedWinnerTeam을 주면(6단계: 1대1·2대2 이탈 승리) 점수와 무관하게 그 팀을 승자로 둡니다.
+local function finalizeResult(reason: string, forcedWinnerTeam: Types.TeamId?): Types.MatchResult
 	local spec = getModeSpec()
 	local result: Types.MatchResult = {
 		modeId = modeId,
@@ -6563,7 +7386,18 @@ local function finalizeResult(reason: string): Types.MatchResult
 		local scoreA = teamScores["TeamA"] or 0
 		local scoreB = teamScores["TeamB"] or 0
 		result.topScore = math.max(scoreA, scoreB)
-		if scoreA == scoreB then
+		if forcedWinnerTeam ~= nil and (forcedWinnerTeam == "TeamA" or forcedWinnerTeam == "TeamB") then
+			-- 6단계: 이탈로 인한 승리 — 남은 팀이 1명이어도 그 팀 승리
+			result.draw = false
+			result.winnerTeam = forcedWinnerTeam
+			local winners: { number } = {}
+			for _, entry in players do
+				if entry.teamId == forcedWinnerTeam then
+					table.insert(winners, entry.userId)
+				end
+			end
+			result.winnerUserIds = winners
+		elseif scoreA == scoreB then
 			result.draw = true
 			result.winnerTeam = nil
 			result.winnerUserIds = {}
@@ -6605,7 +7439,12 @@ local function finalizeResult(reason: string): Types.MatchResult
 end
 
 -- 유효한 경기(연습장·중단 제외)만 전적 기록 훅을 부릅니다. 연습장은 훅 자체를 부르지 않습니다.
+-- 6단계: 한 경기에 결과·전적 기록은 정확히 1회만 실행합니다(멱등 가드).
 local function recordResultProfiles(result: Types.MatchResult): ()
+	if resultRecordedForMatch then
+		return
+	end
+	resultRecordedForMatch = true
 	local recorder = resultRecorder
 	if recorder == nil or not result.ranked then
 		return
@@ -6634,6 +7473,7 @@ local function resetMatchState(): ()
 	countdownRemaining = 0
 	resultRemaining = 0
 	respawnRemaining = {}
+	respawnTokens = {}
 	disconnected = {}
 	decided = {}
 	nextMatch = {}
@@ -6658,6 +7498,7 @@ local function cancelCountdown(): ()
 	phase = if participantCount() > 0 then "Waiting" else "Idle"
 	countdownRemaining = 0
 	respawnRemaining = {}
+	respawnTokens = {}
 	assignedSpawns = {}
 	teams = {}
 	for _, userId in participantOrder do
@@ -6688,7 +7529,9 @@ local function beginPreparing(atTime: number?): (boolean, string)
 	matchKills = {}
 	matchDeaths = {}
 	respawnRemaining = {}
+	respawnTokens = {}
 	disconnected = {}
+	resultRecordedForMatch = false
 	remainingSeconds = spec.TimeLimitSeconds
 	timeLimitSeconds = spec.TimeLimitSeconds
 	scoreLimit = spec.ScoreLimit
@@ -6779,6 +7622,75 @@ local function finishReturn(): ()
 	maybeAutoStart()
 end
 
+-- 6단계: 1대1·2대2에서 경기(Starting/Countdown/InProgress) 중 플레이어가 이탈했을 때
+-- 이탈자를 제거하고 남은 팀(남은 사람이 1명이어도)을 승자로 경기를 끝냅니다. 결과·전적은 1회만 기록합니다.
+local function finishTeamForfeit(leaver: Player, spec: Types.ModeSpec): ()
+	local userId = leaver.UserId
+	local leaverTeam: Types.TeamId? = teams[userId]
+
+	-- 이탈자를 먼저 참가자에서 뺍니다 → 점수표·결과에서 제외되고 전적도 기록되지 않습니다.
+	removeParticipant(userId)
+	respawnRemaining[userId] = nil
+	respawnTokens[userId] = nil
+	decided[userId] = nil
+	nextMatch[userId] = nil
+	disconnected[userId] = nil
+	teams[userId] = nil
+	matchScore[userId] = nil
+	matchKills[userId] = nil
+	matchDeaths[userId] = nil
+	assignedSpawns[userId] = nil
+
+	-- 이탈한 팀의 상대 팀이 승리합니다(남은 참가자가 그 팀에 1명 이상 있어야 함).
+	local winnerTeam: Types.TeamId? = nil
+	if leaverTeam == "TeamA" then
+		winnerTeam = "TeamB"
+	elseif leaverTeam == "TeamB" then
+		winnerTeam = "TeamA"
+	end
+	if winnerTeam == nil then
+		local counts: { [string]: number } = { TeamA = 0, TeamB = 0 }
+		for _, remainingId in participantOrder do
+			local team = teams[remainingId]
+			if team == "TeamA" or team == "TeamB" then
+				counts[team] = (counts[team] or 0) + 1
+			end
+		end
+		if (counts["TeamA"] or 0) >= (counts["TeamB"] or 0) and (counts["TeamA"] or 0) > 0 then
+			winnerTeam = "TeamA"
+		elseif (counts["TeamB"] or 0) > 0 then
+			winnerTeam = "TeamB"
+		end
+	end
+
+	phase = "Ended"
+	remainingSeconds = 0
+	countdownRemaining = 0
+	respawnRemaining = {}
+	respawnTokens = {}
+	local result = finalizeResult(Constants.MatchEndReasons.OpponentLeft, winnerTeam)
+	-- 이탈자가 있더라도 남은 팀이 있으면 정상 경기(ranked)로 기록합니다.
+	if winnerTeam ~= nil and spec.TeamCount > 0 then
+		result.ranked = true
+		result.cancelled = false
+		result.draw = false
+	else
+		result.ranked = false
+		result.cancelled = true
+	end
+	currentResult = result
+	recordResultProfiles(result)
+	notify()
+	local hook = matchEndedHook
+	if hook ~= nil then
+		local ok, err = pcall(hook, Constants.MatchEndReasons.OpponentLeft)
+		if not ok then
+			warn("[PulseServer] MatchService 종료 훅 오류: " .. tostring(err))
+		end
+	end
+	print("[PulseServer] MatchService: 매치 종료 (OpponentLeft — " .. leaver.Name .. " 이탈, 승자 " .. tostring(winnerTeam) .. ")")
+end
+
 -- ────────────────────────────────────────────────────────────────
 -- 공개 API: 초기화 · 상태 조회
 -- ────────────────────────────────────────────────────────────────
@@ -6797,6 +7709,9 @@ function MatchService.init(): ()
 	matchDeaths = {}
 	assignedSpawns = {}
 	respawnRemaining = {}
+	respawnTokens = {}
+	nextRespawnToken = 0
+	resultRecordedForMatch = false
 	disconnected = {}
 	decided = {}
 	nextMatch = {}
@@ -7006,6 +7921,7 @@ function MatchService.joinLobby(player: Player): (boolean, string)
 			end
 			assignedSpawns[userId] = spawnIndex
 			respawnRemaining[userId] = nil
+			respawnTokens[userId] = nil
 			local spawnSpec = if spawnIndex ~= nil then MapService.getSpawnPoint(spawnIndex) else nil
 			local respawn = respawnHook
 			if respawn ~= nil and spawnSpec ~= nil then
@@ -7079,8 +7995,9 @@ function MatchService.leaveLobby(player: Player): (boolean, string)
 end
 
 -- 참가자 해제 · 퇴장 정리.
---   · 대기/카운트다운: 참가 취소. 인원 미달이면 카운트다운을 취소합니다.
---   · 진행 중: 퇴장 정리(리스폰 제거). 인원 미달이면 경기를 중단합니다. 팀·점수는 재접속 복구용으로만 보관.
+--   · 6단계 1대1·2대2(팀전): Starting/Countdown/InProgress 중 이탈 → 이탈자 제거 + 남은 팀 승리(OpponentLeft).
+--   · 개인전·연습장 진행 중: 퇴장 정리(리스폰 제거). 인원 미달이면 경기를 중단합니다. 팀·점수는 재접속 복구용으로만 보관.
+--   · 대기(Idle/Waiting) 인원 부족은 기존 대기 규칙 유지(자동 취소하지 않음).
 --   · 결과 화면: 참가자에서 빼고 모두가 선택하면 로비로 복귀합니다.
 function MatchService.unregisterPlayer(player: Player): boolean
 	local userId = player.UserId
@@ -7088,8 +8005,14 @@ function MatchService.unregisterPlayer(player: Player): boolean
 		return false
 	end
 	local spec = getModeSpec()
+	local isTeamMode = spec ~= nil and spec.TeamCount > 0 and not spec.IsPractice
 
 	if phase == "InProgress" then
+		-- 6단계: 1대1·2대2는 이탈 즉시 남은 팀 승리 처리
+		if isTeamMode and spec ~= nil then
+			finishTeamForfeit(player, spec)
+			return true
+		end
 		local savedTeam: Types.TeamId = teams[userId] or "Free"
 		disconnected[userId] = {
 			TeamId = savedTeam,
@@ -7100,10 +8023,11 @@ function MatchService.unregisterPlayer(player: Player): boolean
 		}
 		removeParticipant(userId)
 		respawnRemaining[userId] = nil
+		respawnTokens[userId] = nil
 		decided[userId] = nil
 		nextMatch[userId] = nil
 		if spec ~= nil and participantCount() < spec.MinPlayers then
-			MatchService.endMatch("NotEnoughPlayers")
+			MatchService.endMatch(Constants.MatchEndReasons.NotEnoughPlayers)
 			return true
 		end
 		notify()
@@ -7123,6 +8047,11 @@ function MatchService.unregisterPlayer(player: Player): boolean
 	end
 
 	if phase == "Starting" or phase == "Countdown" then
+		-- 6단계: 1대1·2대2는 카운트다운 중 이탈도 남은 팀 승리 처리
+		if isTeamMode and spec ~= nil then
+			finishTeamForfeit(player, spec)
+			return true
+		end
 		removeParticipant(userId)
 		clearPlayerMatchData(userId)
 		if spec ~= nil and participantCount() < spec.MinPlayers then
@@ -7156,15 +8085,17 @@ function MatchService.startMatch(atTime: number?): (boolean, string)
 end
 
 -- 매치 종료 (Starting/Countdown/InProgress → Ended). 최종 점수·승패를 계산하고 결과를 보관합니다.
+-- 6단계: 멱등 — 이미 Ended/Result면 아무 것도 하지 않고 NotRunning을 돌려줍니다(결과·전적 중복 금지).
 function MatchService.endMatch(reason: string?): (boolean, string)
 	if phase ~= "Starting" and phase ~= "Countdown" and phase ~= "InProgress" then
 		return false, Constants.Errors.NotRunning
 	end
-	local endReason = if reason ~= nil then reason else "Manual"
+	local endReason = if reason ~= nil then reason else Constants.MatchEndReasons.Manual
 	phase = "Ended"
 	remainingSeconds = 0
 	countdownRemaining = 0
 	respawnRemaining = {}
+	respawnTokens = {}
 	local result = finalizeResult(endReason)
 	currentResult = result
 	recordResultProfiles(result)
@@ -7290,13 +8221,14 @@ function MatchService.onKillRecorded(killer: Player?, victim: Player, _weaponId:
 			reached = (matchScore[killerUserId] or 0) >= scoreLimit
 		end
 		if reached then
-			MatchService.endMatch("ScoreLimit")
+			MatchService.endMatch(Constants.MatchEndReasons.ScoreLimit)
 		end
 	end
 	return true
 end
 
 -- 처치된 플레이어의 리스폰 타이머를 시작합니다 (모드 RespawnSeconds · 연습장은 별도 값).
+-- 6단계: 이미 리스폰 예약이 있으면 중복 예약하지 않습니다(토큰으로 이전 예약도 무효화).
 function MatchService.onPlayerDied(victim: Player): boolean
 	if phase ~= "InProgress" then
 		return false
@@ -7305,8 +8237,13 @@ function MatchService.onPlayerDied(victim: Player): boolean
 	if participants[userId] == nil then
 		return false
 	end
+	if respawnRemaining[userId] ~= nil then
+		return false
+	end
 	local spec = getModeSpec()
 	local delay = if spec ~= nil then spec.RespawnSeconds else Config.Character.SpawnRespawnSeconds
+	nextRespawnToken += 1
+	respawnTokens[userId] = nextRespawnToken
 	respawnRemaining[userId] = delay
 	return true
 end
@@ -7429,10 +8366,12 @@ function MatchService.tick(deltaSeconds: number, atTime: number?): ()
 
 		-- 리스폰 타이머 (먼저 끝난 순서대로 결정적 처리)
 		local due: { number } = {}
+		local dueTokens: { [number]: number } = {}
 		for userId, remaining in respawnRemaining do
 			local left = remaining - dt
 			if left <= 0 then
 				table.insert(due, userId)
+				dueTokens[userId] = respawnTokens[userId] or 0
 				respawnRemaining[userId] = nil
 			else
 				respawnRemaining[userId] = left
@@ -7443,6 +8382,11 @@ function MatchService.tick(deltaSeconds: number, atTime: number?): ()
 			if phase ~= "InProgress" then
 				break
 			end
+			-- 6단계: 예약 이후 취소·재예약(토큰 변경)된 경우에는 리스폰하지 않습니다.
+			if (respawnTokens[userId] or 0) ~= (dueTokens[userId] or 0) then
+				continue
+			end
+			respawnTokens[userId] = nil
 			local player = participants[userId]
 			if player ~= nil then
 				local spawnIndex = MatchService.chooseRespawnSpawn(player)
@@ -7466,7 +8410,7 @@ function MatchService.tick(deltaSeconds: number, atTime: number?): ()
 		if spec ~= nil and not spec.IsPractice and timeLimitSeconds > 0 then
 			remainingSeconds = math.max(0, remainingSeconds - dt)
 			if remainingSeconds <= 0 then
-				MatchService.endMatch("TimeUp")
+				MatchService.endMatch(Constants.MatchEndReasons.TimeUp)
 				return
 			end
 			local mark = math.ceil(remainingSeconds)
@@ -8636,7 +9580,9 @@ local Constants = require(ReplicatedStorage.PulseShared.Constants)
 local ShieldVisualService = {}
 
 local SHIELD_PART_NAME = "PulseShieldSphere"
+local SHIELD_RING_NAME = "PulseShieldRing"
 local SHIELD_WELD_NAME = "PulseShieldWeld"
+local SHIELD_RING_WELD_NAME = "PulseShieldRingWeld"
 
 -- 구체 중심을 HumanoidRootPart에서 위로 살짝 올려 바닥에 덜 파묻히게 합니다(studs).
 local SHIELD_VERTICAL_OFFSET = 0.75
@@ -8731,6 +9677,33 @@ function ShieldVisualService.attach(player: Player): boolean
 		weld.Part0 = rootPart
 		weld.Part1 = sphere
 		weld.Parent = sphere
+
+		-- 6단계: 구체 테두리 — 허리 높이에 두른 얇은 네온 링(원판). 과하지 않게 1개만 둡니다.
+		local ring = Instance.new("Part")
+		ring.Name = SHIELD_RING_NAME
+		ring.Shape = Enum.PartType.Cylinder
+		ring.Size = Vector3.new(0.16, diameter + 0.4, diameter + 0.4)
+		ring.Position = rootPart.Position + Vector3.new(0, SHIELD_VERTICAL_OFFSET, 0)
+		ring.CFrame = CFrame.Angles(0, 0, math.rad(90)) + ring.Position
+		ring.Anchored = false
+		ring.CanCollide = false
+		ring.CanTouch = false
+		ring.CanQuery = false
+		ring.Massless = true
+		ring.CastShadow = false
+		ring.Material = Enum.Material.Neon
+		ring.Color = color
+		ring.Transparency = 0.3
+		ring.TopSurface = Enum.SurfaceType.Smooth
+		ring.BottomSurface = Enum.SurfaceType.Smooth
+		ring:SetAttribute(Constants.Attributes.ShieldVisual, true)
+		ring.Parent = character
+
+		local ringWeld = Instance.new("WeldConstraint")
+		ringWeld.Name = SHIELD_RING_WELD_NAME
+		ringWeld.Part0 = rootPart
+		ringWeld.Part1 = ring
+		ringWeld.Parent = ring
 	end)
 	if not ok then
 		warn("[PulseServer] ShieldVisualService: 실드 구체 생성 실패 — " .. tostring(err))
@@ -8740,24 +9713,28 @@ function ShieldVisualService.attach(player: Player): boolean
 	return findShieldPart(character) ~= nil
 end
 
--- 캐릭터에 붙은 실드 구체를 확실히 Destroy합니다. 제거했으면 true.
+-- 캐릭터에 붙은 실드 구체·링을 확실히 Destroy합니다. 제거했으면 true.
 function ShieldVisualService.detach(player: Player): boolean
 	local character: Model? = player.Character
 	if character == nil then
 		return false
 	end
 	local removed = false
-	local direct = character:FindFirstChild(SHIELD_PART_NAME)
-	if direct ~= nil then
-		direct:Destroy()
-		removed = true
-	end
-	local root = character:FindFirstChild("HumanoidRootPart")
-	if root ~= nil then
-		local leftover = root:FindFirstChild(SHIELD_PART_NAME)
-		if leftover ~= nil then
-			leftover:Destroy()
+	local function removeNamed(parent: Instance?, name: string): ()
+		if parent == nil then
+			return
+		end
+		local found = parent:FindFirstChild(name)
+		if found ~= nil then
+			found:Destroy()
 			removed = true
+		end
+	end
+	for _, name in { SHIELD_PART_NAME, SHIELD_RING_NAME } do
+		removeNamed(character, name)
+		local root = character:FindFirstChild("HumanoidRootPart")
+		if root ~= nil then
+			removeNamed(root, name)
 		end
 	end
 	return removed
@@ -8771,9 +9748,13 @@ function ShieldVisualService.isAttached(player: Player): boolean
 	return findShieldPart(character) ~= nil
 end
 
--- 테스트·디버그용: 실드 구체 파트 이름
+-- 테스트·디버그용: 실드 구체 파트 이름 / 링 파트 이름
 function ShieldVisualService.getPartName(): string
 	return SHIELD_PART_NAME
+end
+
+function ShieldVisualService.getRingName(): string
+	return SHIELD_RING_NAME
 end
 
 return ShieldVisualService
@@ -8852,6 +9833,8 @@ local HudController = require(script:WaitForChild("HudController"))
 local EffectsController = require(script:WaitForChild("EffectsController"))
 local LobbyController = require(script:WaitForChild("LobbyController"))
 local ResultController = require(script:WaitForChild("ResultController"))
+local SoundService = require(script:WaitForChild("SoundService"))
+local AnimationController = require(script:WaitForChild("AnimationController"))
 
 local function log(message: string): ()
 	print("[PulseClient] " .. message)
@@ -8917,11 +9900,51 @@ local function getLocalHumanoid(): Humanoid?
 	return character:FindFirstChildOfClass("Humanoid")
 end
 
+-- 5~6단계: 현재 매치 스냅샷(콜백에서도 읽으므로 컨트롤러 초기화보다 먼저 선언합니다)
+local currentMatchState: any = nil
+local matchStateReceivedAt = 0
+
+local function playButtonClick(): ()
+	SoundService.play("ButtonClick")
+end
+
 HudController.init()
 EffectsController.init()
+SoundService.init()
+AnimationController.init({
+	onLanding = function(position: Vector3?)
+		EffectsController.playLanding(position)
+	end,
+	onJump = function()
+		-- 걷기·달리기·점프 기본 애니메이션은 Roblox Animate가 그대로 담당합니다(추가 연출 없음).
+	end,
+	onBound = function(character: Model)
+		-- 캐릭터가 바뀌면(리스폰) 캐릭터에 붙은 연출을 정리하고, 경기 중이면 리스폰 이펙트를 보여줍니다.
+		EffectsController.clearCharacterEffects()
+		task.delay(0.25, function()
+			if currentMatchState ~= nil and currentMatchState.Phase == "InProgress" then
+				local rootInstance = character:FindFirstChild("HumanoidRootPart")
+				if rootInstance ~= nil and rootInstance:IsA("BasePart") then
+					EffectsController.playRespawn((rootInstance :: BasePart).Position)
+				end
+				SoundService.play("Respawn")
+			end
+		end)
+	end,
+})
 InputController.init({ sendAction = sendAction })
-LobbyController.init({ sendLobbyRequest = sendLobbyRequest })
-ResultController.init({ sendLobbyRequest = sendLobbyRequest })
+LobbyController.init({ sendLobbyRequest = sendLobbyRequest, onButtonClick = playButtonClick })
+ResultController.init({ sendLobbyRequest = sendLobbyRequest, onButtonClick = playButtonClick })
+
+-- 6단계: 로컬 캐릭터가 새로 생길 때마다(첫 스폰·리스폰) AnimationController를 다시 연결합니다.
+if localPlayer ~= nil then
+	if localPlayer.Character ~= nil then
+		AnimationController.bindCharacter(localPlayer.Character)
+	end
+	localPlayer.CharacterAdded:Connect(function(character: Model)
+		AnimationController.bindCharacter(character)
+	end)
+end
 
 -- 5단계: 시작 상태 — 첫 매치 스냅샷이 오기 전까지 로비를 보여 주고 조작/HUD는 숨깁니다.
 HudController.setVisible(false)
@@ -8941,6 +9964,73 @@ local shieldActive = false
 local wasShieldActive = false
 local shieldActiveUntil = 0
 local shieldCooldownUntil = 0
+
+-- 6단계: 사운드·연출 전환 상태
+local lastSeenPhase: string? = nil
+local lastCountdownNumber: number? = nil
+local lastResultKey: string? = nil
+local chargeFullAnnounced = false
+local chargeVisualShown = false
+local lastZonePulse = false
+
+local function getZoneColorHex(label: string?): string?
+	if label == nil then
+		return nil
+	end
+	local map = Config.getMap(Config.DefaultMap)
+	if map ~= nil then
+		for _, zone in map.EnergyZones do
+			if zone.Label == label then
+				return zone.Color
+			end
+		end
+	end
+	return nil
+end
+
+local function notifyResultSound(result: any): ()
+	if type(result) ~= "table" then
+		return
+	end
+	local key = tostring(result.modeId)
+		.. "|"
+		.. tostring(result.reason)
+		.. "|"
+		.. tostring(result.winnerTeam)
+		.. "|"
+		.. tostring(result.draw)
+		.. "|"
+		.. tostring(result.topScore)
+		.. "|"
+		.. tostring(result.durationSeconds)
+	if key == lastResultKey then
+		return
+	end
+	lastResultKey = key
+	if result.ranked == true and result.draw ~= true then
+		local won = false
+		if result.winnerTeam ~= nil then
+			if type(result.players) == "table" then
+				for _, entry in result.players do
+					if type(entry) == "table" and entry.userId == localUserId then
+						won = entry.teamId == result.winnerTeam
+						break
+					end
+				end
+			end
+		elseif type(result.winnerUserIds) == "table" then
+			for _, uid in result.winnerUserIds do
+				if uid == localUserId then
+					won = true
+					break
+				end
+			end
+		end
+		SoundService.play(if won then "Victory" else "Defeat")
+	else
+		SoundService.play("MatchEnd")
+	end
+end
 
 local chargingZoneId: string? = nil
 local zoneRegenPerSecond = 0
@@ -8974,6 +10064,7 @@ playerStateChanged.OnClientEvent:Connect(function(state: any)
 		if state.shieldActive and not wasShieldActive then
 			-- 서버가 실드를 켠 순간: 로컬 강조 (3D 구체는 서버가 모든 클라이언트에 복제)
 			EffectsController.playShield(true)
+			SoundService.play("ShieldActivate")
 		elseif not state.shieldActive and wasShieldActive then
 			EffectsController.playShield(false)
 		end
@@ -8987,6 +10078,8 @@ playerStateChanged.OnClientEvent:Connect(function(state: any)
 		if state.dashing and not wasDashing then
 			-- 서버가 대시를 승인해 상태가 "대시 중"으로 바뀐 순간 연출 (PC·모바일 공통)
 			EffectsController.playDash()
+			AnimationController.play("Dash")
+			SoundService.play("Dash")
 		end
 		wasDashing = state.dashing
 	end
@@ -9039,9 +10132,6 @@ playerStateChanged.OnClientEvent:Connect(function(state: any)
 end)
 
 -- ────────────────────────────── 4-1) 5단계: 매치 상태 → 로비/HUD/결과 화면 ──────────────────────────────
-
-local currentMatchState: any = nil
-local matchStateReceivedAt = 0
 
 local function formatClock(totalSeconds: number): string
 	local safe = if type(totalSeconds) == "number" and totalSeconds == totalSeconds and totalSeconds > 0 then math.floor(totalSeconds) else 0
@@ -9186,6 +10276,29 @@ local function applyMatchState(matchState: any): ()
 	if modeSpec ~= nil then
 		HudController.setMatchInfo("PULSE v" .. Config.Version .. " · " .. modeSpec.DisplayName .. " · " .. tostring(phase))
 	end
+
+	-- 6단계: 단계 전환에 따른 사운드(로비 BGM · 경기 시작 · 결과 승/패)와 연출 초기화
+	if phase ~= lastSeenPhase then
+		local lobbyPhase = phase == "Idle" or phase == "Waiting" or phase == "Returning"
+		if lobbyPhase then
+			SoundService.playMusic("LobbyBGM")
+		else
+			SoundService.stopMusic()
+		end
+		if phase == "InProgress" then
+			SoundService.play("MatchStart")
+		end
+		if phase == "Starting" or phase == "Countdown" then
+			lastResultKey = nil
+		end
+		if phase ~= "Countdown" then
+			lastCountdownNumber = nil
+		end
+		lastSeenPhase = phase
+	end
+	if (phase == "Ended" or phase == "Result") and type(matchState.Result) == "table" then
+		notifyResultSound(matchState.Result)
+	end
 end
 
 matchStateChanged.OnClientEvent:Connect(function(matchState: any)
@@ -9196,6 +10309,7 @@ end)
 matchResult.OnClientEvent:Connect(function(result: any)
 	if type(result) == "table" then
 		ResultController.show(result, localUserId)
+		notifyResultSound(result)
 	end
 end)
 
@@ -9281,6 +10395,10 @@ actionResponse.OnClientEvent:Connect(function(response: any)
 				direction,
 				if type(response.distance) == "number" then response.distance else nil
 			)
+			local fireKey = SoundService.getFireKey(firedWeapon)
+			if fireKey ~= nil then
+				SoundService.play(fireKey)
+			end
 			if response.blocked == true then
 				log("발사 — 실드에 막힘 (" .. tostring(firedWeapon) .. ")")
 			elseif response.hit == true then
@@ -9345,24 +10463,31 @@ combatFeedback.OnClientEvent:Connect(function(feedback: any)
 		if feedback.attackerUserId == localUserId then
 			HudController.showHitMarker(false)
 			EffectsController.playHit(position, if type(feedback.damage) == "number" then feedback.damage else 0)
+			SoundService.play("Hit")
+			AnimationController.play("Hit")
 		end
 	elseif kind == "Damaged" then
 		if feedback.targetUserId == localUserId then
 			local damageTaken = if type(feedback.damage) == "number" then feedback.damage else 0
 			HudController.showNotice("피격! -" .. tostring(math.floor(damageTaken + 0.5)), Config.UI.DeathFeedColor, 1.2)
+			EffectsController.playHitFlash()
+			AnimationController.play("Hit")
 		end
 	elseif kind == "ShieldBlocked" then
 		if role == "attacker" then
 			HudController.showNotice("실드에 막힘!", Config.UI.ShieldBlockedColor, 1.4)
 			EffectsController.playShieldBlocked(position)
+			SoundService.play("ShieldBlocked")
 		elseif role == "defender" then
 			HudController.showNotice("공격 방어!", Config.UI.ShieldDefendColor, 1.4)
 			EffectsController.playShieldBlocked(position)
+			SoundService.play("ShieldBlocked")
 		end
 	elseif kind == "Eliminated" then
 		EffectsController.playElimination(position)
 		if feedback.attackerUserId == localUserId then
 			HudController.showHitMarker(true)
+			SoundService.play("Kill")
 			local streak = if type(feedback.streak) == "number" then feedback.streak else 0
 			local victimName = if type(feedback.victimName) == "string" then feedback.victimName else "상대"
 			local text = "처치! " .. victimName
@@ -9395,7 +10520,7 @@ task.spawn(function()
 	end
 end)
 
-HudController.setMatchInfo("PULSE v" .. Config.Version .. " · 5단계 GRID · 매치")
+HudController.setMatchInfo("PULSE v" .. Config.Version .. " · 6단계 GRID · 매치")
 
 -- ────────────────────────────── 6) 매 프레임 HUD 상태 갱신 ──────────────────────────────
 
@@ -9406,9 +10531,15 @@ RunService.RenderStepped:Connect(function()
 		local elapsed = os.clock() - matchStateReceivedAt
 		if snapshotPhase == "Countdown" then
 			local countdown = math.max(0, (tonumber(currentMatchState.CountdownRemaining) or 0) - elapsed)
-			setHudCountdownText(tostring(math.max(1, math.ceil(countdown))))
+			local countdownNumber = math.max(1, math.ceil(countdown))
+			setHudCountdownText(tostring(countdownNumber))
 			setHudMatchStatus(true, buildMatchInfoText(currentMatchState, countdown, nil))
 			setLobbyCountdown(countdown)
+			-- 6단계: 카운트다운 숫자가 바뀔 때마다 알림음(3 → 2 → 1)
+			if countdownNumber ~= lastCountdownNumber then
+				lastCountdownNumber = countdownNumber
+				SoundService.play("Countdown")
+			end
 		elseif snapshotPhase == "InProgress" then
 			local remaining = math.max(0, (tonumber(currentMatchState.RemainingSeconds) or 0) - elapsed)
 			setHudCountdownText(nil)
@@ -9486,10 +10617,41 @@ RunService.RenderStepped:Connect(function()
 	HudController.setAttackStatus(attackStateNow, attackCooldownRemaining, attackEnergyEnough)
 	HudController.setChargeGauge(isChargingNow, chargeRatio, chargeStage)
 	InputController.setAttackStatus(attackStateNow, attackCooldownRemaining, attackEnergyEnough, chargeRatio)
+
+	-- 6단계: CHARGER 충전 발광(단계별 크기·색·완충 반짝임) · 완충 알림음 · 취소 시 즉시 제거
+	if isChargingNow and serverWeaponId == "CHARGER" then
+		local muzzleOrigin: Vector3? = nil
+		if localPlayer ~= nil and localPlayer.Character ~= nil then
+			local rootInstance = localPlayer.Character:FindFirstChild("HumanoidRootPart")
+			if rootInstance ~= nil and rootInstance:IsA("BasePart") then
+				local rootPart = rootInstance :: BasePart
+				muzzleOrigin = rootPart.CFrame.Position + rootPart.CFrame.LookVector * Config.Effects.ChargeGlowDistance
+			end
+		end
+		EffectsController.setChargeVisual(chargeRatio, chargeStage, muzzleOrigin)
+		chargeVisualShown = true
+		if chargeStage >= 3 and not chargeFullAnnounced then
+			chargeFullAnnounced = true
+			SoundService.play("ChargeReady")
+		end
+	else
+		if chargeVisualShown then
+			EffectsController.clearChargeVisual()
+			chargeVisualShown = false
+		end
+		chargeFullAnnounced = false
+	end
+
+	-- 6단계: 충전 구역 안에서 충전 중일 때 내 발밑 펄스 링(지역 색)
+	local zonePulseNow = isCharging and chargingZoneId ~= nil
+	if zonePulseNow ~= lastZonePulse then
+		lastZonePulse = zonePulseNow
+		EffectsController.setZoneCharging(zonePulseNow, getZoneColorHex(chargingZoneId))
+	end
 end)
 
 log(
-	"5단계 초기화 완료 — "
+	"6단계 초기화 완료 — "
 		.. (if InputController.isMobile() then "모바일 조이스틱·점프·대시·실드·공격 버튼, 무기 칩" else "PC WASD·Shift 달리기·Q 대시·E 실드·좌클릭 공격·1/2/3 무기·Space 점프")
 		.. " · 실드 "
 		.. tostring(Config.Energy.ShieldCost)
@@ -9501,51 +10663,382 @@ log(
 		.. tostring(#Config.WeaponOrder)
 		.. "종(BLASTER 25 · RAPID 8 · CHARGER 20~60) · 매치 5단계(로비·모드 4종·카운트다운 "
 		.. tostring(Config.Match.CountdownSeconds)
-		.. "초·목표 15점·3분·결과 화면)"
+		.. "초·목표 15점·3분·결과 화면) · 6단계(사운드 "
+		.. tostring(#Config.SoundKeys)
+		.. "키 · 절차적 애니메이션 · 이펙트 풀 · 로비 3D 전시 무대)"
 )
 ]]></string>
         </Properties>
         <Item class="ModuleScript" referent="23">
+          <Properties>
+            <string name="Name">AnimationController</string>
+            <string name="Source"><![CDATA[--!strict
+--[[
+	PULSE · AnimationController (Client / StarterPlayerScripts.PulseClient.AnimationController)
+	────────────────────────────────────────────────────────────────────────
+	6단계: 캐릭터 "조작감"을 담당하는 클라이언트 컨트롤러입니다.
+
+	원칙
+	  · Roblox 기본 Animate 스크립트(걷기·달리기·점프·낙하)는 건드리지 않습니다(충돌 없음).
+	    우리는 절차적 모션(대시 잔상·착지 먼지 링·점프/착지 콜백·무기/실드/피격/리스폰 연출)을
+	    EffectsController로 넘기고, Humanoid 상태(StateChanged)만 읽습니다.
+	  · 외부 애니메이션 에셋 ID를 지어내지 않습니다. Config.Animations의 각 항목은 기본 "" 이고,
+	    값이 비어 있으면 그 애니메이션은 건너뜁니다(skippedEmpty). 권한이 확인된 ID를 직접 넣으면
+	    그 순간부터 pcall로 안전하게 로드·재생합니다. 로딩 실패(권한 없음·삭제 등)해도 게임은 계속됩니다.
+	  · 캐릭터가 바뀌면(리스폰) 이전 연결·트랙을 정리하고 새 캐릭터에 다시 연결합니다.
+
+	절차적 모션 연결 (init.client가 옵션으로 주입)
+	  · onLanding(position) — 착지 순간 EffectsController.playLanding
+	  · onJump()            — 점프 순간(가벼운 콜백, 연출은 선택)
+	  · onBound(character)  — 새 캐릭터에 연결됐을 때(리스폰 스폰 이펙트 등)
+
+	테스트
+	  · bindCharacter · play(key) · getStats()를 Roblox 없이 스텁으로 검사합니다.
+]]--
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Config = require(ReplicatedStorage.PulseShared.Config)
+
+local AnimationController = {}
+
+export type Options = {
+	onLanding: ((position: Vector3?) -> ())?,
+	onJump: (() -> ())?,
+	onBound: ((character: Model) -> ())?,
+}
+
+type Stats = {
+	bindings: number,
+	loadsAttempted: number,
+	loaded: number,
+	skippedEmpty: number,
+	failed: number,
+	landings: number,
+	jumps: number,
+	noCharacter: number,
+}
+
+local initialized: boolean = false
+local onLanding: ((position: Vector3?) -> ())? = nil
+local onJump: (() -> ())? = nil
+local onBound: ((character: Model) -> ())? = nil
+
+local currentCharacter: Model? = nil
+local currentHumanoid: Humanoid? = nil
+local currentAnimator: Animator? = nil
+local connections: { RBXScriptConnection } = {}
+local tracks: { [string]: AnimationTrack } = {}
+local stats: Stats = {
+	bindings = 0,
+	loadsAttempted = 0,
+	loaded = 0,
+	skippedEmpty = 0,
+	failed = 0,
+	landings = 0,
+	jumps = 0,
+	noCharacter = 0,
+}
+
+local function resetStatsInternal(): ()
+	stats = {
+		bindings = 0,
+		loadsAttempted = 0,
+		loaded = 0,
+		skippedEmpty = 0,
+		failed = 0,
+		landings = 0,
+		jumps = 0,
+		noCharacter = 0,
+	}
+end
+
+local function getRootPosition(character: Model?): Vector3?
+	if character == nil then
+		return nil
+	end
+	local root = character:FindFirstChild("HumanoidRootPart")
+	if root ~= nil and root:IsA("BasePart") then
+		return (root :: BasePart).Position
+	end
+	return nil
+end
+
+local function isValidAnimationId(value: any): boolean
+	if type(value) ~= "string" or value == "" then
+		return false
+	end
+	return string.match(value, "^rbxassetid://%d+$") ~= nil
+end
+
+-- ────────────────────────────────────────────────────────────────
+-- 공개 API: 초기화 · 캐릭터 연결
+-- ────────────────────────────────────────────────────────────────
+
+function AnimationController.init(options: Options?): ()
+	if options ~= nil then
+		onLanding = options.onLanding
+		onJump = options.onJump
+		onBound = options.onBound
+	else
+		onLanding = nil
+		onJump = nil
+		onBound = nil
+	end
+	AnimationController.unbindCharacter()
+	resetStatsInternal()
+	initialized = true
+	print(
+		"[PulseClient] AnimationController 초기화 — 기본 Animate 유지 · 선택 애니메이션 "
+			.. tostring(#Config.AnimationKeys)
+			.. "키(기본 빈 값 → 절차적 모션만 동작) · 착지/점프 상태 감지"
+	)
+end
+
+function AnimationController.isInitialized(): boolean
+	return initialized
+end
+
+-- 이전 캐릭터의 연결·트랙을 정리합니다(리스폰·퇴장 시 호출).
+function AnimationController.unbindCharacter(): ()
+	for _, connection in connections do
+		pcall(function()
+			connection:Disconnect()
+		end)
+	end
+	connections = {}
+	for key, track in tracks do
+		pcall(function()
+			track:Stop(0)
+		end)
+		tracks[key] = nil
+	end
+	currentCharacter = nil
+	currentHumanoid = nil
+	currentAnimator = nil
+end
+
+local function handleHumanoidState(humanoid: Humanoid, newState: Enum.HumanoidStateType): ()
+	-- 기본 Animate가 이미 걷기·달리기·점프·낙하를 처리합니다. 여기서는 이벤트만 절차적 연출로 넘깁니다.
+	if newState == Enum.HumanoidStateType.Landed then
+		stats.landings += 1
+		local character = currentCharacter
+		local position = getRootPosition(character)
+		local callback = onLanding
+		if callback ~= nil then
+			local ok, err = pcall(callback, position)
+			if not ok then
+				warn("[PulseClient] AnimationController 착지 콜백 오류: " .. tostring(err))
+			end
+		end
+		AnimationController.play("Land")
+	elseif newState == Enum.HumanoidStateType.Jumping then
+		stats.jumps += 1
+		local callback = onJump
+		if callback ~= nil then
+			local ok, err = pcall(callback)
+			if not ok then
+				warn("[PulseClient] AnimationController 점프 콜백 오류: " .. tostring(err))
+			end
+		end
+		AnimationController.play("Jump")
+	elseif newState == Enum.HumanoidStateType.Freefall then
+		AnimationController.play("Fall")
+	end
+end
+
+-- 새 캐릭터에 연결합니다(첫 스폰·리스폰). 이미 연결된 캐릭터면 이전 연결을 먼저 정리합니다.
+function AnimationController.bindCharacter(character: Model?): boolean
+	AnimationController.unbindCharacter()
+	if character == nil then
+		return false
+	end
+	local humanoidInstance = character:FindFirstChildOfClass("Humanoid")
+	if humanoidInstance == nil or not humanoidInstance:IsA("Humanoid") then
+		return false
+	end
+	local humanoid = humanoidInstance :: Humanoid
+
+	currentCharacter = character
+	currentHumanoid = humanoid
+	stats.bindings += 1
+
+	-- 선택 애니메이션 로딩용 Animator를 준비합니다(기본 Animate는 그대로 둡니다).
+	local okAnimator, resultAnimator = pcall(function()
+		local existing = humanoid:FindFirstChildOfClass("Animator")
+		if existing ~= nil and existing:IsA("Animator") then
+			return existing :: Animator
+		end
+		local created = Instance.new("Animator")
+		created.Parent = humanoid
+		return created
+	end)
+	if okAnimator then
+		currentAnimator = resultAnimator :: Animator
+	else
+		currentAnimator = nil
+	end
+
+	-- Humanoid 상태 변화(점프·낙하·착지) 감지 — 절차적 모션 연결
+	local okConnect, errConnect = pcall(function()
+		local connection = humanoid.StateChanged:Connect(function(_oldState: Enum.HumanoidStateType, newState: Enum.HumanoidStateType)
+			handleHumanoidState(humanoid, newState)
+		end)
+		table.insert(connections, connection)
+	end)
+	if not okConnect then
+		warn("[PulseClient] AnimationController 상태 연결 실패: " .. tostring(errConnect))
+	end
+
+	local callback = onBound
+	if callback ~= nil then
+		local ok, err = pcall(callback, character)
+		if not ok then
+			warn("[PulseClient] AnimationController 바인딩 콜백 오류: " .. tostring(err))
+		end
+	end
+	return true
+end
+
+function AnimationController.isBound(): boolean
+	return currentCharacter ~= nil and currentHumanoid ~= nil
+end
+
+function AnimationController.getBoundCharacter(): Model?
+	return currentCharacter
+end
+
+-- ────────────────────────────────────────────────────────────────
+-- 공개 API: 선택 애니메이션 재생(에셋 ID가 있을 때만)
+-- ────────────────────────────────────────────────────────────────
+
+-- Config.Animations[key]에 값이 있으면 로드·재생합니다. 빈 값이면 건너뛰고 false.
+-- 애니메이션 실패가 게임 플레이를 막지 않도록 전부 pcall로 감쌉니다.
+function AnimationController.play(key: string): boolean
+	if type(key) ~= "string" or #key == 0 then
+		return false
+	end
+	local idValue: any = (Config.Animations :: any)[key]
+	if type(idValue) ~= "string" then
+		return false
+	end
+	local id = idValue :: string
+	if id == "" then
+		stats.skippedEmpty += 1
+		return false
+	end
+	if not isValidAnimationId(id) then
+		stats.failed += 1
+		return false
+	end
+	local animator = currentAnimator
+	local humanoid = currentHumanoid
+	if animator == nil and humanoid == nil then
+		stats.noCharacter += 1
+		return false
+	end
+
+	stats.loadsAttempted += 1
+	local ok, result = pcall(function()
+		local targetAnimator = animator
+		if targetAnimator == nil then
+			local human = humanoid :: Humanoid
+			local existing = human:FindFirstChildOfClass("Animator")
+			if existing ~= nil and existing:IsA("Animator") then
+				targetAnimator = existing :: Animator
+			else
+				local created = Instance.new("Animator")
+				created.Parent = human
+				targetAnimator = created
+			end
+			currentAnimator = targetAnimator
+		end
+		local animation = Instance.new("Animation")
+		animation.Name = "PulseAnim_" .. key
+		animation.AnimationId = id
+		local track = (targetAnimator :: Animator):LoadAnimation(animation)
+		track.Priority = Enum.AnimationPriority.Action
+		local old = tracks[key]
+		if old ~= nil then
+			pcall(function()
+				old:Stop(0)
+			end)
+		end
+		track:Play(Config.Animations.FadeTime)
+		tracks[key] = track
+		return track
+	end)
+	if not ok then
+		stats.failed += 1
+		warn("[PulseClient] AnimationController 애니메이션 로드 실패 — " .. key .. " (건너뜀): " .. tostring(result))
+		return false
+	end
+	stats.loaded += 1
+	return true
+end
+
+-- ────────────────────────────────────────────────────────────────
+-- 공개 API: 상태 조회 · 정리
+-- ────────────────────────────────────────────────────────────────
+
+function AnimationController.getStats(): Stats
+	return {
+		bindings = stats.bindings,
+		loadsAttempted = stats.loadsAttempted,
+		loaded = stats.loaded,
+		skippedEmpty = stats.skippedEmpty,
+		failed = stats.failed,
+		landings = stats.landings,
+		jumps = stats.jumps,
+		noCharacter = stats.noCharacter,
+	}
+end
+
+function AnimationController.resetStats(): ()
+	resetStatsInternal()
+end
+
+function AnimationController.destroy(): ()
+	AnimationController.unbindCharacter()
+	onLanding = nil
+	onJump = nil
+	onBound = nil
+	initialized = false
+end
+
+return AnimationController
+]]></string>
+          </Properties>
+        </Item>
+        <Item class="ModuleScript" referent="24">
           <Properties>
             <string name="Name">EffectsController</string>
             <string name="Source"><![CDATA[--!strict
 --[[
 	PULSE · EffectsController (Client / StarterPlayerScripts.PulseClient.EffectsController)
 	────────────────────────────────────────────────────────────────────────
-	펄스 색상 · 대시 · 실드 · 피격 · 무기 발사 같은 "보이는 연출"을 맡습니다.
+	6단계: 펄스 색상 · 대시 · 실드 · 피격 · 무기 발사 · 충전 · 충전 구역 같은 "보이는 연출"을
+	맡습니다. 외부 에셋 없이 Roblox 기본 Part/TweenService/ScreenGui만 사용합니다.
 
-	2단계에서 붙인 것 (외부 에셋 ID 없이 Roblox 기본 인스턴스만 사용)
-	  · playDash(character?) — 대시 발동: 캐릭터에 펄스 색 Highlight(서서히 사라짐) +
-	    HumanoidRootPart에 Trail(펄스 색, 0.25초 잔상)을 잠깐 붙였다가 정리합니다.
-	  · playDashFailed(reason?) — 대시 실패(에너지 부족 · 쿨다운 · 벽 막힘 등):
-	    캐릭터에 붉은 색 Highlight를 아주 짧게(0.18초) 번쩍여 가벼운 피드백을 줍니다.
-	  · clear() — 위 연출로 만든 인스턴스를 모두 정리합니다.
-
-	아직 하지 않는 것 (4단계)
-	  · 무기 발사 총구 섬광, 피격·제거 연출, 카메라 흔들림, 사운드
-
-	3단계에서 붙인 것 (실드 로컬 강조 훅 · 선택적)
-	  · 3D 실드 구체는 서버 ShieldVisualService가 캐릭터에 부착해 모든 클라이언트에 복제됩니다.
-	    여기서는 추가로 내 캐릭터에만 짧은 강조를 넣습니다.
-	  · playShield(active, position?) — 켜짐(true): 실드 색 Highlight + 펄스 색 테두리 페이드 /
-	    꺼짐(false): 얇은 마무리 강조
-	  · playShieldDenied(reason?) — 실드 요청 거부(에너지 부족 · 쿨다운 · 이미 활성 등): 붉은 Highlight
-	  · playShieldBlocked(position?) — 실드에 막힌 공격 피드백: 위치에 실드 색 소구가 잠깐 번쩍
-
-	4단계에서 붙인 것 (무기 발사 · 피격 · 제거 — 모두 Roblox 기본 Part, 외부 에셋 ID 없음)
-	  · playShot(weaponId, origin?, direction?, distance?) — 무기별 색(TracerColor)·굵기(TracerWidth)가
-	    다른 빔(Part 페이드) + 총구 섬광. 유지 시간은 TracerLifetime, 거리는 서버 판정 거리(최대 Range).
-	  · playHit(position?, damage?) — 타격 지점에 피해량에 비례하는 짧은 히트 스파크(Neon 구).
-	  · playElimination(position?) — 제거 지점에 펄스 색 폭발(큰 Neon 구).
-	  · playShieldBlocked(position?) — 실드 차단 피드백(기존 함수를 init.client가 실제로 호출).
-
-	아직 하지 않는 것
-	  · 카메라 흔들림(shakeCamera — 카메라 스크립트와 충돌을 피하려고 비워 둠), 사운드
+	6단계에서 새로 한 것
+	  · 이펙트 파트 풀 — 빔·구(球)·링·잔상 파트를 새로 만들지 않고 재사용합니다.
+	      동시 활성 상한 Config.Effects.MaxActiveParts(40) · 풀 총량 Config.Effects.PoolPartBudget(56).
+	      한도를 넘으면 새 이펙트를 그리지 않고 버립니다(모바일 보호). TweenService로 투명도 정리.
+	  · 먼 거리 컷오프 — 카메라에서 Config.Effects.CutoffDistance(240 studs) 넘게 먼 이펙트는 생략.
+	  · BLASTER 발사 빔+총구 섬광 / RAPID 짧고 가는 연속 빔(카메라 흔들림 없음) /
+	    CHARGER 강한 빔+링·큰 총구 섬광, 충전 중 발광(setChargeVisual: 단계별 크기·색·반짝임),
+	    충전 취소·발사 시 자연스럽게 제거(clearChargeVisual).
+	  · 대시: Trail(캐릭터당 1개 재사용) + 짧은 잔상 파트(Config.Effects.DashAfterimageCount개).
+	  · 실드: 발동 확장 링 / 종료 축소·페이드 링 / 차단 파문 링.
+	  · 피격: 화면 가장자리 붉은 플래시(playHitFlash) · 착지 먼지 링(playLanding) · 리스폰 링(playRespawn).
+	  · 충전 구역: 내 발밑 펄스 링(setZoneCharging).
+	  · 캐릭터가 바뀌면(리스폰) clearCharacterEffects로 캐릭터에 붙인 연출을 정리합니다.
 
 	원칙
 	  · 연출은 "보이는 것"만 담당합니다. 피해량·에너지·점수 같은 게임 값은 절대 바꾸지 않습니다.
+	  · 모든 연출은 서버 판정(발사·명중·피격·처치 피드백)을 받은 뒤에만 그립니다.
 	  · 연출이 실패해도 게임 진행에는 영향이 없어야 합니다(pcall + nil 확인).
-]]
+	  · 카메라 흔들림은 넣지 않습니다(특히 RAPID 연사 중 — Config.Effects.RapidCameraShake = false).
+]]--
 
 local Players = game:GetService("Players")
 local TweenService = game:GetService("TweenService")
@@ -9556,9 +11049,58 @@ local Config = require(ReplicatedStorage.PulseShared.Config)
 
 local EffectsController = {}
 
+type PoolEntry = {
+	Part: Part,
+	InUse: boolean,
+	Generation: number,
+}
+
+type Stats = {
+	created: number,
+	pooledReuses: number,
+	droppedByBudget: number,
+	cutoff: number,
+	shots: number,
+	hits: number,
+	rings: number,
+	failed: number,
+}
+
 local pulseColor: Color3 = Color3.fromHex(Config.Appearance.DefaultPulseColor)
 local initialized = false
 local activeInstances: { Instance } = {}
+local pools: { [string]: { PoolEntry } } = {}
+local totalCreated = 0
+local activeCount = 0
+local stats: Stats = {
+	created = 0,
+	pooledReuses = 0,
+	droppedByBudget = 0,
+	cutoff = 0,
+	shots = 0,
+	hits = 0,
+	rings = 0,
+	failed = 0,
+}
+
+-- 대시 Trail (캐릭터당 한 번 만들어 재사용)
+local dashTrail: Trail? = nil
+local dashTrailRoot: BasePart? = nil
+local dashTrailTop: Attachment? = nil
+local dashTrailBottom: Attachment? = nil
+local dashTrailToken = 0
+
+-- 충전 발광(전용 파트 1개 재사용)
+local chargeGlowPart: Part? = nil
+local chargeGlowActive = false
+
+-- 충전 구역 펄스 링
+local zonePulseActive = false
+local zonePulseToken = 0
+
+-- 피격 화면 플래시(전용 ScreenGui 1개 재사용)
+local effectsGui: ScreenGui? = nil
+local hitFlashFrame: Frame? = nil
 
 -- ────────────────────────────────────────────────────────────────
 -- 내부 도우미
@@ -9572,9 +11114,28 @@ local function getLocalCharacter(): Model?
 	return player.Character
 end
 
+local function getLocalRoot(): BasePart?
+	local character = getLocalCharacter()
+	if character == nil then
+		return nil
+	end
+	local root = character:FindFirstChild("HumanoidRootPart")
+	if root ~= nil and root:IsA("BasePart") then
+		return root :: BasePart
+	end
+	return nil
+end
+
 local function track(instance: Instance): Instance
 	table.insert(activeInstances, instance)
 	return instance
+end
+
+local function untrack(instance: Instance): ()
+	local index = table.find(activeInstances, instance)
+	if index ~= nil then
+		table.remove(activeInstances, index)
+	end
 end
 
 local function destroyLater(instance: Instance, delaySeconds: number): ()
@@ -9582,16 +11143,18 @@ local function destroyLater(instance: Instance, delaySeconds: number): ()
 		if instance.Parent ~= nil then
 			instance:Destroy()
 		end
-		local index = table.find(activeInstances, instance)
-		if index ~= nil then
-			table.remove(activeInstances, index)
-		end
+		untrack(instance)
 	end)
 end
 
 local function fadeOutAndDestroy(instance: Instance, duration: number, goals: { [string]: any }): ()
-	local tween = TweenService:Create(instance, TweenInfo.new(duration, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), goals)
-	tween:Play()
+	local ok = pcall(function()
+		local tween = TweenService:Create(instance, TweenInfo.new(duration, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), goals)
+		tween:Play()
+	end)
+	if not ok then
+		stats.failed += 1
+	end
 	destroyLater(instance, duration + 0.05)
 end
 
@@ -9608,85 +11171,259 @@ local function makeHighlight(character: Model, name: string, color: Color3, fill
 		return highlight
 	end)
 	if not ok then
+		stats.failed += 1
 		warn("[PulseClient] EffectsController: Highlight 생성 실패 — " .. tostring(result))
 		return nil
 	end
 	return track(result :: Highlight) :: Highlight
 end
 
--- ────────────────────────────────────────────────────────────────
--- 공개 API: 초기화 · 펄스 색상
--- ────────────────────────────────────────────────────────────────
-
-function EffectsController.init(): ()
-	pulseColor = Color3.fromHex(Config.Appearance.DefaultPulseColor)
-	activeInstances = {}
-	initialized = true
-	print(
-		"[PulseClient] EffectsController 초기화 — 펄스 색상 "
-			.. EffectsController.getPulseColorHex()
-			.. " (대시 Highlight·Trail, 실드 강조 훅, 발사 빔·히트 스파크·제거 연출 준비 완료)"
-	)
-end
-
-function EffectsController.isInitialized(): boolean
-	return initialized
-end
-
--- "#RRGGBB" 형식만 허용합니다. 잘못된 값이면 false를 돌려주고 기존 색을 유지합니다.
-function EffectsController.setPulseColor(hex: string): boolean
-	if string.match(hex, "^#%x%x%x%x%x%x$") == nil then
+local function isBeyondCutoff(position: Vector3?): boolean
+	if position == nil then
 		return false
 	end
-	pulseColor = Color3.fromHex(hex)
-	return true
+	local camera = Workspace.CurrentCamera
+	if camera == nil then
+		return false
+	end
+	local ok, cameraPosition = pcall(function()
+		return camera.CFrame.Position
+	end)
+	if not ok or cameraPosition == nil then
+		return false
+	end
+	if ((position :: Vector3) - (cameraPosition :: Vector3)).Magnitude > Config.Effects.CutoffDistance then
+		stats.cutoff += 1
+		return true
+	end
+	return false
 end
 
-function EffectsController.getPulseColor(): Color3
-	return pulseColor
+-- ── 파트 풀 ──
+
+local function newPoolPart(): Part
+	local part = Instance.new("Part")
+	part.Name = "PulseFx"
+	part.Anchored = true
+	part.CanCollide = false
+	part.CanTouch = false
+	part.CanQuery = false
+	part.CastShadow = false
+	part.TopSurface = Enum.SurfaceType.Smooth
+	part.BottomSurface = Enum.SurfaceType.Smooth
+	return part
 end
 
-function EffectsController.getPulseColorHex(): string
-	return string.format(
-		"#%02X%02X%02X",
-		math.floor(pulseColor.R * 255 + 0.5),
-		math.floor(pulseColor.G * 255 + 0.5),
-		math.floor(pulseColor.B * 255 + 0.5)
-	)
+local function releaseLater(entry: PoolEntry, generation: number, delaySeconds: number): ()
+	task.delay(delaySeconds, function()
+		if entry.Generation ~= generation or not entry.InUse then
+			return
+		end
+		entry.InUse = false
+		activeCount = math.max(0, activeCount - 1)
+		pcall(function()
+			entry.Part.Parent = nil
+		end)
+	end)
 end
 
--- ────────────────────────────────────────────────────────────────
--- 공개 API: 2단계 대시 연출
--- ────────────────────────────────────────────────────────────────
+local function acquire(kind: string): PoolEntry?
+	if activeCount >= Config.Effects.MaxActiveParts then
+		stats.droppedByBudget += 1
+		return nil
+	end
+	local pool = pools[kind]
+	if pool == nil then
+		pool = {}
+		pools[kind] = pool
+	end
+	local chosen: PoolEntry? = nil
+	for _, existing in pool do
+		if not existing.InUse then
+			chosen = existing
+			break
+		end
+	end
+	if chosen == nil then
+		if totalCreated >= Config.Effects.PoolPartBudget then
+			stats.droppedByBudget += 1
+			return nil
+		end
+		local ok, createdPart = pcall(newPoolPart)
+		if not ok or createdPart == nil then
+			stats.failed += 1
+			return nil
+		end
+		local part = createdPart :: Part
+		pcall(function()
+			part.Parent = nil
+		end)
+		chosen = { Part = part, InUse = false, Generation = 0 }
+		table.insert(pool, chosen)
+		totalCreated += 1
+		stats.created += 1
+	else
+		stats.pooledReuses += 1
+	end
+	local entry = chosen :: PoolEntry
+	entry.InUse = true
+	entry.Generation += 1
+	activeCount += 1
+	pcall(function()
+		entry.Part.Parent = Workspace
+	end)
+	return entry
+end
 
--- 대시 발동 연출: 펄스 색 Highlight 페이드 + HumanoidRootPart에 Trail 잔상.
-function EffectsController.playDash(character: Model?): ()
-	if not initialized then
+local function setupBall(entry: PoolEntry, position: Vector3, size: number, color: Color3, transparency: number): ()
+	local part = entry.Part
+	part.Shape = Enum.PartType.Ball
+	part.Material = Enum.Material.Neon
+	part.Size = Vector3.new(size, size, size)
+	part.Position = position
+	part.Color = color
+	part.Transparency = transparency
+end
+
+local function spawnBall(name: string, position: Vector3, size: number, color: Color3, transparency: number, duration: number): ()
+	if isBeyondCutoff(position) then
 		return
 	end
-	local target = if character ~= nil then character else getLocalCharacter()
-	if target == nil then
+	local entry = acquire("ball")
+	if entry == nil then
 		return
 	end
-
-	local dashDuration = Config.Dash.Duration
-
-	-- 1) 펄스 색 Highlight (대시 시간 + 살짝 여운)
-	local highlight = makeHighlight(target, "PulseDashHighlight", pulseColor, 0.35)
-	if highlight ~= nil then
-		fadeOutAndDestroy(highlight, dashDuration + 0.12, { FillTransparency = 1, OutlineTransparency = 1 })
-	end
-
-	-- 2) Trail 잔상 (Attachment 2개 + Trail, 대시 시간 + 0.35초 뒤 정리)
 	local ok, err = pcall(function()
-		local root = target:FindFirstChild("HumanoidRootPart")
-		if root == nil or not root:IsA("BasePart") then
-			return
+		entry.Part.Name = name
+		setupBall(entry, position, size, color, transparency)
+		local tween = TweenService:Create(
+			entry.Part,
+			TweenInfo.new(duration, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+			{ Transparency = 1 }
+		)
+		tween:Play()
+	end)
+	if not ok then
+		stats.failed += 1
+		warn("[PulseClient] EffectsController: 구 연출 실패 — " .. tostring(err))
+		if entry.InUse then
+			releaseLater(entry, entry.Generation, 0.01)
 		end
-		if root:FindFirstChild("PulseDashTrail") ~= nil then
-			return
-		end
+		return
+	end
+	releaseLater(entry, entry.Generation, duration + 0.03)
+end
 
+-- 링(가로로 놓인 얇은 원판) — startDiameter에서 endDiameter로 퍼지거나 줄어들며 사라집니다.
+local function spawnRing(
+	name: string,
+	position: Vector3,
+	startDiameter: number,
+	endDiameter: number,
+	thickness: number,
+	color: Color3,
+	startTransparency: number,
+	duration: number
+): ()
+	if isBeyondCutoff(position) then
+		return
+	end
+	local entry = acquire("ring")
+	if entry == nil then
+		return
+	end
+	local ok, err = pcall(function()
+		local part = entry.Part
+		part.Name = name
+		part.Shape = Enum.PartType.Cylinder
+		part.Material = Enum.Material.Neon
+		part.Size = Vector3.new(thickness, startDiameter, startDiameter)
+		part.CFrame = CFrame.Angles(0, 0, math.rad(90)) + position
+		part.Color = color
+		part.Transparency = startTransparency
+		local tween = TweenService:Create(
+			part,
+			TweenInfo.new(duration, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+			{ Size = Vector3.new(thickness, endDiameter, endDiameter), Transparency = 1 }
+		)
+		tween:Play()
+	end)
+	if not ok then
+		stats.failed += 1
+		warn("[PulseClient] EffectsController: 링 연출 실패 — " .. tostring(err))
+		if entry.InUse then
+			releaseLater(entry, entry.Generation, 0.01)
+		end
+		return
+	end
+	stats.rings += 1
+	releaseLater(entry, entry.Generation, duration + 0.03)
+end
+
+local function spawnBeam(name: string, startPos: Vector3, endPos: Vector3, width: number, color: Color3, transparency: number, duration: number): ()
+	if isBeyondCutoff((startPos + endPos) / 2) then
+		return
+	end
+	local entry = acquire("beam")
+	if entry == nil then
+		return
+	end
+	local ok, err = pcall(function()
+		local part = entry.Part
+		part.Name = name
+		part.Shape = Enum.PartType.Block
+		part.Material = Enum.Material.Neon
+		part.Color = color
+		part.Transparency = transparency
+		part.Size = Vector3.new(width, width, (endPos - startPos).Magnitude)
+		part.CFrame = CFrame.new((startPos + endPos) / 2, endPos)
+		local tween = TweenService:Create(
+			part,
+			TweenInfo.new(duration, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+			{ Transparency = 1 }
+		)
+		tween:Play()
+	end)
+	if not ok then
+		stats.failed += 1
+		warn("[PulseClient] EffectsController: 빔 연출 실패 — " .. tostring(err))
+		if entry.InUse then
+			releaseLater(entry, entry.Generation, 0.01)
+		end
+		return
+	end
+	releaseLater(entry, entry.Generation, duration + 0.03)
+end
+
+-- ── 대시 Trail ──
+
+local function cleanupDashTrail(): ()
+	local trail = dashTrail
+	local top = dashTrailTop
+	local bottom = dashTrailBottom
+	dashTrail = nil
+	dashTrailRoot = nil
+	dashTrailTop = nil
+	dashTrailBottom = nil
+	pcall(function()
+		if trail ~= nil and trail.Parent ~= nil then
+			trail:Destroy()
+		end
+		if top ~= nil and top.Parent ~= nil then
+			top:Destroy()
+		end
+		if bottom ~= nil and bottom.Parent ~= nil then
+			bottom:Destroy()
+		end
+	end)
+end
+
+local function ensureDashTrail(root: BasePart): Trail?
+	if dashTrail ~= nil and dashTrailRoot == root and dashTrail.Parent == root then
+		return dashTrail
+	end
+	cleanupDashTrail()
+	local ok, result = pcall(function()
 		local top = Instance.new("Attachment")
 		top.Name = "PulseDashAttachTop"
 		top.Position = Vector3.new(0, 1.5, 0)
@@ -9709,31 +11446,226 @@ function EffectsController.playDash(character: Model?): ()
 		})
 		trail.Lifetime = 0.25
 		trail.LightEmission = 0.8
+		trail.Enabled = false
 		trail.Parent = root
-
-		track(top)
-		track(bottom)
-		track(trail)
-
-		local cleanupDelay = dashDuration + 0.4
-		task.delay(cleanupDelay, function()
-			for _, instance in { trail, top, bottom } do
-				if instance.Parent ~= nil then
-					instance:Destroy()
-				end
-				local index = table.find(activeInstances, instance)
-				if index ~= nil then
-					table.remove(activeInstances, index)
-				end
-			end
-		end)
+		return trail
 	end)
 	if not ok then
-		warn("[PulseClient] EffectsController: 대시 Trail 생성 실패 — " .. tostring(err))
+		stats.failed += 1
+		warn("[PulseClient] EffectsController: 대시 Trail 생성 실패 — " .. tostring(result))
+		return nil
+	end
+	local trail = result :: Trail
+	dashTrail = trail
+	dashTrailRoot = root
+	dashTrailTop = root:FindFirstChild("PulseDashAttachTop") :: Attachment?
+	dashTrailBottom = root:FindFirstChild("PulseDashAttachBottom") :: Attachment?
+	return trail
+end
+
+-- ── 피격 화면 플래시 ──
+
+local function ensureEffectsGui(): Frame?
+	local existing = effectsGui
+	if existing ~= nil and existing.Parent ~= nil then
+		return hitFlashFrame
+	end
+	local player = Players.LocalPlayer
+	if player == nil then
+		return nil
+	end
+	local ok, err = pcall(function()
+		local playerGui = player:FindFirstChild("PlayerGui")
+		if playerGui == nil then
+			return
+		end
+		local gui = Instance.new("ScreenGui")
+		gui.Name = "PulseEffectsGui"
+		gui.ResetOnSpawn = false
+		gui.IgnoreGuiInset = true
+		gui.DisplayOrder = 40
+		gui.Enabled = true
+		gui.Parent = playerGui
+
+		local flash = Instance.new("Frame")
+		flash.Name = "HitFlash"
+		flash.Size = UDim2.fromScale(1, 1)
+		flash.Position = UDim2.fromScale(0, 0)
+		flash.BackgroundColor3 = Color3.fromHex(Config.Effects.HitFlashColor)
+		flash.BackgroundTransparency = 1
+		flash.BorderSizePixel = 0
+		flash.Active = false
+		flash.Parent = gui
+		effectsGui = gui
+		hitFlashFrame = flash
+	end)
+	if not ok then
+		stats.failed += 1
+		warn("[PulseClient] EffectsController: 화면 플래시 생성 실패 — " .. tostring(err))
+		return nil
+	end
+	return hitFlashFrame
+end
+
+-- ────────────────────────────────────────────────────────────────
+-- 공개 API: 초기화 · 펄스 색상
+-- ────────────────────────────────────────────────────────────────
+
+function EffectsController.init(): ()
+	pulseColor = Color3.fromHex(Config.Appearance.DefaultPulseColor)
+	activeInstances = {}
+	pools = {}
+	totalCreated = 0
+	activeCount = 0
+	stats = {
+		created = 0,
+		pooledReuses = 0,
+		droppedByBudget = 0,
+		cutoff = 0,
+		shots = 0,
+		hits = 0,
+		rings = 0,
+		failed = 0,
+	}
+	chargeGlowActive = false
+	zonePulseActive = false
+	initialized = true
+	print(
+		"[PulseClient] EffectsController 초기화 — 펄스 색상 "
+			.. EffectsController.getPulseColorHex()
+			.. " (파트 풀 상한 "
+			.. tostring(Config.Effects.MaxActiveParts)
+			.. " · 컷오프 "
+			.. tostring(Config.Effects.CutoffDistance)
+			.. " studs · 빔/구/링/잔상 재사용 · 충전 발광 · 피격 플래시 준비)"
+	)
+end
+
+function EffectsController.isInitialized(): boolean
+	return initialized
+end
+
+function EffectsController.setPulseColor(hex: string): boolean
+	if string.match(hex, "^#%x%x%x%x%x%x$") == nil then
+		return false
+	end
+	pulseColor = Color3.fromHex(hex)
+	return true
+end
+
+function EffectsController.getPulseColor(): Color3
+	return pulseColor
+end
+
+function EffectsController.getPulseColorHex(): string
+	return string.format(
+		"#%02X%02X%02X",
+		math.floor(pulseColor.R * 255 + 0.5),
+		math.floor(pulseColor.G * 255 + 0.5),
+		math.floor(pulseColor.B * 255 + 0.5)
+	)
+end
+
+function EffectsController.getStats(): Stats
+	return {
+		created = stats.created,
+		pooledReuses = stats.pooledReuses,
+		droppedByBudget = stats.droppedByBudget,
+		cutoff = stats.cutoff,
+		shots = stats.shots,
+		hits = stats.hits,
+		rings = stats.rings,
+		failed = stats.failed,
+	}
+end
+
+function EffectsController.getActiveEffectCount(): number
+	return activeCount
+end
+
+-- ────────────────────────────────────────────────────────────────
+-- 공개 API: 대시 연출
+-- ────────────────────────────────────────────────────────────────
+
+-- 대시 발동 연출: 펄스 색 Highlight + Trail(재사용) + 짧은 잔상 파트(풀).
+function EffectsController.playDash(character: Model?): ()
+	if not initialized then
+		return
+	end
+	local target = if character ~= nil then character else getLocalCharacter()
+	if target == nil then
+		return
+	end
+	local dashDuration = Config.Dash.Duration
+
+	local highlight = makeHighlight(target, "PulseDashHighlight", pulseColor, 0.35)
+	if highlight ~= nil then
+		fadeOutAndDestroy(highlight, dashDuration + 0.12, { FillTransparency = 1, OutlineTransparency = 1 })
+	end
+
+	local rootInstance = target:FindFirstChild("HumanoidRootPart")
+	if rootInstance ~= nil and rootInstance:IsA("BasePart") then
+		local root = rootInstance :: BasePart
+		local trail = ensureDashTrail(root)
+		if trail ~= nil then
+			trail.Enabled = true
+			dashTrailToken += 1
+			local token = dashTrailToken
+			task.delay(dashDuration + 0.35, function()
+				if token == dashTrailToken and trail ~= nil and trail.Parent ~= nil then
+					trail.Enabled = false
+				end
+			end)
+		end
+	end
+
+	-- 짧은 잔상 파트: 대시 중 짧은 간격으로 현재 위치를 남깁니다(풀 재사용).
+	local count = Config.Effects.DashAfterimageCount
+	local interval = Config.Effects.DashAfterimageInterval
+	local lifetime = Config.Effects.DashAfterimageLifetime
+	for index = 1, count do
+		task.delay(interval * (index - 1), function()
+			local root = getLocalRoot()
+			if root == nil then
+				return
+			end
+			local position = root.Position
+			if isBeyondCutoff(position) then
+				return
+			end
+			local entry = acquire("afterimage")
+			if entry == nil then
+				return
+			end
+			local ok, err = pcall(function()
+				local part = entry.Part
+				part.Name = "PulseDashAfterimage"
+				part.Shape = Enum.PartType.Block
+				part.Material = Enum.Material.Neon
+				part.Size = Vector3.new(2.2, 5.0, 2.2)
+				part.CFrame = CFrame.new(position)
+				part.Color = pulseColor
+				part.Transparency = 0.55
+				local tween = TweenService:Create(
+					part,
+					TweenInfo.new(lifetime, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+					{ Transparency = 1 }
+				)
+				tween:Play()
+			end)
+			if not ok then
+				stats.failed += 1
+				warn("[PulseClient] EffectsController: 잔상 연출 실패 — " .. tostring(err))
+				if entry.InUse then
+					releaseLater(entry, entry.Generation, 0.01)
+				end
+				return
+			end
+			releaseLater(entry, entry.Generation, lifetime + 0.03)
+		end)
 	end
 end
 
--- 대시 실패(에너지 부족 · 쿨다운 · 벽 막힘 · 방향 오류 등) 가벼운 피드백: 붉은 Highlight 짧게.
 function EffectsController.playDashFailed(_reason: string?): ()
 	if not initialized then
 		return
@@ -9751,12 +11683,10 @@ function EffectsController.playDashFailed(_reason: string?): ()
 end
 
 -- ────────────────────────────────────────────────────────────────
--- 공개 API: 4단계에서 구현할 연출 (시그니처만 유지)
+-- 공개 API: 실드 연출
 -- ────────────────────────────────────────────────────────────────
 
--- 실드 켜짐/꺼짐 로컬 강조 (3단계). 3D 구체 자체는 서버 ShieldVisualService가 모든 클라이언트에 복제합니다.
---   active = true  → 실드 색 Highlight + 펄스 색 테두리 페이드아웃(0.35초)
---   active = false → 실드 색 Highlight 짧은 마무리(0.2초)
+-- 실드 켜짐(확장 링 + Highlight) / 꺼짐(축소·페이드 링 + 마무리 Highlight).
 function EffectsController.playShield(active: boolean, _position: Vector3?): ()
 	if not initialized then
 		return
@@ -9767,18 +11697,44 @@ function EffectsController.playShield(active: boolean, _position: Vector3?): ()
 	end
 	local shieldColor = Color3.fromHex(Config.UI.ShieldColor)
 	local highlight = makeHighlight(target, "PulseShieldHighlight", shieldColor, 0.7)
-	if highlight == nil then
-		return
+	if highlight ~= nil then
+		if active then
+			highlight.OutlineColor = pulseColor
+			fadeOutAndDestroy(highlight, 0.35, { FillTransparency = 1, OutlineTransparency = 1 })
+		else
+			fadeOutAndDestroy(highlight, 0.2, { FillTransparency = 1, OutlineTransparency = 1 })
+		end
 	end
-	if active then
-		highlight.OutlineColor = pulseColor
-		fadeOutAndDestroy(highlight, 0.35, { FillTransparency = 1, OutlineTransparency = 1 })
-	else
-		fadeOutAndDestroy(highlight, 0.2, { FillTransparency = 1, OutlineTransparency = 1 })
+
+	local root = getLocalRoot()
+	if root ~= nil then
+		local position = root.Position + Vector3.new(0, 0.75, 0)
+		if active then
+			spawnRing(
+				"PulseShieldActivateRing",
+				position,
+				Config.Effects.ShieldRingDiameter * 0.7,
+				Config.Effects.ShieldRingDiameter * 1.25,
+				0.18,
+				pulseColor,
+				0.25,
+				Config.Effects.ShieldEndRingLifetime + 0.12
+			)
+		else
+			spawnRing(
+				"PulseShieldEndRing",
+				position,
+				Config.Effects.ShieldRingDiameter,
+				Config.Effects.ShieldRingDiameter * 0.55,
+				0.16,
+				shieldColor,
+				0.3,
+				Config.Effects.ShieldEndRingLifetime
+			)
+		end
 	end
 end
 
--- 실드 요청 거부(에너지 부족 · 쿨다운 · 이미 활성 등) 가벼운 피드백: 붉은 Highlight 짧게.
 function EffectsController.playShieldDenied(_reason: string?): ()
 	if not initialized then
 		return
@@ -9795,74 +11751,45 @@ function EffectsController.playShieldDenied(_reason: string?): ()
 	end
 end
 
--- 실드에 막힌 공격 피드백(3단계): 위치가 있으면 그 지점에 실드 색 소구가 잠깐 번졌다 사라집니다.
--- 위치가 없으면 내 캐릭터에 실드 색 Highlight.
+-- 실드에 막힌 공격 피드백: 위치가 있으면 그 지점에 파문(작은 구 + 퍼지는 링), 없으면 내 캐릭터에 링.
 function EffectsController.playShieldBlocked(position: Vector3?): ()
 	if not initialized then
 		return
 	end
 	local shieldColor = Color3.fromHex(Config.UI.ShieldColor)
 	if position == nil then
-		local target = getLocalCharacter()
-		if target == nil then
-			return
+		local root = getLocalRoot()
+		if root ~= nil then
+			spawnRing(
+				"PulseShieldBlockedRing",
+				root.Position + Vector3.new(0, 0.75, 0),
+				3.2,
+				5.4,
+				0.16,
+				shieldColor,
+				0.25,
+				0.25
+			)
 		end
-		local highlight = makeHighlight(target, "PulseShieldBlocked", shieldColor, 0.5)
-		if highlight ~= nil then
-			fadeOutAndDestroy(highlight, 0.22, { FillTransparency = 1, OutlineTransparency = 1 })
+		local target = getLocalCharacter()
+		if target ~= nil then
+			local highlight = makeHighlight(target, "PulseShieldBlocked", shieldColor, 0.5)
+			if highlight ~= nil then
+				fadeOutAndDestroy(highlight, 0.22, { FillTransparency = 1, OutlineTransparency = 1 })
+			end
 		end
 		return
 	end
-	local ok, err = pcall(function()
-		local burst = Instance.new("Part")
-		burst.Name = "PulseShieldBlockedBurst"
-		burst.Shape = Enum.PartType.Ball
-		burst.Size = Vector3.new(2.6, 2.6, 2.6)
-		burst.Position = position
-		burst.Anchored = true
-		burst.CanCollide = false
-		burst.CanTouch = false
-		burst.CanQuery = false
-		burst.CastShadow = false
-		burst.Material = Enum.Material.Neon
-		burst.Color = shieldColor
-		burst.Transparency = 0.25
-		burst.Parent = Workspace
-		track(burst)
-		fadeOutAndDestroy(burst, 0.25, { Transparency = 1 })
-	end)
-	if not ok then
-		warn("[PulseClient] EffectsController: 실드 차단 연출 실패 — " .. tostring(err))
-	end
+	local hitPos = position :: Vector3
+	spawnBall("PulseShieldBlockedBurst", hitPos, 2.0, shieldColor, 0.25, 0.22)
+	spawnRing("PulseShieldBlockedRipple", hitPos, 1.0, 3.4, 0.12, shieldColor, 0.2, 0.28)
 end
 
--- 4단계: 위치에 짧게 번지는 Neon 구를 만듭니다(히트 스파크·제거 연출·실드 차단 공용).
-local function spawnBurst(name: string, position: Vector3, size: number, color: Color3, transparency: number, duration: number): ()
-	local ok, err = pcall(function()
-		local burst = Instance.new("Part")
-		burst.Name = name
-		burst.Shape = Enum.PartType.Ball
-		burst.Size = Vector3.new(size, size, size)
-		burst.Position = position
-		burst.Anchored = true
-		burst.CanCollide = false
-		burst.CanTouch = false
-		burst.CanQuery = false
-		burst.CastShadow = false
-		burst.Material = Enum.Material.Neon
-		burst.Color = color
-		burst.Transparency = transparency
-		burst.Parent = Workspace
-		track(burst)
-		fadeOutAndDestroy(burst, duration, { Transparency = 1 })
-	end)
-	if not ok then
-		warn("[PulseClient] EffectsController: 버스트 연출 실패 — " .. tostring(err))
-	end
-end
+-- ────────────────────────────────────────────────────────────────
+-- 공개 API: 무기 · 피격 · 처치 연출
+-- ────────────────────────────────────────────────────────────────
 
--- 4단계: 무기 발사 연출 — 무기별 색·굵기의 빔(Part) + 총구 섬광.
--- origin/direction은 서버 응답의 판정 방향, distance는 서버가 계산한 명중/벽 거리(최대 Range).
+-- 무기 발사 연출 — 무기별 색·굵기의 빔(풀) + 총구 섬광. CHARGER는 큰 섬광 + 링.
 function EffectsController.playShot(weaponId: string, origin: Vector3?, direction: Vector3?, distance: number?): ()
 	if not initialized then
 		return
@@ -9874,10 +11801,9 @@ function EffectsController.playShot(weaponId: string, origin: Vector3?, directio
 
 	local startPos = origin
 	if startPos == nil then
-		local character = getLocalCharacter()
-		local root = if character ~= nil then character:FindFirstChild("HumanoidRootPart") else nil
-		if root ~= nil and root:IsA("BasePart") then
-			startPos = (root :: BasePart).Position
+		local root = getLocalRoot()
+		if root ~= nil then
+			startPos = root.Position
 		end
 	end
 	if startPos == nil then
@@ -9895,57 +11821,294 @@ function EffectsController.playShot(weaponId: string, origin: Vector3?, directio
 	local length = math.clamp(rawLength, 1, spec.Range)
 	local endPos = start + unit * length
 	local color = Color3.fromHex(spec.TracerColor)
+	local isCharger = weaponId == "CHARGER"
+	local width = if isCharger then spec.TracerWidth * 1.15 else spec.TracerWidth
 
-	local ok, err = pcall(function()
-		local tracer = Instance.new("Part")
-		tracer.Name = "PulseTracer_" .. weaponId
-		tracer.Anchored = true
-		tracer.CanCollide = false
-		tracer.CanTouch = false
-		tracer.CanQuery = false
-		tracer.CastShadow = false
-		tracer.Material = Enum.Material.Neon
-		tracer.Color = color
-		tracer.Transparency = 0.1
-		tracer.Size = Vector3.new(spec.TracerWidth, spec.TracerWidth, length)
-		tracer.CFrame = CFrame.new((start + endPos) / 2, endPos)
-		tracer.Parent = Workspace
-		track(tracer)
-		fadeOutAndDestroy(tracer, spec.TracerLifetime, { Transparency = 1 })
-	end)
-	if not ok then
-		warn("[PulseClient] EffectsController: 발사 빔 생성 실패 — " .. tostring(err))
+	stats.shots += 1
+	spawnBeam("PulseTracer_" .. weaponId, start, endPos, width, color, 0.1, spec.TracerLifetime)
+
+	local muzzleSize = math.max(0.5, spec.TracerWidth * 3)
+	spawnBall("PulseMuzzleFlash", start, muzzleSize, color, 0.2, spec.TracerLifetime * 0.8)
+
+	if isCharger then
+		-- 충전 무기: 발사 순간 총구에 짧은 에너지 링이 퍼집니다.
+		spawnRing("PulseChargerMuzzleRing", start, 1.0, 3.2, 0.14, color, 0.15, 0.26)
+		spawnBall("PulseChargerMuzzleCore", start, muzzleSize * 1.6, Color3.fromHex(Config.UI.ChargeFullColor), 0.1, 0.18)
 	end
-	spawnBurst("PulseMuzzleFlash", start, spec.TracerWidth * 3, color, 0.2, spec.TracerLifetime * 0.8)
 end
 
--- 4단계: 피격 연출 — 타격 위치에 피해량에 비례하는 짧은 스파크.
 function EffectsController.playHit(position: Vector3?, damage: number?): ()
 	if not initialized or position == nil then
 		return
 	end
+	local hitPosition = position :: Vector3
 	local damageValue = if type(damage) == "number" then damage else 0
 	local size = 1.2 + math.clamp(damageValue / 60, 0, 1) * 1.8
-	spawnBurst("PulseHitSpark", position, size, Color3.fromHex(Config.UI.HitMarkerColor), 0.15, 0.18)
+	stats.hits += 1
+	spawnBall("PulseHitSpark", hitPosition, size, Color3.fromHex(Config.UI.HitMarkerColor), 0.15, 0.18)
+	if damageValue >= 40 then
+		spawnRing("PulseHitRing", hitPosition, size * 0.8, size * 2.0, 0.1, Color3.fromHex(Config.UI.HitMarkerColor), 0.2, 0.22)
+	end
 end
 
--- 4단계: 제거(킬) 연출 — 펄스 색 폭발.
 function EffectsController.playElimination(position: Vector3?): ()
 	if not initialized or position == nil then
 		return
 	end
-	spawnBurst("PulseEliminationBurst", position, 4.2, pulseColor, 0.2, 0.4)
-	spawnBurst("PulseEliminationCore", position, 2.0, Color3.fromHex(Config.UI.KillFeedColor), 0.05, 0.25)
+	local killPosition = position :: Vector3
+	spawnBall("PulseEliminationBurst", killPosition, 4.2, pulseColor, 0.2, 0.4)
+	spawnBall("PulseEliminationCore", killPosition, 2.0, Color3.fromHex(Config.UI.KillFeedColor), 0.05, 0.25)
+	spawnRing("PulseEliminationRing", killPosition, 2.0, 7.0, 0.16, pulseColor, 0.2, 0.45)
 end
 
--- 카메라 흔들림 (아직 구현하지 않음 — Roblox CameraModule과 충돌을 피하려고 비워 둡니다)
+-- ────────────────────────────────────────────────────────────────
+-- 공개 API: CHARGER 충전 발광 · 충전 구역 · 착지 · 리스폰 · 피격 플래시
+-- ────────────────────────────────────────────────────────────────
+
+local function ensureChargeGlow(): Part?
+	if chargeGlowPart ~= nil then
+		return chargeGlowPart
+	end
+	local ok, result = pcall(function()
+		local part = Instance.new("Part")
+		part.Name = "PulseChargeGlow"
+		part.Shape = Enum.PartType.Ball
+		part.Material = Enum.Material.Neon
+		part.Anchored = true
+		part.CanCollide = false
+		part.CanTouch = false
+		part.CanQuery = false
+		part.CastShadow = false
+		part.Transparency = 1
+		part.Parent = nil
+		return part
+	end)
+	if not ok then
+		stats.failed += 1
+		return nil
+	end
+	chargeGlowPart = result :: Part
+	return chargeGlowPart
+end
+
+-- CHARGER 충전 중 총구 발광 (매 프레임 init.client가 비율·단계를 넘깁니다 — 표시 전용).
+--   비율 0~1에 따라 크기 ChargeGlowMinSize→ChargeGlowMaxSize, 색은 게이지 색→완충 색,
+--   완충(stage 3)이면 반짝임. 서버 판정과는 무관합니다.
+function EffectsController.setChargeVisual(ratio: number, stage: number, origin: Vector3?): ()
+	if not initialized then
+		return
+	end
+	local safeRatio = math.clamp(if type(ratio) == "number" then ratio else 0, 0, 1)
+	local minSize = Config.Effects.ChargeGlowMinSize
+	local maxSize = Config.Effects.ChargeGlowMaxSize
+	local size = minSize + (maxSize - minSize) * safeRatio
+
+	local muzzle = origin
+	if muzzle == nil then
+		local root = getLocalRoot()
+		if root ~= nil then
+			muzzle = root.CFrame.Position + root.CFrame.LookVector * Config.Effects.ChargeGlowDistance
+		end
+	end
+	if muzzle == nil then
+		return
+	end
+
+	local part = ensureChargeGlow()
+	if part == nil then
+		return
+	end
+	local gaugeColor = Color3.fromHex(Config.UI.ChargeGaugeColor)
+	local fullColor = Color3.fromHex(Config.UI.ChargeFullColor)
+	local color = if stage >= 3 then fullColor else gaugeColor:Lerp(fullColor, safeRatio * 0.8)
+	local transparency = if stage >= 3 then 0.05 + 0.18 * math.abs(math.sin(os.clock() * 14)) else 0.3
+	local ok = pcall(function()
+		part.Size = Vector3.new(size, size, size)
+		part.Position = muzzle :: Vector3
+		part.Color = color
+		part.Transparency = transparency
+		if part.Parent == nil then
+			part.Parent = Workspace
+		end
+	end)
+	if not ok then
+		stats.failed += 1
+		return
+	end
+	chargeGlowActive = true
+end
+
+-- 충전 취소·발사·무기 교체 시 발광을 즉시 치웁니다.
+function EffectsController.clearChargeVisual(): ()
+	chargeGlowActive = false
+	local part = chargeGlowPart
+	if part ~= nil then
+		pcall(function()
+			part.Transparency = 1
+			part.Parent = nil
+		end)
+	end
+end
+
+function EffectsController.isChargeVisualActive(): boolean
+	return chargeGlowActive
+end
+
+-- 충전 구역 안에서 충전 중일 때 내 발밑에 펄스 링을 반복 재생합니다(파트 풀).
+function EffectsController.setZoneCharging(active: boolean, colorHex: string?): ()
+	if not initialized then
+		return
+	end
+	if active == zonePulseActive then
+		return
+	end
+	zonePulseActive = active
+	zonePulseToken += 1
+	if not active then
+		return
+	end
+	local token = zonePulseToken
+	local color = Color3.fromHex(colorHex or Config.UI.ChargingColor)
+	local lifetime = Config.Effects.ZonePulseLifetime
+	local ok = pcall(function()
+		task.spawn(function()
+			while zonePulseActive and zonePulseToken == token do
+				local root = getLocalRoot()
+				if root ~= nil then
+					spawnRing(
+						"PulseZonePulseRing",
+						root.Position - Vector3.new(0, 2.6, 0),
+						4.0,
+						4.0 * 1.5,
+						0.1,
+						color,
+						0.35,
+						lifetime
+					)
+				end
+				task.wait(lifetime * 0.9)
+			end
+		end)
+	end)
+	if not ok then
+		zonePulseActive = false
+		stats.failed += 1
+	end
+end
+
+-- 착지 순간 발밑 먼지 링
+function EffectsController.playLanding(position: Vector3?): ()
+	if not initialized or position == nil then
+		return
+	end
+	local feet = (position :: Vector3) - Vector3.new(0, 2.6, 0)
+	spawnRing(
+		"PulseLandingRing",
+		feet,
+		3.0,
+		5.2,
+		0.1,
+		pulseColor,
+		0.35,
+		Config.Effects.LandingRingLifetime
+	)
+end
+
+-- 리스폰 순간 발밑 링 + 밝은 중심 구
+function EffectsController.playRespawn(position: Vector3?): ()
+	if not initialized or position == nil then
+		return
+	end
+	local feet = (position :: Vector3) - Vector3.new(0, 2.2, 0)
+	spawnRing(
+		"PulseRespawnRing",
+		feet,
+		2.2,
+		7.0,
+		0.14,
+		pulseColor,
+		0.2,
+		Config.Effects.RespawnRingLifetime
+	)
+	spawnBall("PulseRespawnCore", (position :: Vector3), 1.6, Color3.fromHex(Config.UI.EnergyColor), 0.2, Config.Effects.RespawnRingLifetime * 0.7)
+end
+
+-- 내가 피격당했을 때 화면 전체 붉은 플래시 (ScreenGui 1개 재사용)
+function EffectsController.playHitFlash(): ()
+	if not initialized then
+		return
+	end
+	local frame = ensureEffectsGui()
+	if frame == nil then
+		return
+	end
+	local ok = pcall(function()
+		frame.BackgroundTransparency = Config.Effects.HitFlashTransparency
+		local tween = TweenService:Create(
+			frame,
+			TweenInfo.new(Config.Effects.HitFlashDuration, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+			{ BackgroundTransparency = 1 }
+		)
+		tween:Play()
+	end)
+	if not ok then
+		stats.failed += 1
+	end
+end
+
+-- 캐릭터가 바뀔 때(리스폰) 캐릭터에 붙어 있던 연출을 정리합니다. 풀 파트는 그대로 두고 재사용합니다.
+function EffectsController.clearCharacterEffects(): ()
+	cleanupDashTrail()
+	EffectsController.clearChargeVisual()
+	local remaining: { Instance } = {}
+	for _, instance in activeInstances do
+		if instance.Parent ~= nil and instance:IsA("Highlight") then
+			instance:Destroy()
+		else
+			table.insert(remaining, instance)
+		end
+	end
+	activeInstances = remaining
+end
+
+-- 카메라 흔들림 (구현하지 않음 — 기본 카메라 스크립트와 충돌 방지 · RAPID 연사 중 흔들림 금지)
 function EffectsController.shakeCamera(_intensity: number, _duration: number): ()
-	-- 카메라 CFrame을 직접 흔드는 방식은 기본 카메라 스크립트와 충돌할 수 있어 보류합니다.
-	-- 피격·처치 연출은 playHit · playElimination의 스파크/폭발로 대신합니다.
+	-- 의도적으로 비워 둡니다. Config.Effects.RapidCameraShake = false.
 end
 
--- 진행 중인 연출을 모두 정리합니다.
+-- 진행 중인 연출과 풀을 모두 정리합니다.
 function EffectsController.clear(): ()
+	EffectsController.clearCharacterEffects()
+	zonePulseActive = false
+	zonePulseToken += 1
+	for _, pool in pools do
+		for _, entry in pool do
+			if entry.Part.Parent ~= nil then
+				entry.Part:Destroy()
+			end
+		end
+	end
+	pools = {}
+	totalCreated = 0
+	activeCount = 0
+
+	local glow = chargeGlowPart
+	if glow ~= nil then
+		pcall(function()
+			glow:Destroy()
+		end)
+	end
+	chargeGlowPart = nil
+
+	local gui = effectsGui
+	if gui ~= nil then
+		pcall(function()
+			gui:Destroy()
+		end)
+	end
+	effectsGui = nil
+	hitFlashFrame = nil
+
 	for _, instance in activeInstances do
 		if instance.Parent ~= nil then
 			instance:Destroy()
@@ -9954,11 +12117,16 @@ function EffectsController.clear(): ()
 	activeInstances = {}
 end
 
+function EffectsController.destroy(): ()
+	EffectsController.clear()
+	initialized = false
+end
+
 return EffectsController
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="24">
+        <Item class="ModuleScript" referent="25">
           <Properties>
             <string name="Name">HudController</string>
             <string name="Source"><![CDATA[--!strict
@@ -10037,6 +12205,12 @@ local viewportConnection: RBXScriptConnection? = nil
 local energyDisplayed = Config.Energy.Max
 local energyTarget = Config.Energy.Max
 local energyMax = Config.Energy.Max
+local lastEnergyRounded = -1
+local lastEnergyMaxRounded = -1
+local lastEnergyColorHex = ""
+local lastEnergyRatio = -1
+local lastEnergyShieldSuffix = false
+local energyChargingGlow = false
 local shieldActive = false
 local weaponId: string = Config.DefaultWeapon
 local movementText = "이동: 걷기"
@@ -10118,27 +12292,47 @@ local function refreshScale(): ()
 	end
 end
 
-local function refreshEnergy(): ()
+local function refreshEnergy(force: boolean?): ()
 	local ratio = if energyMax > 0 then math.clamp(energyDisplayed / energyMax, 0, 1) else 0
+	local rounded = math.floor(energyDisplayed + 0.5)
+	local maxRounded = math.floor(energyMax + 0.5)
+	local lowRatio = Config.UI.EnergyLowThreshold
+	local colorHex = if ratio < lowRatio then Config.UI.EnergyLowColor else Config.UI.EnergyColor
+	local unchanged = not force
+		and rounded == lastEnergyRounded
+		and maxRounded == lastEnergyMaxRounded
+		and colorHex == lastEnergyColorHex
+		and math.abs(ratio - lastEnergyRatio) < 0.0005
+		and shieldActive == lastEnergyShieldSuffix
+		and not energyChargingGlow
+	if unchanged then
+		return
+	end
+	lastEnergyRounded = rounded
+	lastEnergyMaxRounded = maxRounded
+	lastEnergyColorHex = colorHex
+	lastEnergyRatio = ratio
+	lastEnergyShieldSuffix = shieldActive
 
 	local fill = energyBarFill
 	if fill ~= nil then
 		fill.Size = UDim2.fromScale(ratio, 1)
-		if ratio < Config.UI.EnergyLowThreshold then
-			fill.BackgroundColor3 = Color3.fromHex(Config.UI.EnergyLowColor)
+		fill.BackgroundColor3 = Color3.fromHex(colorHex)
+		-- 6단계: 충전 구역에서 충전 중이면 바가 은은하게 맥동합니다.
+		if energyChargingGlow then
+			fill.BackgroundTransparency = 0.05 + 0.15 * (0.5 + 0.5 * math.sin(os.clock() * 6))
 		else
-			fill.BackgroundColor3 = Color3.fromHex(Config.UI.EnergyColor)
+			fill.BackgroundTransparency = 0
 		end
 	end
 
 	local label = energyLabel
 	if label ~= nil then
 		local suffix = if shieldActive then "  ·  실드 ON" else ""
-		label.Text = "펄스 에너지  "
-			.. tostring(math.floor(energyDisplayed + 0.5))
-			.. " / "
-			.. tostring(math.floor(energyMax + 0.5))
-			.. suffix
+		local newText = "펄스 에너지  " .. tostring(rounded) .. " / " .. tostring(maxRounded) .. suffix
+		if label.Text ~= newText then
+			label.Text = newText
+		end
 	end
 end
 
@@ -10303,7 +12497,7 @@ local function onFrame(deltaSeconds: number): ()
 	elseif difference ~= 0 then
 		energyDisplayed = energyTarget
 	end
-	refreshEnergy()
+	refreshEnergy(energyChargingGlow)
 
 	-- 4단계: 킬 피드 자동 페이드 · 알림·히트마커 만료
 	local now = os.clock()
@@ -10352,6 +12546,22 @@ function HudController.init(): ()
 		return
 	end
 	local playerGui = playerGuiInstance :: PlayerGui
+
+	-- 6단계: HUD 중복 생성 방지 — 리스폰·재초기화에도 ScreenGui는 PlayerGui에 항상 1개만 둡니다.
+	--   (ScreenGui.ResetOnSpawn = false · LocalScript는 한 번만 실행 · 이미 우리 것이 있으면 그대로 재사용)
+	if screenGui ~= nil and screenGui.Parent == playerGui then
+		refreshScale()
+		return
+	end
+	local strayGuard = 0
+	while strayGuard < 16 do
+		strayGuard += 1
+		local strayHud = playerGui:FindFirstChild("PulseHud")
+		if strayHud == nil or strayHud == screenGui then
+			break
+		end
+		strayHud:Destroy()
+	end
 
 	if frameConnection ~= nil then
 		frameConnection:Disconnect()
@@ -10564,12 +12774,13 @@ function HudController.init(): ()
 	score.TextScaled = true
 	scoreLabel = score
 
-	-- 4단계: 킬 피드 (오른쪽 위 — 무기 칩 아래 3줄)
+	-- 4단계: 킬 피드 (오른쪽 위 — 무기 칩 아래 3줄) · 6단계: 폭을 좁혀 에너지 바와 겹치지 않게
+	local killFeedWidth = Config.UI.KillFeedWidth
 	local killFeedHolder = Instance.new("Frame")
 	killFeedHolder.Name = "KillFeedHolder"
 	killFeedHolder.AnchorPoint = Vector2.new(1, 0)
 	killFeedHolder.Position = UDim2.new(1, -Config.UI.SafeAreaPadding, 0, Config.UI.SafeAreaPadding + Config.UI.WeaponChipHeight + 10)
-	killFeedHolder.Size = UDim2.fromOffset(300, 78)
+	killFeedHolder.Size = UDim2.fromOffset(killFeedWidth, 78)
 	killFeedHolder.BackgroundTransparency = 1
 	killFeedHolder.Parent = gui
 	killFeedLabels = {}
@@ -10577,7 +12788,7 @@ function HudController.init(): ()
 		local line = makeTextLabel(
 			"KillFeedLine" .. tostring(index),
 			killFeedHolder,
-			UDim2.fromOffset(300, 24),
+			UDim2.fromOffset(killFeedWidth, 24),
 			UDim2.fromOffset(0, (index - 1) * 26),
 			Vector2.new(0, 0),
 			14
@@ -10594,7 +12805,7 @@ function HudController.init(): ()
 	local notice = makeTextLabel(
 		"NoticeLabel",
 		gui,
-		UDim2.fromOffset(460, 28),
+		UDim2.fromOffset(Config.UI.NoticeWidth, 28),
 		UDim2.new(0.5, 0, 0, Config.UI.SafeAreaPadding + 152),
 		Vector2.new(0.5, 0),
 		17
@@ -10636,11 +12847,11 @@ function HudController.init(): ()
 	countdown.Visible = false
 	countdownLabel = countdown
 
-	-- 하단 중앙: 상태/매치 안내 문구
+	-- 하단 중앙: 상태/매치 안내 문구 (6단계: 모바일 공격 버튼과 겹치지 않게 폭 축소)
 	local status = makeTextLabel(
 		"StatusLabel",
 		gui,
-		UDim2.fromOffset(Config.UI.EnergyBarWidth, 22),
+		UDim2.fromOffset(Config.UI.StatusWidth, 22),
 		UDim2.new(0.5, 0, 1, -Config.UI.SafeAreaPadding),
 		Vector2.new(0.5, 1),
 		14
@@ -10667,6 +12878,12 @@ function HudController.init(): ()
 	energyDisplayed = Config.Energy.Max
 	energyTarget = Config.Energy.Max
 	energyMax = Config.Energy.Max
+	lastEnergyRounded = -1
+	lastEnergyMaxRounded = -1
+	lastEnergyColorHex = ""
+	lastEnergyRatio = -1
+	lastEnergyShieldSuffix = false
+	energyChargingGlow = false
 	shieldActive = false
 	weaponId = Config.DefaultWeapon
 	movementText = "이동: 걷기"
@@ -10692,7 +12909,7 @@ function HudController.init(): ()
 	hitMarkerExpiresAt = 0
 
 	refreshScale()
-	refreshEnergy()
+	refreshEnergy(true)
 	refreshWeapon()
 	refreshMovement()
 	refreshShieldStatus()
@@ -10700,7 +12917,7 @@ function HudController.init(): ()
 	refreshScore()
 	refreshChargeGauge()
 	refreshKillFeed()
-	status.Text = "PULSE v" .. Config.Version .. " · 5단계 GRID · 매치"
+	status.Text = "PULSE v" .. Config.Version .. " · 6단계 GRID · 매치"
 
 	-- 화면 크기 변화 시 배율 재계산
 	local camera = Workspace.CurrentCamera
@@ -10789,6 +13006,11 @@ function HudController.setChargingZone(zoneLabel: string?, zoneRegenPerSecond: n
 	chargingZoneLabel = zoneLabel
 	chargingZoneRegen = zoneRegenPerSecond
 	chargingIsActive = isCharging
+	local glowNow = zoneLabel ~= nil and isCharging
+	if energyChargingGlow ~= glowNow then
+		energyChargingGlow = glowNow
+		refreshEnergy(true)
+	end
 	refreshCharge()
 end
 
@@ -10958,6 +13180,11 @@ function HudController.isReady(): boolean
 	return screenGui ~= nil
 end
 
+-- 6단계: 테스트·디버그용 — 현재 HUD ScreenGui (중복 생성 확인)
+function HudController.getGui(): ScreenGui?
+	return screenGui
+end
+
 function HudController.destroy(): ()
 	if frameConnection ~= nil then
 		frameConnection:Disconnect()
@@ -10998,7 +13225,7 @@ return HudController
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="25">
+        <Item class="ModuleScript" referent="26">
           <Properties>
             <string name="Name">InputController</string>
             <string name="Source"><![CDATA[--!strict
@@ -11477,8 +13704,8 @@ local function buildTouchControls(): ()
 	label.BackgroundTransparency = 1
 	label.Font = Enum.Font.GothamBold
 	label.TextSize = 18
+	label.TextScaled = true
 	label.TextColor3 = Color3.fromHex(ui.TextColor)
-	label.TextScaled = false
 	label.Text = "대시"
 	label.ZIndex = 2
 	label.Parent = dash
@@ -11517,6 +13744,7 @@ local function buildTouchControls(): ()
 	shieldText.BackgroundTransparency = 1
 	shieldText.Font = Enum.Font.GothamBold
 	shieldText.TextSize = 18
+	shieldText.TextScaled = true
 	shieldText.TextColor3 = Color3.fromHex(ui.TextColor)
 	shieldText.Text = "실드"
 	shieldText.ZIndex = 2
@@ -12274,25 +14502,31 @@ return InputController
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="26">
+        <Item class="ModuleScript" referent="27">
           <Properties>
             <string name="Name">LobbyController</string>
             <string name="Source"><![CDATA[--!strict
 --[[
 	PULSE · LobbyController (Client / StarterPlayerScripts.PulseClient.LobbyController)
 	────────────────────────────────────────────────────────────────────────
-	5단계: 로비 화면(게임 모드 4종 선택 · PLAY · 연습장 입장 · 참여 취소 · 대기 인원 · 카운트다운)을
-	그리는 클라이언트 컨트롤러입니다.
+	6단계: 로비 화면을 "미래형 에너지 아레나" 감성으로 개편했습니다.
 
-	· 화면의 모든 값은 서버가 보낸 매치 스냅샷(MatchStateChanged · GetMatchState)만 표시합니다.
-	  클라이언트가 직접 매치 상태를 바꾸지 않고, 버튼을 누르면 LobbyRequest RemoteFunction으로
-	  의도(SelectMode · Play · Leave)만 보냅니다. 서버(LobbyService → MatchService)가 검증합니다.
-	· 모바일 가로 화면(800×420 논리 크기) 기준으로 패널 760×380 안에 모두 들어가게 배치하고,
-	  ViewportSize가 바뀌면 UIScale(0.9~1.25)로 맞춥니다. PC도 같은 레이아웃을 씁니다.
-	· 버튼 높이 56px 이상 · 모드 버튼 58px — 손가락으로 누르기 쉬운 크기입니다.
+	화면 구성 (루트 760×380 · 모바일 가로 800×420에 여백 20)
+	  · 왼쪽 패널(348×380) : PULSE 로고(UIStroke + 펄스 라인 장식) · 모드 2×2 선택 · 선택 모드 설명 ·
+	    피드백 · 강조된 PLAY 버튼(펄스 링 모션) · 연습장 · 참여 취소
+	  · 오른쪽 열(164×380): 대기 중 인원 수·이름 목록(최대 8명) · 카운트다운 · 안내
+	  · 가운데 빈 영역     : 로비 3D 전시 무대(발광 플랫폼 위 캐릭터)가 보이는 자리
+	    — 로비 상태일 때만 카메라를 고정 환영 뷰(Config.Lobby.Camera*)로 바꿉니다.
+
+	원칙
+	  · 화면의 모든 값은 서버 스냅샷(MatchStateChanged · GetMatchState)만 표시합니다.
+	  · 버튼은 LobbyRequest(SelectMode · Play · Leave)로 의도만 보냅니다(서버 LobbyService가 검증).
+	  · 캐릭터를 로비 무대에 세우는 것도 서버(init.server.lua lobbySpawnFor → MapService.getLobbySpawnPoint)가 합니다.
+	  · ViewportSize가 바뀌면 UIScale(0.9~1.25)로 맞춥니다. 버튼 높이 42~60px로 손가락으로 누르기 쉽게 유지.
 ]]--
 
 local Players = game:GetService("Players")
+local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
 local Workspace = game:GetService("Workspace")
 
@@ -12306,27 +14540,44 @@ local LobbyController = {}
 export type SendLobbyRequestFn = (action: string, payload: { [string]: any }?) -> { [string]: any }
 export type InitOptions = {
 	sendLobbyRequest: SendLobbyRequestFn?,
+	onButtonClick: (() -> ())?,
 }
 
 local sendLobbyRequest: SendLobbyRequestFn? = nil
+local onButtonClick: (() -> ())? = nil
 
 local screenGui: ScreenGui? = nil
 local uiScale: UIScale? = nil
 local titleLabel: TextLabel? = nil
 local subtitleLabel: TextLabel? = nil
 local selectedDescLabel: TextLabel? = nil
-local waitingLabel: TextLabel? = nil
+local waitingHeaderLabel: TextLabel? = nil
+local waitingCountLabel: TextLabel? = nil
+local namesLabel: TextLabel? = nil
 local countdownLabel: TextLabel? = nil
 local feedbackLabel: TextLabel? = nil
+local modeInfoLabel: TextLabel? = nil
 local playButton: TextButton? = nil
+local _practiceButton: TextButton? = nil
 local cancelButton: TextButton? = nil
 local hintLabel: TextLabel? = nil
+local pulseRing: Frame? = nil
+local pulseStroke: UIStroke? = nil
+local _pulseDot: Frame? = nil
+local pulseRingTween: Tween? = nil
+local pulseDotTween: Tween? = nil
 local modeButtons: { [string]: TextButton } = {}
+local modeStrokes: { [string]: UIStroke } = {}
 local viewportConnection: RBXScriptConnection? = nil
 
 local selectedMode: string = Config.DefaultMode
 local localParticipant = false
 local visible = false
+local waitingStatusText = ""
+
+-- 로비 카메라
+local cameraApplied = false
+local savedCameraType: Enum.CameraType? = nil
 
 -- ────────────────────────────────────────────────────────────────
 -- 내부 도우미
@@ -12339,6 +14590,23 @@ local function addCorner(parent: Instance, radius: number): UICorner
 	return corner
 end
 
+local function addStroke(parent: Instance, colorHex: string, thickness: number, transparency: number): UIStroke
+	local stroke = Instance.new("UIStroke")
+	stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	stroke.Color = Color3.fromHex(colorHex)
+	stroke.Thickness = thickness
+	stroke.Transparency = transparency
+	stroke.Parent = parent
+	return stroke
+end
+
+local function click(): ()
+	local handler = onButtonClick
+	if handler ~= nil then
+		pcall(handler)
+	end
+end
+
 local function computeResponsiveScale(): number
 	local base = if UserInputService.TouchEnabled then Config.UI.MobileScale else Config.UI.DesktopScale
 	local camera = Workspace.CurrentCamera
@@ -12347,10 +14615,45 @@ local function computeResponsiveScale(): number
 	return base * factor
 end
 
+local function applyLobbyCamera(): ()
+	local camera = Workspace.CurrentCamera
+	if camera == nil then
+		return
+	end
+	local lobby = Config.Lobby
+	local camPos = Vector3.new(lobby.CameraPosition.X, lobby.CameraPosition.Y, lobby.CameraPosition.Z)
+	local lookAt = Vector3.new(lobby.CameraLookAt.X, lobby.CameraLookAt.Y, lobby.CameraLookAt.Z)
+	pcall(function()
+		if not cameraApplied then
+			savedCameraType = camera.CameraType
+			cameraApplied = true
+		end
+		camera.CameraType = Enum.CameraType.Scriptable
+		camera.CFrame = CFrame.lookAt(camPos, lookAt)
+	end)
+end
+
+local function restoreCamera(): ()
+	if not cameraApplied then
+		return
+	end
+	local camera = Workspace.CurrentCamera
+	if camera ~= nil then
+		pcall(function()
+			camera.CameraType = if savedCameraType ~= nil then savedCameraType :: Enum.CameraType else Enum.CameraType.Custom
+		end)
+	end
+	cameraApplied = false
+	savedCameraType = nil
+end
+
 local function refreshScale(): ()
 	local scale = uiScale
 	if scale ~= nil then
 		scale.Scale = computeResponsiveScale()
+	end
+	if visible then
+		applyLobbyCamera()
 	end
 end
 
@@ -12383,6 +14686,13 @@ local function rangeText(spec: Types.ModeSpec): string
 	return tostring(spec.MinPlayers) .. "~" .. tostring(spec.MaxPlayers) .. "명"
 end
 
+local function escapeRichText(text: string): string
+	local safe = string.gsub(text, "&", "&amp;")
+	safe = string.gsub(safe, "<", "&lt;")
+	safe = string.gsub(safe, ">", "&gt;")
+	return safe
+end
+
 local function codeToMessage(code: string): string
 	if code == Constants.Errors.MatchFull then
 		return "정원이 가득 찼습니다."
@@ -12409,28 +14719,50 @@ end
 
 local function refreshModeButtons(): ()
 	for modeId, button in modeButtons do
+		local stroke = modeStrokes[modeId]
 		if modeId == selectedMode then
 			button.BackgroundColor3 = Color3.fromHex(Config.UI.LobbySelectedColor)
 			button.TextColor3 = Color3.fromHex(Config.UI.PanelColor)
+			if stroke ~= nil then
+				stroke.Color = Color3.fromHex(Config.UI.TextColor)
+				stroke.Transparency = 0.25
+			end
 		else
 			button.BackgroundColor3 = Color3.fromHex(Config.UI.LobbyButtonSecondaryColor)
 			button.TextColor3 = Color3.fromHex(Config.UI.TextColor)
+			if stroke ~= nil then
+				stroke.Color = Color3.fromHex(Config.UI.EnergyColor)
+				stroke.Transparency = 0.85
+			end
 		end
 	end
 	local spec = Config.getMode(selectedMode)
 	local desc = selectedDescLabel
 	if desc ~= nil then
 		if spec ~= nil then
-			desc.Text = "선택한 모드: " .. spec.DisplayName .. " — " .. spec.Description
+			desc.Text = spec.DisplayName .. " — " .. spec.Description
 		else
 			desc.Text = ""
 		end
 	end
 	if subtitleLabel ~= nil and spec ~= nil then
 		if spec.IsPractice then
-			subtitleLabel.Text = "연습장 — 혼자 이동·무기·에너지를 자유롭게 연습합니다 (시간·점수 제한 없음)"
+			subtitleLabel.Text = "연습장 — 혼자 이동·무기·에너지를 자유롭게 연습"
 		else
-			subtitleLabel.Text = "로비 — 모드를 고르고 PLAY를 누르세요 (목표 15점 · 3분 · 처치 1점)"
+			subtitleLabel.Text = "모드를 고르고 PLAY — 목표 15점 · 3분 · 처치 1점"
+		end
+	end
+	local info = modeInfoLabel
+	if info ~= nil then
+		if spec ~= nil then
+			if spec.IsPractice then
+				info.Text = "자유 연습 · 시간·점수 제한 없음 · 리스폰 1초"
+			else
+				local minutes = math.floor(spec.TimeLimitSeconds / 60 + 0.5)
+				info.Text = "목표 " .. tostring(spec.ScoreLimit) .. "점 · " .. tostring(minutes) .. "분 · 처치 " .. tostring(spec.KillPoints) .. "점 · 리스폰 " .. tostring(spec.RespawnSeconds) .. "초"
+			end
+		else
+			info.Text = ""
 		end
 	end
 end
@@ -12453,7 +14785,63 @@ local function refreshButtons(): ()
 	end
 end
 
+-- PLAY 버튼 펄스 링 모션 (로비가 보이고 아직 참가 전일 때만 · 가볍게)
+local stopPulseRing: () -> ()
+
+local function startPulseRing(): ()
+	local ring = pulseRing
+	local stroke = pulseStroke
+	if ring == nil or stroke == nil then
+		return
+	end
+	if localParticipant then
+		stopPulseRing()
+		return
+	end
+	if ring.Visible and pulseRingTween ~= nil then
+		-- 이미 펄스 링이 돌고 있으면 다시 만들지 않습니다.
+		return
+	end
+	if pulseRingTween ~= nil then
+		local previousTween = pulseRingTween
+		pcall(function()
+			previousTween:Cancel()
+		end)
+		pulseRingTween = nil
+	end
+	ring.Visible = true
+	ring.Size = UDim2.fromOffset(198, 66)
+	local ok = pcall(function()
+		local tween = TweenService:Create(
+			ring,
+			TweenInfo.new(0.9, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true),
+			{ Size = UDim2.fromOffset(206, 70) }
+		)
+		tween:Play()
+		pulseRingTween = tween
+	end)
+	if not ok then
+		pulseRingTween = nil
+	end
+end
+
+stopPulseRing = function(): ()
+	if pulseRingTween ~= nil then
+		local previousTween = pulseRingTween
+		pcall(function()
+			previousTween:Cancel()
+		end)
+		pulseRingTween = nil
+	end
+	local ring = pulseRing
+	if ring ~= nil then
+		ring.Visible = false
+		ring.Size = UDim2.fromOffset(198, 66)
+	end
+end
+
 local function send(action: string, payload: { [string]: any }?): ()
+	click()
 	local sender = sendLobbyRequest
 	if sender == nil then
 		return
@@ -12470,6 +14858,33 @@ local function send(action: string, payload: { [string]: any }?): ()
 	end
 end
 
+local function buildNamesText(state: Types.MatchState, localUserId: number): string
+	local lines: { string } = {}
+	if type(state.Scoreboard) == "table" then
+		for _, entry in state.Scoreboard do
+			if #lines >= Config.Lobby.MaxPlayersDisplayed then
+				break
+			end
+			local name = escapeRichText(tostring(entry.displayName))
+			local teamSuffix = ""
+			if entry.teamId == "TeamA" then
+				teamSuffix = " <font color=\"#22D3EE\">A</font>"
+			elseif entry.teamId == "TeamB" then
+				teamSuffix = " <font color=\"#F59E0B\">B</font>"
+			end
+			if entry.userId == localUserId then
+				table.insert(lines, "<b><font color=\"#22D3EE\">▶ " .. name .. "</font></b>" .. teamSuffix)
+			else
+				table.insert(lines, name .. teamSuffix)
+			end
+		end
+	end
+	if #lines == 0 then
+		return "<font color=\"#94A3B8\">아직 참가자가 없습니다</font>"
+	end
+	return table.concat(lines, "\n")
+end
+
 -- ────────────────────────────────────────────────────────────────
 -- 공개 API
 -- ────────────────────────────────────────────────────────────────
@@ -12479,15 +14894,20 @@ function LobbyController.init(options: InitOptions?): ()
 		viewportConnection:Disconnect()
 		viewportConnection = nil
 	end
+	stopPulseRing()
+	restoreCamera()
 	if screenGui ~= nil then
 		screenGui:Destroy()
 		screenGui = nil
 	end
 	sendLobbyRequest = if options ~= nil then options.sendLobbyRequest else nil
+	onButtonClick = if options ~= nil then options.onButtonClick else nil
 	modeButtons = {}
+	modeStrokes = {}
 	selectedMode = Config.DefaultMode
 	localParticipant = false
 	visible = false
+	waitingStatusText = ""
 
 	local player = Players.LocalPlayer
 	if player == nil then
@@ -12515,38 +14935,88 @@ function LobbyController.init(options: InitOptions?): ()
 	scale.Parent = gui
 	uiScale = scale
 
-	-- 패널 760×380 (모바일 가로 800×420 논리 화면에 여백 20 남기고 들어감)
+	-- 루트 760×380 (투명 — 가운데는 3D 캐릭터 무대가 보입니다)
 	local root = Instance.new("Frame")
-	root.Name = "LobbyPanel"
+	root.Name = "LobbyRoot"
 	root.AnchorPoint = Vector2.new(0.5, 0.5)
 	root.Position = UDim2.fromScale(0.5, 0.5)
 	root.Size = UDim2.fromOffset(760, 380)
-	root.BackgroundColor3 = Color3.fromHex(Config.UI.LobbyPanelColor)
-	root.BackgroundTransparency = 0.12
+	root.BackgroundTransparency = 1
 	root.BorderSizePixel = 0
 	root.Parent = gui
-	addCorner(root, 18)
 
-	local stroke = Instance.new("UIStroke")
-	stroke.Name = "PanelStroke"
-	stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-	stroke.Color = Color3.fromHex(Config.UI.EnergyColor)
-	stroke.Thickness = 1.5
-	stroke.Transparency = 0.45
-	stroke.Parent = root
+	-- ── 왼쪽 패널 (348×380) ──
+	local left = Instance.new("Frame")
+	left.Name = "LobbyLeftPanel"
+	left.Position = UDim2.fromOffset(0, 0)
+	left.Size = UDim2.fromOffset(348, 380)
+	left.BackgroundColor3 = Color3.fromHex(Config.UI.LobbyPanelColor)
+	left.BackgroundTransparency = 0.08
+	left.BorderSizePixel = 0
+	left.Parent = root
+	addCorner(left, 18)
+	addStroke(left, Config.UI.EnergyColor, 1.5, 0.45)
 
-	titleLabel = makeLabel("TitleLabel", root, UDim2.fromOffset(14, 10), UDim2.fromOffset(220, 30), 26, Config.UI.EnergyColor)
+	titleLabel = makeLabel("TitleLabel", left, UDim2.fromOffset(18, 6), UDim2.fromOffset(220, 44), 38, Config.UI.EnergyColor)
 	titleLabel.Text = "PULSE"
 	titleLabel.TextXAlignment = Enum.TextXAlignment.Left
+	local titleStroke = Instance.new("UIStroke")
+	titleStroke.Name = "TitleStroke"
+	titleStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Contextual
+	titleStroke.Color = Color3.fromHex(Config.UI.LobbySelectedColor)
+	titleStroke.Thickness = 2
+	titleStroke.Transparency = 0.25
+	titleStroke.Parent = titleLabel
 
-	subtitleLabel = makeLabel("SubtitleLabel", root, UDim2.fromOffset(14, 42), UDim2.fromOffset(732, 18), 13, Config.UI.TextColor)
+	local tagLabel = makeLabel("TitleTag", left, UDim2.fromOffset(166, 28), UDim2.fromOffset(166, 16), 12, Config.UI.LobbySelectedColor)
+	tagLabel.Text = "ENERGY ARENA"
+	tagLabel.TextXAlignment = Enum.TextXAlignment.Left
+
+	subtitleLabel = makeLabel("SubtitleLabel", left, UDim2.fromOffset(18, 50), UDim2.fromOffset(314, 15), 12, Config.UI.TextColor)
 	subtitleLabel.TextXAlignment = Enum.TextXAlignment.Left
-	subtitleLabel.Text = "로비 — 모드를 고르고 PLAY를 누르세요"
+	subtitleLabel.Text = "모드를 고르고 PLAY — 목표 15점 · 3분 · 처치 1점"
 
-	-- 모드 4종 버튼 2×2 (각 361×58)
-	local buttonWidth = 361
-	local buttonHeight = 58
-	local gap = 10
+	-- 펄스 라인 장식 (얇은 선 4조각 + 은은하게 깜빡이는 점 1개 — 외부 이미지 없음)
+	local pulseColors = { Config.UI.EnergyColor, Config.UI.LobbySelectedColor, Config.UI.DashButtonColor, Config.UI.EnergyColor }
+	local pulseWidths = { 70, 46, 28, 84 }
+	local pulseX = 18
+	for index = 1, 4 do
+		local segment = Instance.new("Frame")
+		segment.Name = "PulseLine_" .. tostring(index)
+		segment.Position = UDim2.fromOffset(pulseX, 70)
+		segment.Size = UDim2.fromOffset(pulseWidths[index], 3)
+		segment.BackgroundColor3 = Color3.fromHex(pulseColors[index])
+		segment.BackgroundTransparency = 0.25 + index * 0.1
+		segment.BorderSizePixel = 0
+		segment.Parent = left
+		addCorner(segment, 2)
+		pulseX += pulseWidths[index] + 5
+	end
+
+	local dot = Instance.new("Frame")
+	dot.Name = "PulseDot"
+	dot.Position = UDim2.fromOffset(18 + 4, 67)
+	dot.Size = UDim2.fromOffset(9, 9)
+	dot.BackgroundColor3 = Color3.fromHex(Config.UI.TextColor)
+	dot.BackgroundTransparency = 0.1
+	dot.BorderSizePixel = 0
+	dot.Parent = left
+	addCorner(dot, 5)
+	_pulseDot = dot
+	pcall(function()
+		local dotTween = TweenService:Create(
+			dot,
+			TweenInfo.new(0.8, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true),
+			{ Position = UDim2.fromOffset(18 + 296, 67), BackgroundTransparency = 0.55 }
+		)
+		dotTween:Play()
+		pulseDotTween = dotTween
+	end)
+
+	-- 모드 4종 버튼 2×2 (각 150×50 · 간격 8)
+	local buttonWidth = 150
+	local buttonHeight = 50
+	local gapX = 8
 	for index, modeId in Config.ModeOrder do
 		local spec = Config.getMode(modeId)
 		if spec ~= nil then
@@ -12554,56 +15024,65 @@ function LobbyController.init(options: InitOptions?): ()
 			local row = math.floor((index - 1) / 2)
 			local button = Instance.new("TextButton")
 			button.Name = "ModeButton_" .. modeId
-			button.Position = UDim2.fromOffset(14 + column * (buttonWidth + gap), 68 + row * (buttonHeight + 8))
+			button.Position = UDim2.fromOffset(18 + column * (buttonWidth + gapX), 80 + row * (buttonHeight + 8))
 			button.Size = UDim2.fromOffset(buttonWidth, buttonHeight)
 			button.BackgroundColor3 = Color3.fromHex(Config.UI.LobbyButtonSecondaryColor)
 			button.BackgroundTransparency = 0.05
 			button.BorderSizePixel = 0
 			button.AutoButtonColor = true
 			button.Font = Enum.Font.GothamBold
-			button.TextSize = 20
+			button.TextSize = 18
 			button.TextScaled = true
 			button.TextColor3 = Color3.fromHex(Config.UI.TextColor)
 			button.Text = spec.DisplayName .. "  ·  " .. rangeText(spec)
-			button.Parent = root
+			button.Parent = left
 			addCorner(button, 12)
+			local buttonStroke = addStroke(button, Config.UI.EnergyColor, 1.5, 0.85)
 			button.Activated:Connect(function()
 				send(Constants.LobbyActions.SelectMode, { modeId = modeId })
 			end)
 			modeButtons[modeId] = button
+			modeStrokes[modeId] = buttonStroke
 		end
 	end
 
-	selectedDescLabel = makeLabel("SelectedDescLabel", root, UDim2.fromOffset(14, 200), UDim2.fromOffset(732, 18), 13, Config.UI.TextColor)
+	selectedDescLabel = makeLabel("SelectedDescLabel", left, UDim2.fromOffset(18, 196), UDim2.fromOffset(314, 32), 12, Config.UI.TextColor)
 	selectedDescLabel.TextXAlignment = Enum.TextXAlignment.Left
+	selectedDescLabel.TextYAlignment = Enum.TextYAlignment.Top
+	selectedDescLabel.TextWrapped = true
 
-	waitingLabel = makeLabel("WaitingLabel", root, UDim2.fromOffset(14, 222), UDim2.fromOffset(360, 20), 15, Config.UI.TextColor)
-	waitingLabel.TextXAlignment = Enum.TextXAlignment.Left
-	waitingLabel.Text = "대기 중: 0명"
-
-	countdownLabel = makeLabel("CountdownLabel", root, UDim2.fromOffset(386, 222), UDim2.fromOffset(360, 20), 15, Config.UI.EnergyColor)
-	countdownLabel.TextXAlignment = Enum.TextXAlignment.Right
-	countdownLabel.Text = ""
-
-	feedbackLabel = makeLabel("FeedbackLabel", root, UDim2.fromOffset(14, 244), UDim2.fromOffset(732, 18), 12, Config.UI.ResultDrawColor)
+	feedbackLabel = makeLabel("FeedbackLabel", left, UDim2.fromOffset(18, 230), UDim2.fromOffset(314, 16), 12, Config.UI.ResultDrawColor)
 	feedbackLabel.TextXAlignment = Enum.TextXAlignment.Left
 
-	-- PLAY · 연습장 입장 · 참여 취소 (높이 56 — 손가락 터치 최소 크기 이상)
+	-- PLAY 펄스 링 (버튼 뒤에 놓고 크기·투명도가 은은하게 왕복)
+	local ring = Instance.new("Frame")
+	ring.Name = "PlayPulseRing"
+	ring.Position = UDim2.fromOffset(14, 248)
+	ring.Size = UDim2.fromOffset(198, 66)
+	ring.BackgroundTransparency = 1
+	ring.BorderSizePixel = 0
+	ring.Visible = false
+	ring.Parent = left
+	addCorner(ring, 16)
+	pulseRing = ring
+	pulseStroke = addStroke(ring, Config.UI.EnergyColor, 2, 0.15)
+
 	local play = Instance.new("TextButton")
 	play.Name = "PlayButton"
-	play.Position = UDim2.fromOffset(14, 280)
-	play.Size = UDim2.fromOffset(250, 56)
+	play.Position = UDim2.fromOffset(18, 252)
+	play.Size = UDim2.fromOffset(190, 58)
 	play.BackgroundColor3 = Color3.fromHex(Config.UI.LobbyButtonColor)
-	play.BackgroundTransparency = 0.05
+	play.BackgroundTransparency = 0.02
 	play.BorderSizePixel = 0
 	play.AutoButtonColor = true
 	play.Font = Enum.Font.GothamBold
-	play.TextSize = 24
+	play.TextSize = 26
 	play.TextScaled = true
 	play.TextColor3 = Color3.fromHex(Config.UI.PanelColor)
 	play.Text = "PLAY"
-	play.Parent = root
+	play.Parent = left
 	addCorner(play, 14)
+	addStroke(play, Config.UI.TextColor, 1.5, 0.55)
 	play.Activated:Connect(function()
 		send(Constants.LobbyActions.Play, { modeId = selectedMode })
 	end)
@@ -12611,48 +15090,104 @@ function LobbyController.init(options: InitOptions?): ()
 
 	local practice = Instance.new("TextButton")
 	practice.Name = "PracticeButton"
-	practice.Position = UDim2.fromOffset(274, 280)
-	practice.Size = UDim2.fromOffset(230, 56)
+	practice.Position = UDim2.fromOffset(216, 252)
+	practice.Size = UDim2.fromOffset(114, 58)
 	practice.BackgroundColor3 = Color3.fromHex(Config.UI.LobbySelectedColor)
 	practice.BackgroundTransparency = 0.05
 	practice.BorderSizePixel = 0
 	practice.AutoButtonColor = true
 	practice.Font = Enum.Font.GothamBold
-	practice.TextSize = 22
+	practice.TextSize = 18
 	practice.TextScaled = true
 	practice.TextColor3 = Color3.fromHex(Config.UI.PanelColor)
-	practice.Text = "연습장 입장"
-	practice.Parent = root
+	practice.Text = "연습장"
+	practice.Parent = left
 	addCorner(practice, 14)
 	practice.Activated:Connect(function()
 		send(Constants.LobbyActions.Play, { modeId = "Practice" })
 	end)
+	_practiceButton = practice
 
 	local cancel = Instance.new("TextButton")
 	cancel.Name = "CancelButton"
-	cancel.Position = UDim2.fromOffset(514, 280)
-	cancel.Size = UDim2.fromOffset(232, 56)
+	cancel.Position = UDim2.fromOffset(18, 316)
+	cancel.Size = UDim2.fromOffset(312, 42)
 	cancel.BackgroundColor3 = Color3.fromHex(Config.UI.LobbyButtonSecondaryColor)
 	cancel.BackgroundTransparency = 0.05
 	cancel.BorderSizePixel = 0
 	cancel.AutoButtonColor = true
 	cancel.Font = Enum.Font.GothamBold
-	cancel.TextSize = 20
+	cancel.TextSize = 18
 	cancel.TextScaled = true
 	cancel.TextColor3 = Color3.fromHex(Config.UI.TextColor)
 	cancel.Text = "참여 취소"
 	cancel.Visible = false
-	cancel.Parent = root
-	addCorner(cancel, 14)
+	cancel.Parent = left
+	addCorner(cancel, 12)
 	cancel.Activated:Connect(function()
 		send(Constants.LobbyActions.Leave, nil)
 	end)
 	cancelButton = cancel
 
-	hintLabel = makeLabel("HintLabel", root, UDim2.fromOffset(14, 346), UDim2.fromOffset(732, 18), 12, Config.UI.TextColor)
+	hintLabel = makeLabel("HintLabel", left, UDim2.fromOffset(18, 361), UDim2.fromOffset(314, 14), 11, Config.UI.EnergyColor)
 	hintLabel.TextXAlignment = Enum.TextXAlignment.Left
-	hintLabel.TextColor3 = Color3.fromHex(Config.UI.EnergyColor)
-	hintLabel.Text = "인원이 모이면 서버가 자동으로 3초 카운트다운 후 경기를 시작합니다 · 모드를 바꾸면 참여가 초기화됩니다"
+	hintLabel.Text = "인원이 모이면 자동으로 3초 카운트다운 후 경기가 시작됩니다"
+
+	-- ── 오른쪽 열 (164×380) : 대기 인원·이름·카운트다운·안내 ──
+	local right = Instance.new("Frame")
+	right.Name = "LobbyRightColumn"
+	right.Position = UDim2.fromOffset(596, 0)
+	right.Size = UDim2.fromOffset(164, 214)
+	right.BackgroundColor3 = Color3.fromHex(Config.UI.LobbyPanelColor)
+	right.BackgroundTransparency = 0.14
+	right.BorderSizePixel = 0
+	right.Parent = root
+	addCorner(right, 16)
+	addStroke(right, Config.UI.EnergyColor, 1.2, 0.65)
+
+	waitingHeaderLabel = makeLabel("WaitingHeader", right, UDim2.fromOffset(12, 8), UDim2.fromOffset(140, 20), 15, Config.UI.EnergyColor)
+	waitingHeaderLabel.TextXAlignment = Enum.TextXAlignment.Left
+	waitingHeaderLabel.Text = "대기 중 0명"
+
+	waitingCountLabel = makeLabel("WaitingCount", right, UDim2.fromOffset(12, 28), UDim2.fromOffset(140, 16), 11, Config.UI.TextColor)
+	waitingCountLabel.TextXAlignment = Enum.TextXAlignment.Left
+	waitingCountLabel.Text = "최소 2명 · 최대 8명"
+
+	namesLabel = makeLabel("WaitingNames", right, UDim2.fromOffset(12, 48), UDim2.fromOffset(140, 122), 12, Config.UI.TextColor)
+	namesLabel.TextScaled = false
+	namesLabel.TextWrapped = true
+	namesLabel.RichText = true
+	namesLabel.TextXAlignment = Enum.TextXAlignment.Left
+	namesLabel.TextYAlignment = Enum.TextYAlignment.Top
+	namesLabel.Text = ""
+
+	countdownLabel = makeLabel("CountdownLabel", right, UDim2.fromOffset(12, 176), UDim2.fromOffset(140, 26), 15, Config.UI.EnergyColor)
+	countdownLabel.Text = ""
+
+	local infoCard = Instance.new("Frame")
+	infoCard.Name = "LobbyInfoCard"
+	infoCard.Position = UDim2.fromOffset(596, 222)
+	infoCard.Size = UDim2.fromOffset(164, 158)
+	infoCard.BackgroundColor3 = Color3.fromHex(Config.UI.LobbyPanelColor)
+	infoCard.BackgroundTransparency = 0.18
+	infoCard.BorderSizePixel = 0
+	infoCard.Parent = root
+	addCorner(infoCard, 16)
+	addStroke(infoCard, Config.UI.LobbySelectedColor, 1.2, 0.7)
+
+	local infoHint = makeLabel("LobbyHint", infoCard, UDim2.fromOffset(12, 10), UDim2.fromOffset(140, 92), 12, Config.UI.TextColor)
+	infoHint.TextScaled = false
+	infoHint.TextWrapped = true
+	infoHint.TextXAlignment = Enum.TextXAlignment.Left
+	infoHint.TextYAlignment = Enum.TextYAlignment.Top
+	infoHint.Text = "가운데 무대에서 캐릭터가 기다립니다.\n모드를 바꾸면 참여가 초기화됩니다.\nPLAY로 참가하면 인원이 찰 때 자동 시작합니다."
+
+	modeInfoLabel = makeLabel("ModeInfo", infoCard, UDim2.fromOffset(12, 112), UDim2.fromOffset(140, 36), 11, Config.UI.LobbySelectedColor)
+	modeInfoLabel.TextScaled = false
+	modeInfoLabel.TextWrapped = true
+	modeInfoLabel.TextXAlignment = Enum.TextXAlignment.Left
+	modeInfoLabel.TextYAlignment = Enum.TextYAlignment.Top
+	modeInfoLabel.Text = ""
 
 	refreshModeButtons()
 	refreshButtons()
@@ -12661,7 +15196,7 @@ function LobbyController.init(options: InitOptions?): ()
 	if camera ~= nil then
 		viewportConnection = camera:GetPropertyChangedSignal("ViewportSize"):Connect(refreshScale)
 	end
-	print("[PulseClient] LobbyController 초기화 — 로비 패널 760×380 (모드 4종 · PLAY · 연습장 입장 · 참여 취소)")
+	print("[PulseClient] LobbyController 초기화 — 로비 v6: 왼쪽 패널(348) + 가운데 3D 무대 + 오른쪽 인원/이름 목록(164)·PLAY 펄스 링")
 end
 
 -- 서버 스냅샷을 화면에 반영합니다 (표시 전용 — 상태를 바꾸지 않음).
@@ -12672,28 +15207,55 @@ function LobbyController.updateState(state: Types.MatchState, localUserId: numbe
 	end
 	localParticipant = table.find(state.Participants, localUserId) ~= nil
 
-	local waiting = waitingLabel
-	if waiting ~= nil then
-		waiting.Text = "대기 중: "
-			.. tostring(state.PlayerCount)
-			.. "명 / 최소 "
-			.. tostring(state.MinPlayers)
-			.. "명 (최대 "
-			.. tostring(state.MaxPlayers)
-			.. "명)"
+	local header = waitingHeaderLabel
+	if header ~= nil then
+		header.Text = "대기 중 " .. tostring(state.PlayerCount) .. "명"
 	end
+	local count = waitingCountLabel
+	if count ~= nil then
+		count.Text = "최소 " .. tostring(state.MinPlayers) .. "명 · 최대 " .. tostring(state.MaxPlayers) .. "명"
+	end
+	local names = namesLabel
+	if names ~= nil then
+		local newText = buildNamesText(state, localUserId)
+		if names.Text ~= newText then
+			names.Text = newText
+		end
+	end
+
+	if state.Phase == "Waiting" then
+		if state.PlayerCount < state.MinPlayers then
+			waitingStatusText = "참가자 모집 중"
+		else
+			waitingStatusText = "곧 시작합니다"
+		end
+	elseif state.Phase == "Returning" then
+		waitingStatusText = "로비로 돌아가는 중"
+	else
+		waitingStatusText = ""
+	end
+	local cd = countdownLabel
+	if cd ~= nil and cd.Text == "" then
+		cd.Text = waitingStatusText
+	end
+
 	refreshModeButtons()
 	refreshButtons()
+	if visible and not localParticipant then
+		startPulseRing()
+	else
+		stopPulseRing()
+	end
 end
 
--- 카운트다운 문구 (seconds=nil이면 숨김). init.client가 매 프레임 남은 시간을 계산해 넘깁니다.
+-- 카운트다운 문구 (seconds=nil이면 대기 상태 문구 또는 숨김). init.client가 매 프레임 남은 시간을 계산해 넘깁니다.
 function LobbyController.setCountdown(seconds: number?): ()
 	local label = countdownLabel
 	if label == nil then
 		return
 	end
 	if seconds == nil then
-		label.Text = ""
+		label.Text = waitingStatusText
 		return
 	end
 	local value = math.max(0, math.ceil(seconds))
@@ -12701,10 +15263,29 @@ function LobbyController.setCountdown(seconds: number?): ()
 end
 
 function LobbyController.setVisible(value: boolean): ()
+	if visible == value then
+		local guiExisting = screenGui
+		if guiExisting ~= nil then
+			guiExisting.Enabled = value
+		end
+		if value then
+			applyLobbyCamera()
+		end
+		return
+	end
 	visible = value
 	local gui = screenGui
 	if gui ~= nil then
 		gui.Enabled = value
+	end
+	if value then
+		applyLobbyCamera()
+		if not localParticipant then
+			startPulseRing()
+		end
+	else
+		stopPulseRing()
+		restoreCamera()
 	end
 end
 
@@ -12716,7 +15297,20 @@ function LobbyController.getSelectedMode(): string
 	return selectedMode
 end
 
+function LobbyController.isLobbyCameraActive(): boolean
+	return cameraApplied
+end
+
 function LobbyController.destroy(): ()
+	stopPulseRing()
+	if pulseDotTween ~= nil then
+		local dotTween = pulseDotTween
+		pcall(function()
+			dotTween:Cancel()
+		end)
+		pulseDotTween = nil
+	end
+	restoreCamera()
 	if viewportConnection ~= nil then
 		viewportConnection:Disconnect()
 		viewportConnection = nil
@@ -12729,13 +15323,21 @@ function LobbyController.destroy(): ()
 	titleLabel = nil
 	subtitleLabel = nil
 	selectedDescLabel = nil
-	waitingLabel = nil
+	waitingHeaderLabel = nil
+	waitingCountLabel = nil
+	namesLabel = nil
 	countdownLabel = nil
 	feedbackLabel = nil
+	modeInfoLabel = nil
 	playButton = nil
+	_practiceButton = nil
 	cancelButton = nil
 	hintLabel = nil
+	pulseRing = nil
+	pulseStroke = nil
+	_pulseDot = nil
 	modeButtons = {}
+	modeStrokes = {}
 	visible = false
 end
 
@@ -12743,7 +15345,7 @@ return LobbyController
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="27">
+        <Item class="ModuleScript" referent="28">
           <Properties>
             <string name="Name">ResultController</string>
             <string name="Source"><![CDATA[--!strict
@@ -12774,6 +15376,7 @@ local ResultController = {}
 export type SendLobbyRequestFn = (action: string, payload: { [string]: any }?) -> { [string]: any }
 export type InitOptions = {
 	sendLobbyRequest: SendLobbyRequestFn?,
+	onButtonClick: (() -> ())?,
 }
 
 type RowWidgets = {
@@ -12802,6 +15405,7 @@ local COL_SCORE_X = 608
 local COL_SCORE_W = 130
 
 local sendLobbyRequest: SendLobbyRequestFn? = nil
+local onButtonClick: (() -> ())? = nil
 
 local screenGui: ScreenGui? = nil
 local uiScale: UIScale? = nil
@@ -12880,6 +15484,10 @@ local function teamText(teamId: string): string
 end
 
 local function send(action: string): ()
+	local clickHandler = onButtonClick
+	if clickHandler ~= nil then
+		pcall(clickHandler)
+	end
 	local sender = sendLobbyRequest
 	if sender == nil then
 		return
@@ -12901,6 +15509,7 @@ function ResultController.init(options: InitOptions?): ()
 		screenGui = nil
 	end
 	sendLobbyRequest = if options ~= nil then options.sendLobbyRequest else nil
+	onButtonClick = if options ~= nil then options.onButtonClick else nil
 	rows = {}
 	visible = false
 
@@ -12949,7 +15558,15 @@ function ResultController.init(options: InitOptions?): ()
 	stroke.Transparency = 0.45
 	stroke.Parent = root
 
-	titleLabel = makeLabel("ResultTitle", root, UDim2.fromOffset(14, 10), UDim2.fromOffset(732, 44), 40, Config.UI.TextColor)
+	local titleWidget = makeLabel("ResultTitle", root, UDim2.fromOffset(14, 10), UDim2.fromOffset(732, 44), 40, Config.UI.TextColor)
+	titleLabel = titleWidget
+	local resultTitleStroke = Instance.new("UIStroke")
+	resultTitleStroke.Name = "ResultTitleStroke"
+	resultTitleStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Contextual
+	resultTitleStroke.Color = Color3.fromHex(Config.UI.EnergyColor)
+	resultTitleStroke.Thickness = 2
+	resultTitleStroke.Transparency = 0.35
+	resultTitleStroke.Parent = titleWidget
 	subtitleLabel = makeLabel("ResultSubtitle", root, UDim2.fromOffset(14, 56), UDim2.fromOffset(732, 22), 16, Config.UI.TextColor)
 
 	-- 점수표 머리글
@@ -13114,6 +15731,9 @@ function ResultController.show(result: Types.MatchResult, localUserId: number): 
 			scoreText = "내 점수 " .. tostring(myScore) .. "점 · 최고 " .. tostring(result.topScore) .. "점"
 		end
 		subtitleText = result.modeName .. " · " .. scoreText .. " · 경기 시간 " .. formatTime(result.durationSeconds)
+		if result.reason == "OpponentLeft" then
+			subtitleText ..= " · 상대 이탈로 종료"
+		end
 	end
 	local subtitle = subtitleLabel
 	if subtitle ~= nil then
@@ -13189,10 +15809,493 @@ return ResultController
 ]]></string>
           </Properties>
         </Item>
+        <Item class="ModuleScript" referent="29">
+          <Properties>
+            <string name="Name">SoundService</string>
+            <string name="Source"><![CDATA[--!strict
+--[[
+	PULSE · SoundService (Client / StarterPlayerScripts.PulseClient.SoundService)
+	────────────────────────────────────────────────────────────────────────
+	6단계: 클라이언트 사운드 시스템(2D)입니다. Roblox의 SoundService 서비스와 이름이 같지만
+	이 파일은 "모듈"이며, 안에서는 Roblox 서비스를 SoundHost라는 이름으로 받아 씁니다.
+
+	원칙
+	  · 외부 음원은 절대 지어내지 않습니다. Config.Sounds의 각 항목은 기본 SoundId = "" 이고,
+	    "" 이면 Sound 인스턴스를 만들지 않고 조용히 건너뜁니다(skippedEmpty).
+	  · 권한이 확인된 음원 ID(rbxassetid://숫자 또는 Roblox 기본 rbxasset://경로)를 직접 넣으면
+	    그 즉시 재생됩니다. 형식이 이상한 값은 Config.validate()가 막습니다.
+	  · 같은 소리가 겹치지 않게 두 겹으로 막습니다:
+	      (1) 항목별 Cooldown(초) — 너무 잦은 재생은 건너뜀
+	      (2) 항목별 인스턴스 풀(Config.SoundSettings.MaxInstancesPerKey) — 이미 재생 중이면 새로 만들지 않음
+	  · 볼륨은 항상 0~1로 클램프합니다(SoundSettings.MasterVolume · SfxVolume · MusicVolume 반영).
+	  · 모든 재생은 pcall로 감싸 소리 때문에 게임이 멈추지 않게 합니다.
+	  · 2D 사운드는 SoundHost 아래 Folder에 넣어 모바일·PC 모두 위치와 무관하게 들립니다.
+
+	테스트·재현
+	  · play(key, atTime?) · playMusic(key, atTime?)은 서버 시각 대신 atTime을 받을 수 있습니다.
+	  · getStats()로 요청·재생·건너뜀 횟수(빈 ID·쿨다운·비활성·풀 가득)를 확인합니다.
+
+	사운드 에셋 넣는 법 (자세한 안내는 docs/STUDIO_SETUP.md · README.md)
+	  1) Roblox Creator Dashboard → Audio(또는 Creator Store)에서 라이선스·권한이 확인된 음원을 고릅니다.
+	  2) Config.luau의 Config.Sounds[키].SoundId에 "rbxassetid://<숫자>"를 넣습니다.
+	  3) Volume(0~1) · Cooldown(초)을 취향과 밸런스에 맞게 조정합니다. 비워 두면 그대로 무음(안전)입니다.
+]]--
+
+local SoundHost = game:GetService("SoundService")
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Config = require(ReplicatedStorage.PulseShared.Config)
+local Types = require(ReplicatedStorage.PulseShared.Types)
+
+local SoundService = {}
+
+type Stats = {
+	requested: number,
+	played: number,
+	skippedEmpty: number,
+	skippedCooldown: number,
+	skippedDisabled: number,
+	skippedPoolFull: number,
+	missingKey: number,
+	failed: number,
+}
+
+local initialized: boolean = false
+local sfxEnabled: boolean = true
+local musicEnabled: boolean = true
+local hostFolder: Folder? = nil
+local sfxGroup: SoundGroup? = nil
+local musicGroup: SoundGroup? = nil
+local pools: { [string]: { Sound } } = {}
+local lastPlayedAt: { [string]: number } = {}
+local bgmSound: Sound? = nil
+local currentMusicKey: string? = nil
+local stats: Stats = {
+	requested = 0,
+	played = 0,
+	skippedEmpty = 0,
+	skippedCooldown = 0,
+	skippedDisabled = 0,
+	skippedPoolFull = 0,
+	missingKey = 0,
+	failed = 0,
+}
+
+-- ────────────────────────────────────────────────────────────────
+-- 내부 도우미
+-- ────────────────────────────────────────────────────────────────
+
+local function clampVolume(value: number): number
+	if type(value) ~= "number" or value ~= value or value == math.huge or value == -math.huge then
+		return 0
+	end
+	return math.clamp(value, 0, 1)
+end
+
+local function computeVolume(spec: Types.SoundSpec, isMusic: boolean): number
+	local settings = Config.SoundSettings
+	local channel = if isMusic then settings.MusicVolume else settings.SfxVolume
+	return clampVolume(spec.Volume * settings.MasterVolume * channel)
+end
+
+local function isValidSoundId(value: any): boolean
+	if type(value) ~= "string" then
+		return false
+	end
+	if value == "" then
+		return true
+	end
+	return string.match(value, "^rbxassetid://%d+$") ~= nil or string.match(value, "^rbxasset://[%w%./_%-]+$") ~= nil
+end
+
+local function getParentHost(): Instance
+	local folder = hostFolder
+	if folder ~= nil then
+		return folder
+	end
+	return SoundHost
+end
+
+local function ensureInitialized(): boolean
+	if initialized then
+		return true
+	end
+	return SoundService.init()
+end
+
+local function acquireSfxInstance(key: string, spec: Types.SoundSpec): Sound?
+	local pool = pools[key]
+	if pool == nil then
+		pool = {}
+		pools[key] = pool
+	end
+	for _, existing in pool do
+		if existing.IsPlaying ~= true then
+			return existing
+		end
+	end
+	if #pool >= Config.SoundSettings.MaxInstancesPerKey then
+		return nil
+	end
+	local ok, result = pcall(function()
+		local sound = Instance.new("Sound")
+		sound.Name = "PulseSfx_" .. key
+		sound.SoundId = spec.SoundId
+		sound.Looped = false
+		local group = sfxGroup
+		if group ~= nil then
+			sound.SoundGroup = group
+		end
+		sound.Parent = getParentHost()
+		return sound
+	end)
+	if not ok then
+		stats.failed += 1
+		warn("[PulseClient] SoundService: 소리 인스턴스 생성 실패 — " .. key .. ": " .. tostring(result))
+		return nil
+	end
+	local created = result :: Sound
+	table.insert(pool, created)
+	return created
+end
+
+-- ────────────────────────────────────────────────────────────────
+-- 공개 API: 초기화 · 정리
+-- ────────────────────────────────────────────────────────────────
+
+function SoundService.init(): boolean
+	if initialized then
+		return true
+	end
+	pools = {}
+	lastPlayedAt = {}
+	bgmSound = nil
+	currentMusicKey = nil
+	sfxEnabled = true
+	musicEnabled = true
+	stats = {
+		requested = 0,
+		played = 0,
+		skippedEmpty = 0,
+		skippedCooldown = 0,
+		skippedDisabled = 0,
+		skippedPoolFull = 0,
+		missingKey = 0,
+		failed = 0,
+	}
+
+	local ok, err = pcall(function()
+		local folder = Instance.new("Folder")
+		folder.Name = "PulseSoundPool"
+		folder.Parent = SoundHost
+		hostFolder = folder
+
+		local sfx = Instance.new("SoundGroup")
+		sfx.Name = "PulseSfxGroup"
+		sfx.Volume = 1
+		sfx.Parent = SoundHost
+		sfxGroup = sfx
+
+		local music = Instance.new("SoundGroup")
+		music.Name = "PulseMusicGroup"
+		music.Volume = 1
+		music.Parent = SoundHost
+		musicGroup = music
+	end)
+	if not ok then
+		stats.failed += 1
+		warn("[PulseClient] SoundService 초기화 실패 — 소리 없이 계속 진행합니다: " .. tostring(err))
+	end
+
+	initialized = true
+	print(
+		"[PulseClient] SoundService 초기화 — 사운드 키 "
+			.. tostring(#Config.SoundKeys)
+			.. "개(기본 SoundId 빈 값이면 건너뜀 · 같은 소리 쿨다운/풀 "
+			.. tostring(Config.SoundSettings.MaxInstancesPerKey)
+			.. "개 · 볼륨 0~1 클램프)"
+	)
+	return true
+end
+
+function SoundService.isInitialized(): boolean
+	return initialized
+end
+
+function SoundService.destroy(): ()
+	for key, pool in pools do
+		for _, sound in pool do
+			pcall(function()
+				sound:Stop()
+				sound:Destroy()
+			end)
+		end
+		pools[key] = nil
+	end
+	local bgm = bgmSound
+	if bgm ~= nil then
+		pcall(function()
+			bgm:Stop()
+			bgm:Destroy()
+		end)
+	end
+	bgmSound = nil
+	currentMusicKey = nil
+	local folder = hostFolder
+	if folder ~= nil then
+		pcall(function()
+			folder:Destroy()
+		end)
+	end
+	hostFolder = nil
+	sfxGroup = nil
+	musicGroup = nil
+	lastPlayedAt = {}
+	initialized = false
+end
+
+-- ────────────────────────────────────────────────────────────────
+-- 공개 API: 조회 · 설정
+-- ────────────────────────────────────────────────────────────────
+
+function SoundService.getSpec(key: string): Types.SoundSpec?
+	local spec: Types.SoundSpec? = Config.Sounds[key]
+	return spec
+end
+
+function SoundService.clampVolume(value: number): number
+	return clampVolume(value)
+end
+
+function SoundService.isValidSoundId(value: any): boolean
+	return isValidSoundId(value)
+end
+
+function SoundService.getFireKey(weaponId: string): string?
+	if Config.getWeapon(weaponId) == nil then
+		return nil
+	end
+	return "Fire_" .. weaponId
+end
+
+function SoundService.setSfxEnabled(enabled: boolean): ()
+	sfxEnabled = enabled == true
+end
+
+function SoundService.setMusicEnabled(enabled: boolean): ()
+	musicEnabled = enabled == true
+	if not musicEnabled then
+		SoundService.stopMusic()
+	end
+end
+
+function SoundService.isSfxEnabled(): boolean
+	return sfxEnabled
+end
+
+function SoundService.isMusicEnabled(): boolean
+	return musicEnabled
+end
+
+function SoundService.getStats(): Stats
+	return {
+		requested = stats.requested,
+		played = stats.played,
+		skippedEmpty = stats.skippedEmpty,
+		skippedCooldown = stats.skippedCooldown,
+		skippedDisabled = stats.skippedDisabled,
+		skippedPoolFull = stats.skippedPoolFull,
+		missingKey = stats.missingKey,
+		failed = stats.failed,
+	}
+end
+
+function SoundService.resetStats(): ()
+	stats = {
+		requested = 0,
+		played = 0,
+		skippedEmpty = 0,
+		skippedCooldown = 0,
+		skippedDisabled = 0,
+		skippedPoolFull = 0,
+		missingKey = 0,
+		failed = 0,
+	}
+end
+
+function SoundService.getPoolSize(key: string): number
+	local pool = pools[key]
+	return if pool ~= nil then #pool else 0
+end
+
+-- ────────────────────────────────────────────────────────────────
+-- 공개 API: 재생
+-- ────────────────────────────────────────────────────────────────
+
+-- 효과음 1회 재생. 반환: 실제로 재생 요청을 보냈으면 true.
+function SoundService.play(key: string, atTime: number?): boolean
+	if type(key) ~= "string" or #key == 0 then
+		stats.missingKey += 1
+		return false
+	end
+	stats.requested += 1
+	local spec = SoundService.getSpec(key)
+	if spec == nil then
+		stats.missingKey += 1
+		return false
+	end
+	-- 반복 재생 항목(Looped)은 배경음악 경로로 보냅니다.
+	if spec.Looped == true then
+		return SoundService.playMusic(key, atTime)
+	end
+	if spec.SoundId == "" then
+		stats.skippedEmpty += 1
+		return false
+	end
+	if not isValidSoundId(spec.SoundId) then
+		stats.failed += 1
+		return false
+	end
+	if not sfxEnabled then
+		stats.skippedDisabled += 1
+		return false
+	end
+
+	local time = if atTime ~= nil then atTime else os.clock()
+	local last = lastPlayedAt[key]
+	if last ~= nil and (time - last) < spec.Cooldown then
+		stats.skippedCooldown += 1
+		return false
+	end
+
+	if not ensureInitialized() then
+		stats.failed += 1
+		return false
+	end
+	local sound = acquireSfxInstance(key, spec)
+	if sound == nil then
+		stats.skippedPoolFull += 1
+		return false
+	end
+
+	local ok, err = pcall(function()
+		sound.Volume = computeVolume(spec, false)
+		sound.SoundId = spec.SoundId
+		sound.TimePosition = 0
+		sound:Play()
+	end)
+	if not ok then
+		stats.failed += 1
+		warn("[PulseClient] SoundService 재생 실패 — " .. key .. ": " .. tostring(err))
+		return false
+	end
+	lastPlayedAt[key] = time
+	stats.played += 1
+	return true
+end
+
+-- 로비 배경음악(Looped) 재생. 이미 같은 곡이 재생 중이면 그대로 둡니다.
+function SoundService.playMusic(key: string, atTime: number?): boolean
+	if type(key) ~= "string" or #key == 0 then
+		stats.missingKey += 1
+		return false
+	end
+	stats.requested += 1
+	local spec = SoundService.getSpec(key)
+	if spec == nil then
+		stats.missingKey += 1
+		return false
+	end
+	if spec.SoundId == "" or not isValidSoundId(spec.SoundId) then
+		stats.skippedEmpty += 1
+		return false
+	end
+	if not musicEnabled then
+		stats.skippedDisabled += 1
+		return false
+	end
+	if currentMusicKey == key and bgmSound ~= nil and bgmSound.IsPlaying == true then
+		return true
+	end
+
+	local time = if atTime ~= nil then atTime else os.clock()
+	local last = lastPlayedAt[key]
+	if last ~= nil and currentMusicKey ~= key and (time - last) < spec.Cooldown then
+		stats.skippedCooldown += 1
+		return false
+	end
+
+	if not ensureInitialized() then
+		stats.failed += 1
+		return false
+	end
+
+	-- 다른 곡이 재생 중이면 먼저 멈춥니다.
+	SoundService.stopMusic()
+
+	local ok, err = pcall(function()
+		local sound = bgmSound
+		if sound == nil then
+			sound = Instance.new("Sound")
+			sound.Name = "PulseBGM"
+			sound.Looped = true
+			local group = musicGroup
+			if group ~= nil then
+				sound.SoundGroup = group
+			end
+			sound.Parent = getParentHost()
+			bgmSound = sound
+		end
+		local bgm = sound :: Sound
+		bgm.SoundId = spec.SoundId
+		bgm.Looped = true
+		bgm.Volume = computeVolume(spec, true)
+		bgm.TimePosition = 0
+		bgm:Play()
+	end)
+	if not ok then
+		stats.failed += 1
+		warn("[PulseClient] SoundService 배경음 재생 실패 — " .. key .. ": " .. tostring(err))
+		return false
+	end
+	lastPlayedAt[key] = time
+	currentMusicKey = key
+	stats.played += 1
+	return true
+end
+
+function SoundService.stopMusic(): ()
+	local sound = bgmSound
+	if sound ~= nil then
+		pcall(function()
+			sound:Stop()
+		end)
+	end
+	currentMusicKey = nil
+end
+
+function SoundService.isMusicPlaying(): boolean
+	local sound = bgmSound
+	return sound ~= nil and sound.IsPlaying == true
+end
+
+function SoundService.getCurrentMusicKey(): string?
+	return currentMusicKey
+end
+
+-- 테스트·디버그용: 소리 인스턴스가 실제로 붙어 있는 곳
+function SoundService.getHostFolder(): Folder?
+	return hostFolder
+end
+
+return SoundService
+]]></string>
+          </Properties>
+        </Item>
       </Item>
     </Item>
   </Item>
-  <Item class="Workspace" referent="28">
+  <Item class="Workspace" referent="30">
     <Properties>
       <string name="Name">Workspace</string>
       <float name="Gravity">196.2</float>

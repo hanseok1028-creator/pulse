@@ -140,12 +140,42 @@
 ### 5단계에서 일부러 하지 않은 것 (다음 단계)
 
 - 상점·스킨·랭크·공개 매치메이킹 — 범위 밖
-- DataStore 실연동(전적은 메모리 프로필만) · 외형 꾸미기 — 6단계
-- 사운드·카메라 연출·투사체 비행 연출·최적화 — 7단계
+- DataStore 실연동(전적은 메모리 프로필만) · 외형 꾸미기 — 뒷단계
+- 사운드·카메라 연출·투사체 비행 연출·최적화 — 6~7단계에서 정리
 
 ---
 
-## 6단계 — 저장 데이터와 꾸미기
+## 6단계 — 게임 완성도 · 플레이 경험 개선 ✅ 완료 (v0.6.0-phase6)
+
+**6단계 범위:** 로비 디자인 개선(3D 전시 무대·펄스 링 PLAY), GRID 시각 개선(파트 예산 70개 유지), 캐릭터 절차적 모션·선택 애니메이션, 무기 3종 연출·충전 발광, 에너지·실드 연출, 사운드 시스템(Config.Sounds · 기본 빈 SoundId), HUD/로비/결과 UI 완성도, 멀티플레이 안정성(1대1·2대2 이탈 승리 · 멱등 종료 · 리스폰 토큰 · 동시 처치), 모바일 최적화·성능 측정, 6단계 자동 테스트 126항목.
+(상점·스킨·랭크·DataStore 실연동·유료 상품·매치메이킹은 추가하지 않음)
+
+### 한 일
+
+| 영역 | 결과 |
+|---|---|
+| 버전·설정 | `Config.Version 0.6.0-phase6` · `Phase 6` · `Constants.Version` 동기화. `Config.Sounds` 17키(기본 전부 `SoundId = ""`), `Config.SoundSettings`, `Config.Animations` 11키(기본 빈 문자열 · `UseDefaultAnimate = true`), `Config.Effects`(파트 상한 40 · 풀 56 · 컷오프 240 · 대시 잔상 3 · `RapidCameraShake = false`), `Config.Lobby`(무대 중심 (0,5,-130) · 반지름 12 · 8자리 · 카메라 (-4,9.6,-116.5) → (-4,8.2,-130) · StageParts 13개), `Config.Match.MaxGridTotalParts = 70 · SpawnPadColors`, UI 폭 조정(KillFeedWidth 220 · StatusWidth 260 · MatchInfoWidth 228). `validate()`에 사운드·애니메이션·연출·로비·파트 예산·장식 Solid 검사 추가 |
+| 로비 디자인 (`LobbyController` + `MapService.buildLobbyStage`) | GRID 밖 북쪽에 **3D 전시 무대**(발광 원판 24 · 네온 링 · 내부 원판 · 배경 패널 + 펄스 라인 3 · 조명 기둥 4 + 중심 조명 = 파트 13 + 앵커 1). 로비 상태(Idle/Waiting/Returning)일 때만 보이게 투명도·조명 토글, 캐릭터는 `MapService.getLobbySpawnPoint`(8자리)로 서버가 고정. 클라이언트는 로비일 때만 카메라를 Scriptable 환영 뷰로 전환. UI: 왼쪽 패널(348) — PULSE 로고(UIStroke) + 펄스 라인 장식(점 애니메이션) + 모드 2×2(150×50) + 설명 + **PLAY(190×58) 펄스 링 모션** + 연습장(114×58) + 참여 취소(312×42) / 오른쪽 열(164) — 대기 인원·**이름 목록(최대 8명 · 내 이름 강조 · 팀 표시)** · 카운트다운 · 모드 요약. 가운데는 3D 캐릭터가 보이는 투명 영역 |
+| GRID 시각 개선 (`Config.Maps.GRID.Parts` · `MapService.buildGridMap`) | 구조·치수·콜리전·스폰·충전 구역·레이캐스트 판정 **변경 없음**. 구성 파트 42 → **58개**(구조 38 + 장식 20), 전체 파트 **70개**(+바닥 1 + 스폰 원판 8 + 충전 원판 3 = 예산 70 이내). 추가 장식은 전부 `Solid=false`(CanCollide·CanQuery·CastShadow 없음): 경계 에너지 배리어 패널 4(남·북 시안 · 서 보라 · 동 주황) · 중앙 광장 테두리 네온 4 + 중앙 엠블럼 2 · 2층 앞 가장자리 스트립 2 · 램프 입구 가이드 4(좌 보라·우 주황). 2층 바닥 색 구분(#1D4E73), 램프 Metal, 기둥 Metal #64748B, 크레이트 #155E75, 좌우 네온 스트립 좌 보라·우 주황. 스폰 원판은 `SpawnPadColors` 순환 + 빌보드 “S1…S8”. 충전 구역 라벨 UIStroke 통일(밝기·투명도 수치 유지) |
+| 캐릭터 애니메이션 (`AnimationController` 신규) | 기본 Roblox `Animate` 유지(충돌 없음). `Humanoid.StateChanged`로 착지·점프·낙하를 감지해 절차적 연출(착지 먼지 링 · 점프/착지 콜백)로 연결. `Config.Animations`의 ID가 비어 있으면 건너뛰고(skippedEmpty), 값이 있으면 `Animator:LoadAnimation`을 pcall로 시도(실패해도 게임 계속). 캐릭터가 바뀌면(리스폰) 이전 연결·트랙 정리 후 재연결 |
+| 무기·충전 연출 (`EffectsController`) | **파트 풀**(빔·구·링·잔상 재사용 · 활성 40 · 총량 56 · 한도 초과 시 생략) · **먼 거리 컷오프 240 studs**. BLASTER 빔·총구 섬광, RAPID 짧고 가는 연속 빔(카메라 흔들림 없음), CHARGER 강한 빔 + 총구 링·코어 + **`setChargeVisual`(비율 0~1 크기 0.35→1.4 · 색 게이지→완충 색 · 완충 반짝임)**, 취소·발사 시 즉시 제거. 히트 스파크(피해 40 이상은 링 추가)·제거 폭발+링. 모두 서버 판정 피드백 이후에만 표시 |
+| 에너지·실드 연출 | 에너지 게이지 lerp + 구역 충전 중 맥동(값 변경 시에만 UI 갱신). 대시 Highlight + Trail(캐릭터당 1개 재사용) + 잔상 파트 3. 실드 서버 구체(ForceField) + **테두리 링 파트 추가**(`PulseShieldRing` · WeldConstraint), 발동 확장 링 · 종료 축소/페이드 링 · 차단 파문(구 + 링). 피격 화면 플래시(전용 ScreenGui 1개 재사용) · 착지 먼지 링 · 리스폰 링 · 충전 구역 발밑 펄스 링 |
+| 사운드 (`SoundService` 신규 · `Config.Sounds`) | 2D 사운드 · SoundGroup(효과음/음악) · 항목별 **Cooldown + 인스턴스 풀(최대 2)**로 겹침 방지 · 볼륨 0~1 클램프(Master/Sfx/Music) · 빈 SoundId는 인스턴스도 만들지 않고 건너뜀. 이벤트 연결: 로비 BGM · 버튼 클릭 · 카운트다운(숫자마다) · 경기 시작 · 무기별 발사음(`Fire_<무기>` · 승인된 발사에만) · 명중 · 대시 · 실드 발동 · 실드 차단 · 처치 · 완충 · 리스폰 · 결과(승리/패배/무승부·연습: MatchEnd) |
+| HUD·UI 완성도 | **HUD 중복 생성 방지**(기존 HUD 재사용 가드 + 잔여 `PulseHud` 정리 · ResetOnSpawn=false). 모바일 겹침 방지 폭 조정(킬 피드 220 · 상태 260 · 매치 정보 228 · 알림 420). 모바일 대시/실드 라벨 TextScaled. 결과 화면 제목 UIStroke · 상대 이탈 문구 · 버튼 클릭음 · 로비 개편(위 항목). `InputController` 터치 버튼 유지 |
+| 멀티플레이 안정성 (`MatchService`·`CombatService`·`ScoreService`·`init.server`·`ActionService`) | **1대1·2대2 이탈 규칙(6단계 신규)**: Starting/Countdown/InProgress 중 이탈 → 이탈자 제거 · 1대1은 남은 플레이어(팀) 승리 · 2대2는 남은 팀 승리(남은 사람이 1명이어도) · `reason = "OpponentLeft"` · ranked · 남은 참가자 전적 1회 · 이탈자 전적 없음. 개인전·연습장 인원 미달 중단(NotEnoughPlayers)과 Waiting 대기 규칙 유지. **멱등 endMatch**(재호출 NotRunning · 결과 알림 1회 · 전적 1회 가드). **리스폰 토큰**(중복 예약 거부 · 종료/퇴장 시 취소 · 오래된 예약 무시). 동시 처치 순차 원자 처리(사망자 요청 DEAD). 로비·카운트다운·결과에서 참가자 외 전투 입력 차단(`ActionService.setParticipantChecker` InProgress 전용). `init.server`: 매치 스냅샷 변경분만 전송 · 플레이어 상태 변경분만 전송 · 퇴장 시 연결·기록 정리 |
+| 모바일 최적화 · 성능 측정 | 이펙트 풀·활성 상한·컷오프·파티클 0 · HUD 값 변경 시에만 갱신 · 매치/상태 알림 변경분만 전송 · 서버 전투 틱 인스턴스 생성 0개. `run_polish_test.py` 실측: 8명 1판 503틱 6.4 ms(틱당 12.7 µs) · 벤치 11판 3,464틱 47.6 ms(틱당 13.7 µs) · 서버 파트 생성 0개 · 상태 알림 1,929회 |
+| 테스트 | 설정 정합성 **1,065항목**(6단계 99항목 추가) · 이동·대시 177 · 에너지·실드 277 · 4단계 전투 281 · 5단계 매치 319(6단계 이탈 규칙 반영 갱신) · **신규 `polish_stability_test.luau` 126항목** — 합계 **2,245 통과 / 0 실패** · `luau-compile` 소스 24 + 테스트 6 통과 · `luau-lsp analyze` strict 진단 0건 · `rojo build` 재생성 · `PULSE-phase6.zip` |
+| 아직 못 한 검증 | Roblox Studio 실실행(로비 3D 무대·카메라·사운드 실제 재생·애니메이션 ID 연결·이펙트 풀 체감·모바일 실기기) — README 6장 |
+
+### 6단계에서 일부러 하지 않은 것
+
+- 상점·스킨·랭크·DataStore 실연동·유료 상품·공개 매치메이킹 — 범위 밖(추가 금지)
+- 외부 음원·애니메이션 에셋 ID 지어내기 — 전부 기본 빈 값(권한 확인된 ID를 Config에 넣으면 즉시 동작)
+- 카메라 흔들림 — RAPID 연사 포함 넣지 않음(`Config.Effects.RapidCameraShake = false`)
+
+---
+
+## 7단계 — 저장 데이터와 꾸미기 (계획)
 
 **목표:** DataStore로 외형·펄스 색상·통계가 안전하게 저장되고, 캐릭터를 자유롭게 꾸밀 수 있습니다. (3단계에서 `Pulse_PulseColor` 속성으로 실드 구체 색에 반영한 구조를 그대로 확장)
 
@@ -154,17 +184,16 @@
 2. 자동 저장 루프(`Constants.DataStore.AutosaveIntervalSeconds`), `game:BindToClose`에서 일괄 저장
 3. 세션 락/저장 실패 재시도/버전 마이그레이션(`SchemaVersion`)
 4. 외형 꾸미기 UI: 의상·액세서리·펄스 색상 선택 (`Config.Appearance.Categories`, 능력치 영향 없음)
-5. 통계 반영: `MatchesPlayed` · `Wins` · `Kills` · `Deaths` — 5단계에서 `DataService.recordMatchResult`로 **메모리 프로필**까지 반영(연습장·중단 제외). 6단계는 이를 DataStore에 저장·불러오기
+5. 통계 저장: `MatchesPlayed` · `Wins` · `Kills` · `Deaths`(5단계에서 메모리 프로필까지 반영 · 6단계에서 사운드 설정 키 유지)
 6. (선택) 순위표(리더보드)
 
 ---
 
-## 7단계 — 완성도 · 최적화 · 배포
+## 8단계 — 배포 · 밸런스 · 실기기 검증 (계획)
 
-- 사운드(발사·대시·실드·피격·UI), 배경 음악 토글(`ProfileData.Settings`)
-- 실드 구체·충전 구역 원판의 페이드/펄스 연출 다듬기, 모바일 성능 최적화(파티클 수·해상도·그림자)
-- 밸런스 점검: `tests/config_consistency_test.luau` · `tests/movement_dash_test.luau` · `tests/energy_shield_test.luau` · `tests/combat_weapons_test.luau` · `tests/match_grid_test.luau` 수치를 실제 플레이 데이터로 조정
-- 보안 점검: 아키텍처 문서 5장 체크리스트 전체 재확인, 요청 속도 제한 실측
+- Roblox Studio · 모바일 실기기에서 6단계 연출·사운드·로비 무대 검증 후 수치 조정
+- 밸런스 점검: 6개 테스트 실행기 수치를 실제 플레이 데이터로 조정
+- 보안 점검: 아키텍처 문서 체크리스트 전체 재확인, 요청 속도 제한 실측
 - Roblox 공개(비공개 → 공개) 전 심사용 설명·아이콘·썸네일 준비
 
 ---

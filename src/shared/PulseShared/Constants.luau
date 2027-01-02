@@ -19,7 +19,7 @@
 
 local Constants = {}
 
-Constants.Version = "0.5.0-phase5"
+Constants.Version = "0.6.0-phase6"
 
 -- ────────────────────────────────────────────────────────────────
 -- Remote 이름
@@ -167,6 +167,8 @@ Constants.Attributes = {
 	MatchScore = "Pulse_MatchScore", -- 매치 점수 (처치 × 모드 KillPoints · 목표 15점)
 	RespawnRemaining = "Pulse_RespawnRemaining", -- 리스폰까지 남은 시간(초), 살아 있으면 0
 	MapPartRole = "Pulse_MapPartRole", -- GRID 맵 파트 역할 ("Boundary"|"Cover"|"SecondFloor"|"Ramp"|"Railing"|"Pillar"|"Barrier"|"Decor"|"Floor")
+	-- 6단계: 로비 3D 전시 무대
+	LobbyStageRole = "Pulse_LobbyStageRole", -- 로비 무대 파트 역할 ("Platform"|"Trim"|"Pillar"|"Backdrop"|"Light")
 }
 
 Constants.Tags = {
@@ -186,6 +188,8 @@ Constants.Tags = {
 	Railing = "Pulse_Railing", -- 2층 난간 (추락 방지)
 	Pillar = "Pulse_Pillar", -- 기둥 엄폐물
 	Barrier = "Pulse_Barrier", -- 통로 배리어 엄폐물
+	-- 6단계: 로비 3D 전시 무대
+	LobbyStage = "Pulse_LobbyStage", -- Workspace.PulseLobbyStage 폴더·파트
 }
 
 -- ────────────────────────────────────────────────────────────────
@@ -239,12 +243,24 @@ Constants.Errors = {
 	NotInLobby = "NOT_IN_LOBBY", -- 로비/결과 화면에서만 할 수 있는 요청 (지금 단계에서는 불가)
 	FriendlyFire = "FRIENDLY_FIRE", -- 같은 팀(아군) 공격 차단 (피해 0 · 요청 거부)
 	MoveLocked = "MOVE_LOCKED", -- 카운트다운/결과 화면 등 이동 고정 중
+	-- 6단계: 플레이어 이탈로 경기 종료(남은 팀 승리) 시 결과 사유
+	OpponentLeft = "OPPONENT_LEFT", -- 상대/팀원 이탈로 남은 플레이어(팀) 승리
 }
 
 Constants.Limits = {
 	-- 1인당 초당 요청 상한 (서버가 토큰 버킷으로 검사). Config.Input.MaxActionsPerSecond · Config.Dash.RequestRateLimit와 같은 값을 씁니다.
 	ActionBurstCapacity = 20,
 	ActionRefillPerSecond = 20,
+}
+
+-- 6단계: 경기 종료 사유 (MatchResult.reason)
+Constants.MatchEndReasons = {
+	TimeUp = "TimeUp", -- 경기 시간 종료
+	ScoreLimit = "ScoreLimit", -- 목표 점수 선도달
+	NotEnoughPlayers = "NotEnoughPlayers", -- 인원 미달로 중단(개인전·연습장)
+	OpponentLeft = "OpponentLeft", -- 1대1·2대2에서 이탈 → 남은 플레이어/팀 승리
+	Practice = "Practice", -- 연습장 종료
+	Manual = "Manual", -- 수동 종료
 }
 
 return Constants

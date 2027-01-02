@@ -1,4 +1,4 @@
-# PULSE 아키텍처 (5단계 기준 · v0.5.0-phase5)
+# PULSE 아키텍처 (6단계 기준 · v0.6.0-phase6)
 
 > 이 문서는 PULSE의 전체 구조, 서버·클라이언트 역할 분리, 서버 권위(보안) 원칙, 확장 규칙을 정리합니다.
 > 5단계 코드(`MapService.buildGridMap` GRID 3D 맵 · `MatchService` 8단계 매치·팀·리스폰·승패 · `LobbyService` 로비 요청 검증 · `LobbyController`/`ResultController` 로비/결과 UI · HUD 매치 정보·카운트다운 · `CombatService` 팀킬 방지 · `ScoreService.resetForMatch` · `DataService.recordMatchResult` · `init.server` `CharacterAutoLoads=false` 스폰/부활 훅)와 1:1로 맞춰져 있으며, 1~4단계의 원칙 위에 만들어졌습니다. 이후 단계가 붙어도 이 원칙은 그대로 유지합니다.
@@ -400,19 +400,57 @@ PulseServer 모듈      PulseClient 모듈        ← 서로를 require하지 �
 
 ---
 
-## 8. 맵과 5단계 테스트
+## 7-1. 6단계 완성도 · 플레이 경험 구조
 
-- **GRID 3D 맵**: `Config.Maps.GRID` → `MapService.buildGridMap()` → `Workspace.PulseGridMap`. 바닥(160×2×112 · 윗면 0) · 구성 파트 42개(경계벽 4 · 2층 2 · 램프 4 · 난간 10 · 기둥 6 · 배리어 4 · 커버 8 · 장식 4) · 스폰 표시 원판 8(`SpawnPad_1..8`, CanCollide=false·CanQuery=false·Anchored). 파트 속성 `Pulse_MapPartRole`, 태그 `Pulse_MapPart`·`Pulse_Boundary/Cover/SecondFloor/Ramp/Railing/Pillar/Barrier`·`Pulse_SpawnPoint`.
+### 새 클라이언트 모듈 2개
+
+| 모듈 | 역할 |
+|---|---|
+| `SoundService.luau` | 2D 사운드 매니저. `init` · `play(key, atTime?)` · `playMusic(key, atTime?)` · `stopMusic` · `setSfxEnabled` · `setMusicEnabled` · `getFireKey(weaponId)` · `clampVolume` · `isValidSoundId` · `getStats` · `resetStats` · `getPoolSize` · `destroy`. Roblox SoundService 서비스는 `SoundHost`라는 이름으로 받아 모듈 이름과 충돌하지 않습니다. `Config.Sounds[key] = { SoundId, Volume, Cooldown, Looped? }` · 기본 `SoundId = ""` → Sound 인스턴스도 만들지 않고 `skippedEmpty`. 값이 있으면 항목별 Cooldown + 인스턴스 풀(`SoundSettings.MaxInstancesPerKey = 2`)로 겹침을 막고 `Volume × MasterVolume × (SfxVolume｜MusicVolume)`을 0~1로 클램프합니다. 모든 재생은 pcall |
+| `AnimationController.luau` | 절차적 모션 어댑터. 기본 Roblox `Animate`는 건드리지 않습니다. `init({ onLanding, onJump, onBound })` · `bindCharacter(character)` · `unbindCharacter` · `play(key)` · `getStats` · `destroy`. `Humanoid.StateChanged`(Landed/Jumping/Freefall)를 읽어 콜백과 `Config.Animations` 선택 애니메이션 재생으로 연결합니다. `Config.Animations`의 ID는 기본 빈 문자열 → `skippedEmpty`; 값이 있으면 `Animator:LoadAnimation`을 pcall로 시도하고 실패해도 게임은 계속됩니다. 캐릭터가 바뀌면 이전 연결·트랙을 정리하고 재바인딩합니다 |
+
+### `EffectsController` 6단계 확장 (같은 공개 이름 유지 + 추가)
+
+- **파트 풀**: `pools[kind]`(beam · ball · ring · afterimage)에서 노는 파트를 꺼내 재사용(`Parent = nil`로 파킹). 활성 상한 `Config.Effects.MaxActiveParts(40)`, 총 생성 상한 `PoolPartBudget(56)` 넘으면 이펙트를 생략(`droppedByBudget`). TweenService로 투명도 정리 후 `task.delay`로 반납(세대 번호로 낡은 반납 무시).
+- **먼 거리 컷오프**: 카메라에서 `CutoffDistance(240 studs)` 넘는 이펙트는 생략(`cutoff`).
+- **추가 API**: `setChargeVisual(ratio, stage, origin?)` · `clearChargeVisual` · `setZoneCharging(active, colorHex?)` · `playLanding(position?)` · `playRespawn(position?)` · `playHitFlash` · `clearCharacterEffects` · `getStats` · `getActiveEffectCount` · `destroy`. `shakeCamera`는 의도적 no-op (`RapidCameraShake = false`).
+- **발사 연출**: `playShot`은 무기별 색·굵기 빔(풀) + 총구 섬광; CHARGER는 추가 링·코어, BLASTER/RAPID는 카메라 흔들림 없음. 히트 40 이상은 링 추가, 제거는 폭발+코어+링.
+- **실드 연출**: 서버 `ShieldVisualService`가 구체(`PulseShieldSphere` · ForceField) + **테두리 링**(`PulseShieldRing` · Cylinder · Neon · `PulseShieldRingWeld`)을 함께 부착/제거합니다. 클라이언트는 발동 확장 링 · 종료 축소/페이드 링 · 차단 파문(구+링)을 그립니다.
+- **화면 요소**: 피격 플래시용 `PulseEffectsGui`(ResetOnSpawn=false) 1개를 재사용하며 중복 생성하지 않습니다. 대시 Trail은 캐릭터당 1개(`PulseDashTrail`)를 만들어 `Enabled`만 토글합니다.
+
+### 로비 3D 전시 무대 (`Config.Lobby` · `MapService.buildLobbyStage` · `LobbyController`)
+
+- 위치: GRID 경기장 밖 북쪽 `Center = (0, 5, −130)`, 반지름 12. 구성 파트 13개(Platform 원판 · GlowRing · InnerDisc · Accent 2 · Backdrop + Line 3 · Light 기둥 4) + 조명 앵커 1(비충돌 · 투명) = 14개(상한 24). StageParts는 `Config.Lobby.StageParts` 데이터로 검증됩니다.
+- 서버: `init.server`의 `lobbySpawnFor`가 `MapService.getLobbySpawnPoint(player)`로 무대 위 8자리에 UserId 배분해 캐릭터를 세웁니다. `MatchService.onChanged`에서 로비 상태(Idle/Waiting/Returning)일 때만 `MapService.setLobbyStageVisible(true)`(파트 투명도 원복 + PointLight Enabled)로 보여 줍니다.
+- 클라이언트: `LobbyController.setVisible(true)`일 때만 카메라를 `Scriptable` + `CFrame.lookAt(CameraPosition, CameraLookAt)`로 고정하고(캐릭터가 오른쪽 무대 영역에 보이도록 X=-4 오프셋), 로비를 벗어나면 원래 `CameraType`으로 복원합니다.
+- UI: 왼쪽 패널(348×380) + 가운데 투명 무대 영역 + 오른쪽 열(164×380). 대기 인원·이름 목록은 `MatchState.Scoreboard`의 `displayName`·`teamId`를 그대로 표시하며(내 이름 강조 · RichText 이스케이프), PLAY 펄스 링은 `TweenService` 왕복 모션 1개만 사용합니다.
+
+### 6단계 멀티플레이 · 안정성 규칙 (`MatchService` · `init.server`)
+
+- **팀전 이탈 승리 (OpponentLeft)**: `Starting`/`Countdown`/`InProgress`에서 1대1·2대2 참가자가 `unregisterPlayer`되면 `finishTeamForfeit`가 이탈자를 참가자에서 제거하고, 이탈자 팀의 상대 팀을 `winnerTeam`으로 강제(`finalizeResult(reason, forcedWinnerTeam)`)해 `ranked = true` · `reason = "OpponentLeft"`로 종료합니다. 남은 팀원이 1명이어도 그 팀이 승리합니다. 남은 참가자는 결과 화면·전적 기록을 1회 받고 이탈자는 받지 않습니다. 개인전·연습장 인원 미달 중단(`NotEnoughPlayers`, cancelled)과 Waiting 단계 인원 부족 대기 규칙은 유지됩니다.
+- **멱등 종료**: `endMatch`는 Ended/Result에서 `NotRunning`을 돌려주며 아무것도 바꾸지 않습니다. `resultRecordedForMatch` 가드로 한 경기의 전적 기록은 한 번만 실행하고, 결과 리스너는 Ended→Result 전환 1회에만 호출됩니다.
+- **리스폰 토큰**: `onPlayerDied`가 이미 예약이 있으면 false, 예약마다 `respawnTokens[userId]`를 새로 발급합니다. tick은 예약 시점의 토큰을 기억했다가 일치할 때만 리스폰하고, 종료·취소·퇴장은 `respawnRemaining`과 토큰을 함께 비웁니다.
+- **동시 처리**: Luau 단일 스레드에서 `requestFire` 한 건이 토큰→생존→쿨다운→에너지→판정→`TakeDamage`→`recordKill`까지 yield 없이 원자적으로 끝납니다. 같은 시각 서로 발사하면 먼저 처리된 요청만 처치를 기록하고 사망한 쪽 요청은 `DEAD`로 거부됩니다. 15번째 처치가 `endMatch("ScoreLimit")`를 부르면 같은 호출이 끝난 뒤의 공격 요청은 `NOT_IN_MATCH`입니다.
+- **입력 차단**: `ActionService.setParticipantChecker`는 `InProgress` + 참가자만 허용합니다(로비·카운트다운·결과에서 Fire·Dash·Shield·Sprint·SwitchWeapon·Charge 모두 `NOT_IN_MATCH`, RequestState는 예외).
+- **변경분만 전송**: `init.server`가 `buildMatchSignature`·플레이어 상태 서명으로 같은 스냅샷의 중복 FireAllClients/FireClient를 건너뜁니다.
+
+---
+
+## 8. 맵과 6단계 테스트
+
+- **GRID 3D 맵**: `Config.Maps.GRID` → `MapService.buildGridMap()` → `Workspace.PulseGridMap`. 바닥(160×2×112 · 윗면 0) · 구성 파트 **58개**(경계벽 4 · 2층 2 · 램프 4 · 난간 10 · 기둥 6 · 배리어 4 · 커버 8 · 장식 20) + 스폰 표시 원판 8(`SpawnPad_1..8` · 색 순환 + “S1..S8” 빌보드) + 충전 원판 3 = **전체 70파트**(`Config.Match.MaxGridTotalParts = 70`). 장식 20개는 모두 `Solid=false`(CanCollide·CanTouch·CanQuery·CastShadow 없음). 파트 속성 `Pulse_MapPartRole`, 태그 `Pulse_MapPart`·`Pulse_Boundary/Cover/SecondFloor/Ramp/Railing/Pillar/Barrier`·`Pulse_SpawnPoint`.
+- **로비 무대**: `Workspace.PulseLobbyStage` — `Pulse_LobbyStage` 태그 · `Pulse_LobbyStageRole` 속성 · StageParts 13 + 앵커 1.
 - **3단계 충전 구역**: `Config.Maps.GRID.EnergyZones`(A·B·C)를 그대로 사용. `MapService.buildEnergyZones()` → `Workspace.PulseEnergyZones`.
 - **2단계 테스트 구역**: `MapService.buildTestZone()`은 유지(테스트 전용). 정식 `MapService.init()`은 GRID를 만들고 TestZone은 만들지 않습니다.
-- **자동 테스트 5종 (Roblox 없이 Luau CLI + Roblox 스텁)**:
-  - `tests/run_config_test.py` → `config_consistency_test.luau` — Config·Constants 정합성 **860항목** + `default.project.json` 4항목
+- **자동 테스트 6종 (Roblox 없이 Luau CLI + Roblox 스텁)**:
+  - `tests/run_config_test.py` → `config_consistency_test.luau` — Config·Constants 정합성 **1,065항목**(6단계 사운드·애니메이션·연출·로비 무대 99항목 포함) + `default.project.json` 4항목
   - `tests/run_movement_test.py` → `movement_dash_test.luau` — 2단계 이동·대시 **177항목**
   - `tests/run_energy_shield_test.py` → `energy_shield_test.luau` — 3단계 에너지·실드·충전 구역 **277항목**
-  - `tests/run_combat_test.py` → `combat_weapons_test.luau` — 4단계 전투 **281항목**(279 + 카운트다운 자동 시작에 맞춘 재시작 2항목)
-  - `tests/run_match_test.py` → `match_grid_test.luau` — 5단계 GRID·매치·로비 **315항목**: GRID 구조 / 모드별 인원 / 인원 부족 차단 / 카운트다운·이동 고정 / 경기 준비·종료·결과·복귀 / 경기 시간 3분 / 목표 점수 15 즉시 종료 / 시간 종료 승패 / 동점 무승부 / 2대2 팀 배정·리스폰·재접속 / 팀킬 방지 / 리스폰 시간 / 리스폰 위치 / 종료 후 공격 차단·관전자 차단 / 퇴장 정리 / 연습장 전적 제외 / 연속 매치 독립성 / 로비 보안
-  - 실행기는 각 모듈 `.luau` 원문을 require 치환만 해서 하나의 청크로 합치고, `Vector3`·`CFrame`·`Color3`·`Enum`·`Instance.new` 가짜 인스턴스·`CollectionService`·`Workspace`·`Players`·`DataStoreService` 스텁을 넣습니다. 5단계 테스트는 `MatchService.setPositionProvider`로 적 위치를, 훅 스파이·실제 서비스 초기화로 준비/리스폰/종료/결과 기록을 검증합니다.
-- **정적 검사·빌드**: `luau-compile` 전체 `.luau`(소스 21 + 테스트 5 = 26파일) 성공, `luau-lsp analyze` strict 진단 **0건**, `rojo build default.project.json -o Pulse.rbxlx` 성공(521,225 bytes), `PULSE-phase5.zip` 생성.
+  - `tests/run_combat_test.py` → `combat_weapons_test.luau` — 4단계 전투 **281항목**
+  - `tests/run_match_test.py` → `match_grid_test.luau` — 5단계 GRID·매치·로비 **319항목** (6단계 이탈 승리 규칙에 맞춰 Duo Countdown/진행 중 Leave 기대값 갱신)
+  - `tests/run_polish_test.py` → `polish_stability_test.luau` — **6단계 126항목**: 1대1·2대2 이탈 승리(진행 중·카운트다운) / 결과·전적 중복 지급 방지 / 리스폰 중복 방지·토큰 / HUD 중복 생성 방지·에너지 보간 / Config·SoundService·AnimationController 검증 / 8명 동시 전투·성능 측정 / 종료와 공격 동시 발생·동시 처치 / 무기 교체·실드 종료·충전 구역 이탈·로비 복귀 차단·퇴장 정리
+  - 실행기는 각 모듈 `.luau` 원문을 require 치환만 해서 하나의 청크로 합치고, `Vector3`·`Vector2`·`CFrame`·`Color3`·`Enum`·`Instance.new` 가짜 인스턴스(Sound Play/Stop 포함)·`CollectionService`·`Workspace`·`Players`·`DataStoreService`·`RunService`·`UserInputService`·`SoundService` 서비스·PlayerGui·카메라·`task` 스텁을 넣습니다.
+- **정적 검사·빌드**: `luau-compile` 전체 `.luau`(소스 24 + 테스트 6 = 30파일) 성공, `luau-lsp analyze` strict 진단 **0건**, `rojo build default.project.json -o Pulse.rbxlx` 성공, `PULSE-phase6.zip` 생성.
 
 ---
 
@@ -440,6 +478,13 @@ PulseServer 모듈      PulseClient 모듈        ← 서로를 require하지 �
 - 새 맵을 추가하려면 `Config.Maps[id]`(Size·FloorColor·Parts·EnergyZones·SpawnPoints)를 넣고 `MapService.buildGridMap`과 같은 데이터 기반 빌더를 재사용하세요(`Config.MapOrder`·`DefaultMap`).
 - 팀 규칙(2:2 배정 순서·팀킬)은 `MatchService.assignTeams`·`areTeammates`·`isFriendlyFireBlocked`에 모여 있습니다. `CombatService`는 `isFriendlyFireBlocked`만 확인하므로 모드별 `FriendlyFire` 설정을 바꾸면 그대로 반영됩니다.
 - 로비 요청을 추가하려면 `Constants.LobbyActions`·`Types`(필요 시)·`LobbyService`의 `KNOWN_ACTIONS`/`ALLOWED_PAYLOAD_KEYS`/분기·클라이언트 `LobbyController`/`init.client`의 `sendLobbyRequest`·`tests/match_grid_test.luau` [S] 검사를 함께 고칩니다.
+
+### 사운드·애니메이션·연출·로비 무대 조정 (6단계)
+- **사운드**: `Config.Sounds[키] = { SoundId, Volume, Cooldown, Looped? }`. 권한·라이선스가 확인된 음원은 `SoundId = "rbxassetid://숫자"`(또는 Roblox 기본 `rbxasset://...`)로 넣으면 `SoundService`가 그 즉시 재생합니다. 빈 문자열이면 조용히 건너뜁니다. `Config.SoundKeys`·`validate()`가 필수 키 17종과 무기별 `Fire_<무기>` 키, 형식·볼륨·쿨다운을 검사합니다.
+- **애니메이션**: `Config.Animations`의 각 키(`Idle·Walk·Run·Jump·Fall·Land·Dash·Shield·Fire·Hit·Respawn`)는 기본 빈 문자열. 직접 만든/권한 있는 `rbxassetid://숫자`를 넣으면 `AnimationController.play(key)`·상태 콜백에서 pcall로 로드합니다.
+- **연출**: `Config.Effects`(MaxActiveParts·PoolPartBudget·CutoffDistance·DashAfterimage*·RingExpansionScale·ChargeGlow*·ShieldRingDiameter·HitFlash* 등). `RapidCameraShake`는 반드시 false여야 `validate()`를 통과합니다.
+- **로비 무대**: `Config.Lobby`(Center·PlatformRadius·CameraPosition·CameraLookAt·Spots 8·StageParts·MaxStageParts). 무대 파트를 추가하면 `MaxStageParts(24)` 이하로 두고 `validate()`의 반지름·바닥 아래·재질 검사를 통과해야 합니다.
+- **파트 예산**: GRID 구성 파트를 추가하면 `Match.MaxGridTotalParts(70)` 검사(구성+바닥+스폰 원판+충전 원판)와 `tests/match_grid_test.luau`의 파트 수 기대값(58)을 함께 갱신하세요.
 
 ### 새 오류 코드
 - 문자열을 직접 쓰지 말고 `Constants.Errors`에 추가 → 서버는 그 코드를 반환, 클라이언트는 코드로 분기, `tests/config_consistency_test.luau` 11장에 코드 존재 검사를 추가.
