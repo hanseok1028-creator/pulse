@@ -65,6 +65,11 @@
 
 	6단계 수정(v0.6.1-phase6): 로비 자유 이동용 바닥(데크)·경계 가드 추가, 화면 단계별 UI/입력 정책
 	(Config.getPhaseUiPolicy)과 하단 중앙 에너지 HUD 배치 계산(Config.computeEnergyHudLayout) 추가.
+
+	6단계 수정(v0.6.2-phase6): 로비를 밝은 주간 3D 광장형 허브로 재설계했습니다 — Config.Lobby(광장 바닥·타일·
+	계단 플랫폼·석재 게이트·PULSE 간판·포탈 4종 FFA/Duel/Duo/Practice·나무 6·크레이트 7·원경 6·현황판·
+	화단 턱·투명 경계 가드 4, 총 84파트), 포탈 발판 판정(Config.findLobbyPortal)과 포탈 선택 강조,
+	밝은 주간 조명/아레나 조명 전환(Config.Lighting), 슬림 로비 오버레이 배치 계산(Config.computeLobbyLayout) 추가.
 ]]
 
 local Config = {}
@@ -87,7 +92,7 @@ local Game: GameInfo = {
 	Platforms = { "Mobile", "PC" },
 }
 
-Config.Version = "0.6.1-phase6"
+Config.Version = "0.6.2-phase6"
 Config.Phase = 6
 Config.Game = Game
 
@@ -1004,81 +1009,388 @@ type LobbySpot = { X: number, Z: number }
 
 type LobbyStagePart = {
 	Name: string,
-	Role: string, -- "Platform" | "Trim" | "Pillar" | "Backdrop" | "Light"
+	Role: string, -- "Floor"|"Tile"|"Step"|"Guard"|"Curb"|"Portal"|"PortalGlow"|"PortalPad"|"PortalSign"|"Gate"|"Sign"|"Tree"|"Crate"|"Skyline"|"Board"|"Decor"
 	Shape: string, -- "Block" | "Cylinder"
 	Size: Vec3,
 	Position: Vec3,
 	Color: string,
 	Material: string,
 	Transparency: number?,
-	Rotation: Vec3?,
+	Rotation: Vec3?, -- 오일러 각(도)
+	PortalMode: string?, -- PortalGlow·PortalPad·PortalSign이 가리키는 모드 id
+	Surface: string?, -- "PortalSign" | "Pulse" | "Board" → MapService가 SurfaceGui 생성
+}
+
+type LobbyPortalSpec = {
+	ModeId: string,
+	Title: string, -- 화면 표시 이름 (예: "개인전")
+	Code: string, -- 짧은 영문 이름 (예: "FFA")
+	Tagline: string, -- 포탈 안내판의 짧은 설명
+	Color: string,
+	PadPosition: Vec3, -- 발판(판정) 중심 — 바닥/계단 윗면 높이
+	TriggerRadius: number, -- 이 반경 안(수평)에 들어오면 그 모드만 선택
+	TriggerHeight: number,
 }
 
 type LobbyConfig = {
-	Center: Vec3, -- 전시 무대 기준점(바닥 윗면 높이 = Center.Y)
-	PlatformRadius: number,
-	CameraPosition: Vec3,
-	CameraLookAt: Vec3,
-	Spots: { LobbySpot }, -- 플레이어가 서는 자리(무대 기준 상대 X/Z, 최대 8명)
+	Center: Vec3, -- 광장 바닥 윗면 중심 (Center.Y = 광장 바닥 높이)
+	Size: Vec3, -- 걷기 가능한 광장 바닥 크기 (X 가로 × Y 경계 가드 높이 × Z 세로)
+	Spots: { LobbySpot }, -- 플레이어 스폰 자리(광장 중심 기준 상대 X/Z, 최대 8명)
 	MaxStageParts: number,
 	StageParts: { LobbyStagePart },
+	Portals: { LobbyPortalSpec },
+	PortalTriggerInterval: number, -- 포탈 거리 체크 주기(초)
+	PortalSelectCooldown: number, -- 포탈 선택 요청 최소 간격(초)
+	PortalIdleTransparency: number, -- 선택되지 않은 포탈 발광 패널 투명도
+	PortalSelectedTransparency: number,
+	PadIdleTransparency: number,
+	PadSelectedTransparency: number,
+	PortalIdleLightBrightness: number,
+	PortalSelectedLightBrightness: number,
+	BoardTopCount: number, -- 현황판에 표시할 세션 기록 상위 인원 수
+	BoardTitle: string,
+	BoardEmptyWaitingText: string,
+	BoardEmptyRecordsText: string,
+	SignTitle: string, -- 게이트 위 PULSE 간판 문구
 	LightColor: string,
 	MaxPlayersDisplayed: number,
 }
 
--- 6단계: 로비 전시 무대 — GRID 경기장 밖 북쪽(Z=-130)에 있습니다. 로비 상태일 때만 보입니다.
---   무대 윗면이 Center.Y = 5 이고, 플레이어 루트는 그 위 4 studs(기존 스폰과 같은 방식)에 섭니다.
+-- 6단계 수정(v0.6.2-phase6): 로비를 밝은 주간 3D 광장형 허브로 재설계했습니다.
+--   · GRID 경기장 밖 북쪽(Z=-170)에 96×70 광장이 있고, 로비 상태일 때만 보입니다.
+--   · 플레이어는 광장 남쪽(스폰)에서 북쪽 포탈들을 바라보며 시작합니다. (Center.Y = 0 = 광장 바닥 윗면)
+--   · 정면 반원/대칭 허브: 왼쪽 FFA(파랑 #38BDF8) · 가운데 Duel(보라 #A78BFA · 계단 플랫폼 + 석재 게이트 + PULSE 간판)
+--     · 오른쪽 Duo(초록 #34D399) · 오른쪽 앞 Practice(주황 #F59E0B, 아담한 4번째 포탈).
+--   · 오른쪽 3D 현황판(대기 현황 + 세션 기록) · 낮은 석재 화단 턱(Curb) + 투명 경계 가드 4면(Guard, 높이 10).
+--   · 단단한 파트(CanCollide=true)는 Floor · Step · Guard · Curb 뿐이고, 나머지 장식/원경은 전부
+--     CanCollide=false · CanQuery=false · CanTouch=false · CastShadow=false (MapService가 역할로 판정).
+--   · 파트 예산: 정확히 84파트 (Floor 1 · Tile 4 · Step 3 · Guard 4 · Curb 4 · Portal 12 · PortalGlow 4 ·
+--     PortalPad 4 · PortalSign 4 · Gate 4 · Sign 2 · Tree 18 · Crate 7 · Skyline 6 · Board 2 · Decor 5).
 local Lobby: LobbyConfig = {
-	Center = { X = 0, Y = 5, Z = -130 },
-	PlatformRadius = 12,
-	-- 카메라를 왼쪽으로 4 studs 비켜 잡아, 캐릭터가 화면 오른쪽 중앙(로비 패널 사이 무대 영역)에 보이게 합니다.
-	CameraPosition = { X = -4, Y = 9.6, Z = -116.5 },
-	CameraLookAt = { X = -4, Y = 8.2, Z = -130 },
+	Center = { X = 0, Y = 0, Z = -170 },
+	Size = { X = 96, Y = 12, Z = 70 },
+	-- 스폰 자리 8곳 (광장 중심 기준 상대 X/Z → 월드 Z = -170 + Z · Y = Center.Y + 4)
 	Spots = {
-		{ X = -5, Z = 1 },
-		{ X = 5, Z = 1 },
-		{ X = -8, Z = -2 },
-		{ X = 8, Z = -2 },
-		{ X = 0, Z = 2.5 },
-		{ X = -2.5, Z = -4 },
-		{ X = 2.5, Z = -4 },
-		{ X = 0, Z = -7 },
+		{ X = 0, Z = 20 },
+		{ X = -5, Z = 20 },
+		{ X = 5, Z = 20 },
+		{ X = -9, Z = 17 },
+		{ X = 9, Z = 17 },
+		{ X = -3, Z = 15 },
+		{ X = 3, Z = 15 },
+		{ X = 0, Z = 25 },
 	},
-	MaxStageParts = 24,
+	MaxStageParts = 110,
 	LightColor = "#22D3EE",
 	MaxPlayersDisplayed = 8,
+	PortalTriggerInterval = 0.2,
+	PortalSelectCooldown = 1.0,
+	PortalIdleTransparency = 0.62,
+	PortalSelectedTransparency = 0.32,
+	PadIdleTransparency = 0.28,
+	PadSelectedTransparency = 0.1,
+	PortalIdleLightBrightness = 0.9,
+	PortalSelectedLightBrightness = 2.4,
+	BoardTopCount = 5,
+	BoardTitle = "대기 현황",
+	BoardEmptyWaitingText = "대기 중인 플레이어 없음",
+	BoardEmptyRecordsText = "경기 기록 없음",
+	SignTitle = "PULSE",
+	Portals = {
+		{
+			ModeId = "FFA",
+			Title = "개인전",
+			Code = "FFA",
+			Tagline = "빠르게 전투를 시작하세요!",
+			Color = "#38BDF8",
+			PadPosition = { X = -26, Y = 0, Z = -191 },
+			TriggerRadius = 4.4,
+			TriggerHeight = 6,
+		},
+		{
+			ModeId = "Duel",
+			Title = "1대1",
+			Code = "DUEL",
+			Tagline = "실력으로 승부하세요!",
+			Color = "#A78BFA",
+			PadPosition = { X = 0, Y = 1.2, Z = -193 },
+			TriggerRadius = 3.8,
+			TriggerHeight = 6,
+		},
+		{
+			ModeId = "Duo",
+			Title = "2대2",
+			Code = "DUO",
+			Tagline = "팀원과 함께 승리를!",
+			Color = "#34D399",
+			PadPosition = { X = 26, Y = 0, Z = -191 },
+			TriggerRadius = 4.4,
+			TriggerHeight = 6,
+		},
+		{
+			ModeId = "Practice",
+			Title = "연습장",
+			Code = "PRACTICE",
+			Tagline = "혼자 자유롭게 연습하세요!",
+			Color = "#F59E0B",
+			PadPosition = { X = 33, Y = 0, Z = -164 },
+			TriggerRadius = 3.6,
+			TriggerHeight = 6,
+		},
+	},
 	StageParts = {
-		-- 바닥 원판(단단함 · 캐릭터가 이 위에 섬 · 윗면 Y = 5)
-		{ Name = "LobbyStage_Platform", Role = "Platform", Shape = "Cylinder", Size = { X = 1.2, Y = 24, Z = 24 }, Position = { X = 0, Y = 4.4, Z = -130 }, Color = "#0F172A", Material = "SmoothPlastic" },
-		-- 6단계 수정: 로비 자유 이동용 데크(윗면 Y = 5 · 원판과 같은 높이 · X -20..20, Z -147.5..-111.5)
-		{ Name = "LobbyStage_Deck", Role = "Platform", Shape = "Block", Size = { X = 40, Y = 1.2, Z = 36 }, Position = { X = 0, Y = 4.4, Z = -129.5 }, Color = "#111C33", Material = "SmoothPlastic" },
-		-- 6단계 수정: 데크 경계 가드 4면(단단함 · 높이 10 → 점프로 넘어갈 수 없음 · GRID 쪽 진입 차단)
-		{ Name = "LobbyStage_GuardFront", Role = "Guard", Shape = "Block", Size = { X = 40, Y = 10, Z = 0.8 }, Position = { X = 0, Y = 10, Z = -111.9 }, Color = "#22D3EE", Material = "Neon", Transparency = 0.82 },
-		{ Name = "LobbyStage_GuardBack", Role = "Guard", Shape = "Block", Size = { X = 40, Y = 10, Z = 0.8 }, Position = { X = 0, Y = 10, Z = -147.1 }, Color = "#22D3EE", Material = "Neon", Transparency = 0.82 },
-		{ Name = "LobbyStage_GuardLeft", Role = "Guard", Shape = "Block", Size = { X = 0.8, Y = 10, Z = 36 }, Position = { X = -19.6, Y = 10, Z = -129.5 }, Color = "#22D3EE", Material = "Neon", Transparency = 0.82 },
-		{ Name = "LobbyStage_GuardRight", Role = "Guard", Shape = "Block", Size = { X = 0.8, Y = 10, Z = 36 }, Position = { X = 19.6, Y = 10, Z = -129.5 }, Color = "#22D3EE", Material = "Neon", Transparency = 0.82 },
-		-- 발광 테두리 링(얇은 원판) · 안쪽 원판
-		{ Name = "LobbyStage_GlowRing", Role = "Trim", Shape = "Cylinder", Size = { X = 0.12, Y = 25.4, Z = 25.4 }, Position = { X = 0, Y = 5.02, Z = -130 }, Color = "#22D3EE", Material = "Neon", Transparency = 0.25 },
-		{ Name = "LobbyStage_InnerDisc", Role = "Trim", Shape = "Cylinder", Size = { X = 0.1, Y = 15, Z = 15 }, Position = { X = 0, Y = 5.03, Z = -130 }, Color = "#1E3A8A", Material = "Neon", Transparency = 0.55 },
-		-- 무대 앞쪽 포인트 스트립 2
-		{ Name = "LobbyStage_AccentA", Role = "Trim", Shape = "Block", Size = { X = 6, Y = 0.12, Z = 0.4 }, Position = { X = -6, Y = 5.07, Z = -121.5 }, Color = "#A78BFA", Material = "Neon", Transparency = 0.2 },
-		{ Name = "LobbyStage_AccentB", Role = "Trim", Shape = "Block", Size = { X = 6, Y = 0.12, Z = 0.4 }, Position = { X = 6, Y = 5.07, Z = -121.5 }, Color = "#F59E0B", Material = "Neon", Transparency = 0.2 },
-		-- 뒤쪽 배경 패널 + 펄스 라인 3
-		{ Name = "LobbyStage_Backdrop", Role = "Backdrop", Shape = "Block", Size = { X = 34, Y = 16, Z = 0.5 }, Position = { X = 0, Y = 12, Z = -143 }, Color = "#0B1220", Material = "SmoothPlastic" },
-		{ Name = "LobbyStage_BackdropLineA", Role = "Trim", Shape = "Block", Size = { X = 26, Y = 0.35, Z = 0.25 }, Position = { X = -2, Y = 15.5, Z = -142.6 }, Color = "#22D3EE", Material = "Neon", Transparency = 0.2 },
-		{ Name = "LobbyStage_BackdropLineB", Role = "Trim", Shape = "Block", Size = { X = 10, Y = 0.35, Z = 0.25 }, Position = { X = -10, Y = 13.8, Z = -142.6 }, Color = "#A78BFA", Material = "Neon", Transparency = 0.2 },
-		{ Name = "LobbyStage_BackdropLineC", Role = "Trim", Shape = "Block", Size = { X = 4, Y = 0.35, Z = 0.25 }, Position = { X = 9, Y = 13.8, Z = -142.6 }, Color = "#F59E0B", Material = "Neon", Transparency = 0.2 },
-		-- 조명 기둥 4 (Role = Light → PointLight 부착)
-		{ Name = "LobbyStage_LightA", Role = "Light", Shape = "Block", Size = { X = 1.2, Y = 9, Z = 1.2 }, Position = { X = -13, Y = 9.5, Z = -134 }, Color = "#1E293B", Material = "Metal" },
-		{ Name = "LobbyStage_LightB", Role = "Light", Shape = "Block", Size = { X = 1.2, Y = 9, Z = 1.2 }, Position = { X = 13, Y = 9.5, Z = -134 }, Color = "#1E293B", Material = "Metal" },
-		{ Name = "LobbyStage_LightC", Role = "Light", Shape = "Block", Size = { X = 1.2, Y = 9, Z = 1.2 }, Position = { X = -13, Y = 9.5, Z = -126 }, Color = "#1E293B", Material = "Metal" },
-		{ Name = "LobbyStage_LightD", Role = "Light", Shape = "Block", Size = { X = 1.2, Y = 9, Z = 1.2 }, Position = { X = 13, Y = 9.5, Z = -126 }, Color = "#1E293B", Material = "Metal" },
+		-- ── 광장 바닥 (단단함 · 윗면 Y = 0 · X -48..48, Z -205..-135) ──
+		{ Name = "Plaza_Floor", Role = "Floor", Shape = "Block", Size = { X = 96, Y = 2, Z = 70 }, Position = { X = 0, Y = -1, Z = -170 }, Color = "#B6C2D2", Material = "Concrete" },
+
+		-- ── 밝은 석재 타일 포인트 (장식 · 걷기만 하고 충돌 없음) ──
+		{ Name = "Tile_Inner", Role = "Tile", Shape = "Block", Size = { X = 60, Y = 0.08, Z = 44 }, Position = { X = 0, Y = 0.04, Z = -168 }, Color = "#CBD5E1", Material = "SmoothPlastic" },
+		{ Name = "Tile_LineA", Role = "Tile", Shape = "Block", Size = { X = 60, Y = 0.06, Z = 0.4 }, Position = { X = 0, Y = 0.1, Z = -168 }, Color = "#E2E8F0", Material = "SmoothPlastic" },
+		{ Name = "Tile_LineB", Role = "Tile", Shape = "Block", Size = { X = 0.4, Y = 0.06, Z = 44 }, Position = { X = 0, Y = 0.1, Z = -168 }, Color = "#E2E8F0", Material = "SmoothPlastic" },
+		{ Name = "Tile_LineC", Role = "Tile", Shape = "Block", Size = { X = 60, Y = 0.06, Z = 0.4 }, Position = { X = 0, Y = 0.1, Z = -156 }, Color = "#E2E8F0", Material = "SmoothPlastic" },
+
+		-- ── 가운데 1대1 포탈 계단 플랫폼 (단단함 · 플랫폼 윗면 Y = 1.2 · 계단 0.4 간격) ──
+		{ Name = "Duel_Platform", Role = "Step", Shape = "Block", Size = { X = 16, Y = 0.6, Z = 12 }, Position = { X = 0, Y = 0.9, Z = -195 }, Color = "#94A3B8", Material = "SmoothPlastic" },
+		{ Name = "Duel_Step1", Role = "Step", Shape = "Block", Size = { X = 14, Y = 0.4, Z = 2 }, Position = { X = 0, Y = 0.2, Z = -186 }, Color = "#B3BFCF", Material = "SmoothPlastic" },
+		{ Name = "Duel_Step2", Role = "Step", Shape = "Block", Size = { X = 14, Y = 0.4, Z = 2 }, Position = { X = 0, Y = 0.6, Z = -188 }, Color = "#A3B0C2", Material = "SmoothPlastic" },
+
+		-- ── 투명 경계 가드 4면 (단단함 · 높이 10 → 점프로 넘어갈 수 없음 · 광장 밖 이탈 방지) ──
+		{ Name = "Guard_North", Role = "Guard", Shape = "Block", Size = { X = 94, Y = 10, Z = 0.6 }, Position = { X = 0, Y = 5, Z = -204.2 }, Color = "#22D3EE", Material = "Neon", Transparency = 1 },
+		{ Name = "Guard_South", Role = "Guard", Shape = "Block", Size = { X = 94, Y = 10, Z = 0.6 }, Position = { X = 0, Y = 5, Z = -135.8 }, Color = "#22D3EE", Material = "Neon", Transparency = 1 },
+		{ Name = "Guard_West", Role = "Guard", Shape = "Block", Size = { X = 0.6, Y = 10, Z = 68 }, Position = { X = -47.6, Y = 5, Z = -170 }, Color = "#22D3EE", Material = "Neon", Transparency = 1 },
+		{ Name = "Guard_East", Role = "Guard", Shape = "Block", Size = { X = 0.6, Y = 10, Z = 68 }, Position = { X = 47.6, Y = 5, Z = -170 }, Color = "#22D3EE", Material = "Neon", Transparency = 1 },
+
+		-- ── 낮은 석재 화단 턱/난간 4면 (단단함 · 높이 1.2 · 자연스러운 광장 경계) ──
+		{ Name = "Curb_North", Role = "Curb", Shape = "Block", Size = { X = 90, Y = 1.2, Z = 1.2 }, Position = { X = 0, Y = 0.6, Z = -202.6 }, Color = "#CBD5E1", Material = "SmoothPlastic" },
+		{ Name = "Curb_South", Role = "Curb", Shape = "Block", Size = { X = 90, Y = 1.2, Z = 1.2 }, Position = { X = 0, Y = 0.6, Z = -137.4 }, Color = "#CBD5E1", Material = "SmoothPlastic" },
+		{ Name = "Curb_West", Role = "Curb", Shape = "Block", Size = { X = 1.2, Y = 1.2, Z = 64 }, Position = { X = -46.6, Y = 0.6, Z = -170 }, Color = "#CBD5E1", Material = "SmoothPlastic" },
+		{ Name = "Curb_East", Role = "Curb", Shape = "Block", Size = { X = 1.2, Y = 1.2, Z = 64 }, Position = { X = 46.6, Y = 0.6, Z = -170 }, Color = "#CBD5E1", Material = "SmoothPlastic" },
+
+		-- ── 왼쪽 파란/시안 포탈: 개인전 (FFA) · 아치 z = -196 ──
+		{ Name = "Portal_FFA_Left", Role = "Portal", Shape = "Block", Size = { X = 1.4, Y = 13, Z = 1.4 }, Position = { X = -33.2, Y = 6.5, Z = -196 }, Color = "#38BDF8", Material = "Neon" },
+		{ Name = "Portal_FFA_Right", Role = "Portal", Shape = "Block", Size = { X = 1.4, Y = 13, Z = 1.4 }, Position = { X = -18.8, Y = 6.5, Z = -196 }, Color = "#38BDF8", Material = "Neon" },
+		{ Name = "Portal_FFA_Top", Role = "Portal", Shape = "Block", Size = { X = 15.8, Y = 1.5, Z = 1.4 }, Position = { X = -26, Y = 13.75, Z = -196 }, Color = "#38BDF8", Material = "Neon" },
+		{ Name = "PortalGlow_FFA", Role = "PortalGlow", Shape = "Block", Size = { X = 12.4, Y = 11.5, Z = 0.4 }, Position = { X = -26, Y = 6.5, Z = -196 }, Color = "#38BDF8", Material = "Neon", Transparency = 0.62, PortalMode = "FFA" },
+		{ Name = "PortalPad_FFA", Role = "PortalPad", Shape = "Cylinder", Size = { X = 0.16, Y = 8.8, Z = 8.8 }, Position = { X = -26, Y = 0.09, Z = -191 }, Color = "#38BDF8", Material = "Neon", Transparency = 0.28, PortalMode = "FFA" },
+		{ Name = "PortalSign_FFA", Role = "PortalSign", Shape = "Block", Size = { X = 15, Y = 3.4, Z = 0.5 }, Position = { X = -26, Y = 17.2, Z = -195.9 }, Color = "#0F172A", Material = "SmoothPlastic", PortalMode = "FFA", Surface = "PortalSign" },
+
+		-- ── 가운데 보라 포탈: 1대1 (Duel) · 플랫폼 위 아치 z = -199 ──
+		{ Name = "Portal_Duel_Left", Role = "Portal", Shape = "Block", Size = { X = 1.5, Y = 13, Z = 1.5 }, Position = { X = -7.2, Y = 7.7, Z = -199 }, Color = "#A78BFA", Material = "Neon" },
+		{ Name = "Portal_Duel_Right", Role = "Portal", Shape = "Block", Size = { X = 1.5, Y = 13, Z = 1.5 }, Position = { X = 7.2, Y = 7.7, Z = -199 }, Color = "#A78BFA", Material = "Neon" },
+		{ Name = "Portal_Duel_Top", Role = "Portal", Shape = "Block", Size = { X = 16, Y = 1.6, Z = 1.5 }, Position = { X = 0, Y = 15, Z = -199 }, Color = "#A78BFA", Material = "Neon" },
+		{ Name = "PortalGlow_Duel", Role = "PortalGlow", Shape = "Block", Size = { X = 11.6, Y = 11.6, Z = 0.4 }, Position = { X = 0, Y = 7, Z = -199 }, Color = "#A78BFA", Material = "Neon", Transparency = 0.62, PortalMode = "Duel" },
+		{ Name = "PortalPad_Duel", Role = "PortalPad", Shape = "Cylinder", Size = { X = 0.16, Y = 7.6, Z = 7.6 }, Position = { X = 0, Y = 1.29, Z = -193 }, Color = "#A78BFA", Material = "Neon", Transparency = 0.28, PortalMode = "Duel" },
+		{ Name = "PortalSign_Duel", Role = "PortalSign", Shape = "Block", Size = { X = 16, Y = 3.2, Z = 0.6 }, Position = { X = 0, Y = 17.75, Z = -197.5 }, Color = "#0F172A", Material = "SmoothPlastic", PortalMode = "Duel", Surface = "PortalSign" },
+
+		-- ── 오른쪽 초록 포탈: 2대2 (Duo) · 아치 z = -196 ──
+		{ Name = "Portal_Duo_Left", Role = "Portal", Shape = "Block", Size = { X = 1.4, Y = 13, Z = 1.4 }, Position = { X = 18.8, Y = 6.5, Z = -196 }, Color = "#34D399", Material = "Neon" },
+		{ Name = "Portal_Duo_Right", Role = "Portal", Shape = "Block", Size = { X = 1.4, Y = 13, Z = 1.4 }, Position = { X = 33.2, Y = 6.5, Z = -196 }, Color = "#34D399", Material = "Neon" },
+		{ Name = "Portal_Duo_Top", Role = "Portal", Shape = "Block", Size = { X = 15.8, Y = 1.5, Z = 1.4 }, Position = { X = 26, Y = 13.75, Z = -196 }, Color = "#34D399", Material = "Neon" },
+		{ Name = "PortalGlow_Duo", Role = "PortalGlow", Shape = "Block", Size = { X = 12.4, Y = 11.5, Z = 0.4 }, Position = { X = 26, Y = 6.5, Z = -196 }, Color = "#34D399", Material = "Neon", Transparency = 0.62, PortalMode = "Duo" },
+		{ Name = "PortalPad_Duo", Role = "PortalPad", Shape = "Cylinder", Size = { X = 0.16, Y = 8.8, Z = 8.8 }, Position = { X = 26, Y = 0.09, Z = -191 }, Color = "#34D399", Material = "Neon", Transparency = 0.28, PortalMode = "Duo" },
+		{ Name = "PortalSign_Duo", Role = "PortalSign", Shape = "Block", Size = { X = 15, Y = 3.4, Z = 0.5 }, Position = { X = 26, Y = 17.2, Z = -195.9 }, Color = "#0F172A", Material = "SmoothPlastic", PortalMode = "Duo", Surface = "PortalSign" },
+
+		-- ── 오른쪽 앞 주황/앰버 포탈: 연습장 (Practice) · 아담한 4번째 포탈 z = -168 ──
+		{ Name = "Portal_Practice_Left", Role = "Portal", Shape = "Block", Size = { X = 1.2, Y = 9, Z = 1.2 }, Position = { X = 27.8, Y = 4.5, Z = -168 }, Color = "#F59E0B", Material = "Neon" },
+		{ Name = "Portal_Practice_Right", Role = "Portal", Shape = "Block", Size = { X = 1.2, Y = 9, Z = 1.2 }, Position = { X = 38.2, Y = 4.5, Z = -168 }, Color = "#F59E0B", Material = "Neon" },
+		{ Name = "Portal_Practice_Top", Role = "Portal", Shape = "Block", Size = { X = 11.6, Y = 1.3, Z = 1.2 }, Position = { X = 33, Y = 9.65, Z = -168 }, Color = "#F59E0B", Material = "Neon" },
+		{ Name = "PortalGlow_Practice", Role = "PortalGlow", Shape = "Block", Size = { X = 9.2, Y = 8, Z = 0.4 }, Position = { X = 33, Y = 4.5, Z = -168 }, Color = "#F59E0B", Material = "Neon", Transparency = 0.62, PortalMode = "Practice" },
+		{ Name = "PortalPad_Practice", Role = "PortalPad", Shape = "Cylinder", Size = { X = 0.16, Y = 7.2, Z = 7.2 }, Position = { X = 33, Y = 0.09, Z = -164 }, Color = "#F59E0B", Material = "Neon", Transparency = 0.28, PortalMode = "Practice" },
+		{ Name = "PortalSign_Practice", Role = "PortalSign", Shape = "Block", Size = { X = 11, Y = 2.8, Z = 0.5 }, Position = { X = 33, Y = 12.2, Z = -167.9 }, Color = "#0F172A", Material = "SmoothPlastic", PortalMode = "Practice", Surface = "PortalSign" },
+
+		-- ── 큰 석재 게이트 4 (가운데 포탈 뒤·위를 감쌈 · 장식) ──
+		{ Name = "Gate_TowerLeft", Role = "Gate", Shape = "Block", Size = { X = 4, Y = 16, Z = 4 }, Position = { X = -11.5, Y = 8, Z = -199.8 }, Color = "#5B6B82", Material = "Concrete" },
+		{ Name = "Gate_TowerRight", Role = "Gate", Shape = "Block", Size = { X = 4, Y = 16, Z = 4 }, Position = { X = 11.5, Y = 8, Z = -199.8 }, Color = "#5B6B82", Material = "Concrete" },
+		{ Name = "Gate_Lintel", Role = "Gate", Shape = "Block", Size = { X = 27, Y = 3.5, Z = 4 }, Position = { X = 0, Y = 17.75, Z = -199.8 }, Color = "#5B6B82", Material = "Concrete" },
+		{ Name = "Gate_Cap", Role = "Gate", Shape = "Block", Size = { X = 29, Y = 1, Z = 5 }, Position = { X = 0, Y = 20, Z = -199.8 }, Color = "#6F7F96", Material = "SmoothPlastic" },
+
+		-- ── 게이트 위 떠 있는 PULSE 간판 + 네온 밑줄 ──
+		{ Name = "Sign_Pulse", Role = "Sign", Shape = "Block", Size = { X = 20, Y = 4.5, Z = 0.8 }, Position = { X = 0, Y = 24.3, Z = -199.8 }, Color = "#0B1220", Material = "SmoothPlastic", Surface = "Pulse" },
+		{ Name = "Sign_PulseGlow", Role = "Sign", Shape = "Block", Size = { X = 16, Y = 0.5, Z = 0.3 }, Position = { X = 0, Y = 21.6, Z = -197.2 }, Color = "#A78BFA", Material = "Neon", Transparency = 0.1 },
+
+		-- ── 저폴리(블록형) 초록 나무 6그루 (기둥 + 잎 2단 = 18파트) ──
+		{ Name = "Tree_1_Trunk", Role = "Tree", Shape = "Block", Size = { X = 1.2, Y = 5, Z = 1.2 }, Position = { X = -42, Y = 2.5, Z = -197 }, Color = "#A16207", Material = "Plastic" },
+		{ Name = "Tree_1_LeafA", Role = "Tree", Shape = "Block", Size = { X = 4.5, Y = 2.6, Z = 4.5 }, Position = { X = -42, Y = 6.3, Z = -197 }, Color = "#22C55E", Material = "SmoothPlastic" },
+		{ Name = "Tree_1_LeafB", Role = "Tree", Shape = "Block", Size = { X = 3, Y = 2.2, Z = 3 }, Position = { X = -42, Y = 8.5, Z = -197 }, Color = "#16A34A", Material = "SmoothPlastic" },
+		{ Name = "Tree_2_Trunk", Role = "Tree", Shape = "Block", Size = { X = 1.2, Y = 5, Z = 1.2 }, Position = { X = -42, Y = 2.5, Z = -168 }, Color = "#A16207", Material = "Plastic" },
+		{ Name = "Tree_2_LeafA", Role = "Tree", Shape = "Block", Size = { X = 4.5, Y = 2.6, Z = 4.5 }, Position = { X = -42, Y = 6.3, Z = -168 }, Color = "#22C55E", Material = "SmoothPlastic" },
+		{ Name = "Tree_2_LeafB", Role = "Tree", Shape = "Block", Size = { X = 3, Y = 2.2, Z = 3 }, Position = { X = -42, Y = 8.5, Z = -168 }, Color = "#16A34A", Material = "SmoothPlastic" },
+		{ Name = "Tree_3_Trunk", Role = "Tree", Shape = "Block", Size = { X = 1.2, Y = 5, Z = 1.2 }, Position = { X = -42, Y = 2.5, Z = -150 }, Color = "#A16207", Material = "Plastic" },
+		{ Name = "Tree_3_LeafA", Role = "Tree", Shape = "Block", Size = { X = 4.5, Y = 2.6, Z = 4.5 }, Position = { X = -42, Y = 6.3, Z = -150 }, Color = "#22C55E", Material = "SmoothPlastic" },
+		{ Name = "Tree_3_LeafB", Role = "Tree", Shape = "Block", Size = { X = 3, Y = 2.2, Z = 3 }, Position = { X = -42, Y = 8.5, Z = -150 }, Color = "#16A34A", Material = "SmoothPlastic" },
+		{ Name = "Tree_4_Trunk", Role = "Tree", Shape = "Block", Size = { X = 1.2, Y = 5, Z = 1.2 }, Position = { X = 42, Y = 2.5, Z = -199 }, Color = "#A16207", Material = "Plastic" },
+		{ Name = "Tree_4_LeafA", Role = "Tree", Shape = "Block", Size = { X = 4.5, Y = 2.6, Z = 4.5 }, Position = { X = 42, Y = 6.3, Z = -199 }, Color = "#22C55E", Material = "SmoothPlastic" },
+		{ Name = "Tree_4_LeafB", Role = "Tree", Shape = "Block", Size = { X = 3, Y = 2.2, Z = 3 }, Position = { X = 42, Y = 8.5, Z = -199 }, Color = "#16A34A", Material = "SmoothPlastic" },
+		{ Name = "Tree_5_Trunk", Role = "Tree", Shape = "Block", Size = { X = 1.2, Y = 5, Z = 1.2 }, Position = { X = 42, Y = 2.5, Z = -170 }, Color = "#A16207", Material = "Plastic" },
+		{ Name = "Tree_5_LeafA", Role = "Tree", Shape = "Block", Size = { X = 4.5, Y = 2.6, Z = 4.5 }, Position = { X = 42, Y = 6.3, Z = -170 }, Color = "#22C55E", Material = "SmoothPlastic" },
+		{ Name = "Tree_5_LeafB", Role = "Tree", Shape = "Block", Size = { X = 3, Y = 2.2, Z = 3 }, Position = { X = 42, Y = 8.5, Z = -170 }, Color = "#16A34A", Material = "SmoothPlastic" },
+		{ Name = "Tree_6_Trunk", Role = "Tree", Shape = "Block", Size = { X = 1.2, Y = 5, Z = 1.2 }, Position = { X = 42, Y = 2.5, Z = -150 }, Color = "#A16207", Material = "Plastic" },
+		{ Name = "Tree_6_LeafA", Role = "Tree", Shape = "Block", Size = { X = 4.5, Y = 2.6, Z = 4.5 }, Position = { X = 42, Y = 6.3, Z = -150 }, Color = "#22C55E", Material = "SmoothPlastic" },
+		{ Name = "Tree_6_LeafB", Role = "Tree", Shape = "Block", Size = { X = 3, Y = 2.2, Z = 3 }, Position = { X = 42, Y = 8.5, Z = -150 }, Color = "#16A34A", Material = "SmoothPlastic" },
+
+		-- ── 나무 상자(크레이트) 7개 (장식 · 갈색 블록) ──
+		{ Name = "Crate_1", Role = "Crate", Shape = "Block", Size = { X = 2.6, Y = 2.6, Z = 2.6 }, Position = { X = -41, Y = 1.3, Z = -186 }, Color = "#B45309", Material = "Plastic" },
+		{ Name = "Crate_2", Role = "Crate", Shape = "Block", Size = { X = 1.6, Y = 1.6, Z = 1.6 }, Position = { X = -41, Y = 3.4, Z = -186 }, Color = "#92400E", Material = "Plastic" },
+		{ Name = "Crate_3", Role = "Crate", Shape = "Block", Size = { X = 2, Y = 2, Z = 2 }, Position = { X = -38.4, Y = 1, Z = -183.4 }, Color = "#B45309", Material = "Plastic" },
+		{ Name = "Crate_4", Role = "Crate", Shape = "Block", Size = { X = 2.4, Y = 2.4, Z = 2.4 }, Position = { X = -13, Y = 1.2, Z = -180 }, Color = "#B45309", Material = "Plastic" },
+		{ Name = "Crate_5", Role = "Crate", Shape = "Block", Size = { X = 1.6, Y = 1.6, Z = 1.6 }, Position = { X = -11, Y = 0.8, Z = -178 }, Color = "#92400E", Material = "Plastic" },
+		{ Name = "Crate_6", Role = "Crate", Shape = "Block", Size = { X = 2.4, Y = 2.4, Z = 2.4 }, Position = { X = 20.5, Y = 1.2, Z = -183 }, Color = "#B45309", Material = "Plastic" },
+		{ Name = "Crate_7", Role = "Crate", Shape = "Block", Size = { X = 1.8, Y = 1.8, Z = 1.8 }, Position = { X = 22.6, Y = 0.9, Z = -181 }, Color = "#92400E", Material = "Plastic" },
+
+		-- ── 멀리 보이는 건물 실루엣 4 + 안테나 타워 2 (원경 · 광장 밖 북쪽) ──
+		{ Name = "Sky_BuildingA", Role = "Skyline", Shape = "Block", Size = { X = 20, Y = 24, Z = 14 }, Position = { X = -56, Y = 12, Z = -226 }, Color = "#64748B", Material = "Concrete" },
+		{ Name = "Sky_BuildingB", Role = "Skyline", Shape = "Block", Size = { X = 16, Y = 32, Z = 14 }, Position = { X = -30, Y = 16, Z = -232 }, Color = "#475569", Material = "Concrete" },
+		{ Name = "Sky_BuildingC", Role = "Skyline", Shape = "Block", Size = { X = 22, Y = 20, Z = 16 }, Position = { X = 40, Y = 10, Z = -228 }, Color = "#7C8BA1", Material = "Concrete" },
+		{ Name = "Sky_BuildingD", Role = "Skyline", Shape = "Block", Size = { X = 16, Y = 30, Z = 14 }, Position = { X = 62, Y = 15, Z = -222 }, Color = "#475569", Material = "Concrete" },
+		{ Name = "Sky_TowerBase", Role = "Skyline", Shape = "Block", Size = { X = 3, Y = 34, Z = 3 }, Position = { X = 34, Y = 17, Z = -244 }, Color = "#475569", Material = "Metal" },
+		{ Name = "Sky_TowerLight", Role = "Skyline", Shape = "Block", Size = { X = 1.4, Y = 1.4, Z = 1.4 }, Position = { X = 34, Y = 34.6, Z = -244 }, Color = "#EF4444", Material = "Neon" },
+
+		-- ── 오른쪽 3D 대형 현황판 2 (다크 슬레이트 프레임 + 화면 · SurfaceGui는 MapService가 생성) ──
+		{ Name = "LobbyBoard_Frame", Role = "Board", Shape = "Block", Size = { X = 14.6, Y = 10.6, Z = 0.5 }, Position = { X = 38.5, Y = 6.4, Z = -182 }, Color = "#1E293B", Material = "SmoothPlastic", Rotation = { X = 0, Y = -18, Z = 0 } },
+		{ Name = "LobbyBoard_Screen", Role = "Board", Shape = "Block", Size = { X = 13.6, Y = 9.6, Z = 0.2 }, Position = { X = 38.407, Y = 6.4, Z = -181.715 }, Color = "#0F172A", Material = "SmoothPlastic", Rotation = { X = 0, Y = -18, Z = 0 }, Surface = "Board" },
+
+		-- ── 바닥 장식 5 (스폰 링 + 포탈 안내 스트립) ──
+		{ Name = "Decor_SpawnRing", Role = "Decor", Shape = "Cylinder", Size = { X = 0.08, Y = 7.5, Z = 7.5 }, Position = { X = 0, Y = 0.1, Z = -150 }, Color = "#22D3EE", Material = "Neon", Transparency = 0.5 },
+		{ Name = "Decor_GuideFFA", Role = "Decor", Shape = "Block", Size = { X = 5, Y = 0.08, Z = 0.5 }, Position = { X = -26, Y = 0.1, Z = -185.4 }, Color = "#38BDF8", Material = "Neon", Transparency = 0.25 },
+		{ Name = "Decor_GuideDuo", Role = "Decor", Shape = "Block", Size = { X = 5, Y = 0.08, Z = 0.5 }, Position = { X = 26, Y = 0.1, Z = -185.4 }, Color = "#34D399", Material = "Neon", Transparency = 0.25 },
+		{ Name = "Decor_GuideDuel", Role = "Decor", Shape = "Block", Size = { X = 5, Y = 0.08, Z = 0.5 }, Position = { X = 0, Y = 0.1, Z = -183.6 }, Color = "#A78BFA", Material = "Neon", Transparency = 0.25 },
+		{ Name = "Decor_GuidePractice", Role = "Decor", Shape = "Block", Size = { X = 3, Y = 0.08, Z = 0.5 }, Position = { X = 33, Y = 0.1, Z = -159.2 }, Color = "#F59E0B", Material = "Neon", Transparency = 0.25 },
 	},
 }
 
 Config.Lobby = Lobby
-Config.LobbyStageRoles = { "Platform", "Guard", "Trim", "Pillar", "Backdrop", "Light" }
+Config.LobbyStageRoles = {
+	"Floor",
+	"Tile",
+	"Step",
+	"Guard",
+	"Curb",
+	"Portal",
+	"PortalGlow",
+	"PortalPad",
+	"PortalSign",
+	"Gate",
+	"Sign",
+	"Tree",
+	"Crate",
+	"Skyline",
+	"Board",
+	"Decor",
+}
+Config.LobbySolidRoles = { "Floor", "Step", "Guard", "Curb" }
 Config.LobbyStageShapes = { "Block", "Cylinder" }
+
+-- ────────────────────────────────────────────────────────────────
+-- 5-3. 6단계 수정(v0.6.2): 로비 광장 조명 프리셋 (밝은 주간 하늘 ↔ 기존 아레나 조명)
+--   · MapService.setLobbyLighting(lobbyVisible)가 로비 상태면 Lobby, 매치(GRID)면 Match 값을 Lighting에 적용합니다.
+--   · 색은 { R, G, B } 0~1 숫자 표이며, Roblox Color3·Atmosphere 인스턴스는 MapService가 만듭니다.
+--   · Match 값은 default.project.json의 기존 Lighting 값(Brightness 2 · Ambient 0.35/0.39/0.47 ·
+--     OutdoorAmbient 0.5/0.55/0.62)을 그대로 옮겨 둔 것입니다.
+-- ────────────────────────────────────────────────────────────────
+
+type LightingPreset = {
+	Brightness: number,
+	ClockTime: number,
+	Ambient: { number },
+	OutdoorAmbient: { number },
+	FogColor: { number },
+	FogStart: number,
+	FogEnd: number,
+	GlobalShadows: boolean,
+	EnvironmentDiffuseScale: number,
+	EnvironmentSpecularScale: number,
+}
+
+type AtmosphereSpec = {
+	Density: number,
+	Offset: number,
+	Color: { number },
+	Decay: { number },
+	Glare: number,
+	Haze: number,
+}
+
+type LightingConfig = {
+	Lobby: LightingPreset,
+	Match: LightingPreset,
+	LobbyAtmosphere: AtmosphereSpec,
+}
+
+local Lighting: LightingConfig = {
+	-- 밝은 주간 광장: 맑은 파란 하늘 · 부드러운 햇살(ClockTime 14) · 밝고 푸른 그림자
+	Lobby = {
+		Brightness = 3,
+		ClockTime = 14,
+		Ambient = { 0.62, 0.74, 0.9 },
+		OutdoorAmbient = { 0.74, 0.84, 0.97 },
+		FogColor = { 0.66, 0.81, 0.97 },
+		FogStart = 140,
+		FogEnd = 900,
+		GlobalShadows = true,
+		EnvironmentDiffuseScale = 0.65,
+		EnvironmentSpecularScale = 0.35,
+	},
+	-- 기존 GRID 아레나 조명 (default.project.json 값 유지)
+	Match = {
+		Brightness = 2,
+		ClockTime = 14,
+		Ambient = { 0.35, 0.39, 0.47 },
+		OutdoorAmbient = { 0.5, 0.55, 0.62 },
+		FogColor = { 0.72, 0.76, 0.84 },
+		FogStart = 0,
+		FogEnd = 100000,
+		GlobalShadows = true,
+		EnvironmentDiffuseScale = 0,
+		EnvironmentSpecularScale = 0,
+	},
+	-- 로비에서만 켜는 대기 원근감(Atmosphere) — 매치 중에는 제거합니다.
+	LobbyAtmosphere = {
+		Density = 0.3,
+		Offset = 0.1,
+		Color = { 0.66, 0.84, 1 },
+		Decay = { 0.42, 0.55, 0.78 },
+		Glare = 0.15,
+		Haze = 1.5,
+	},
+}
+
+Config.Lighting = Lighting
+
+-- ────────────────────────────────────────────────────────────────
+-- 5-4. 6단계 수정(v0.6.2): 로비 광장 조회 도우미 (순수 계산 — Roblox 인스턴스 없음)
+-- ────────────────────────────────────────────────────────────────
+
+-- 모드 id로 로비 포탈 설정을 찾습니다(없으면 nil).
+function Config.getLobbyPortal(modeId: string): LobbyPortalSpec?
+	for _, portal in Config.Lobby.Portals do
+		if portal.ModeId == modeId then
+			return portal
+		end
+	end
+	return nil
+end
+
+-- 월드 좌표가 어느 포탈 발판(반경 안 + 높이 범위) 안이면 그 모드 id를, 아니면 nil을 돌려줍니다.
+-- 포탈 진입은 "모드 선택"에만 쓰입니다(매치 자동 시작 아님).
+function Config.findLobbyPortal(x: number, y: number, z: number): string?
+	if type(x) ~= "number" or type(y) ~= "number" or type(z) ~= "number" then
+		return nil
+	end
+	if x ~= x or y ~= y or z ~= z then
+		return nil
+	end
+	for _, portal in Config.Lobby.Portals do
+		local dx = x - portal.PadPosition.X
+		local dz = z - portal.PadPosition.Z
+		if (dx * dx + dz * dz) <= (portal.TriggerRadius * portal.TriggerRadius) then
+			local bottom = portal.PadPosition.Y - 1.5
+			local top = portal.PadPosition.Y + portal.TriggerHeight
+			if y >= bottom and y <= top then
+				return portal.ModeId
+			end
+		end
+	end
+	return nil
+end
 
 -- ────────────────────────────────────────────────────────────────
 -- 6. UI · 입력 기본 설정 (모바일 우선)
@@ -1142,6 +1454,23 @@ type UIConfig = {
 	KillFeedWidth: number,
 	StatusWidth: number,
 	NoticeWidth: number,
+	-- 6단계 수정(v0.6.2): 광장형 로비 오버레이(슬림 아이콘 열 · 상태 카드 · 게임 시작 버튼 · 전적 팝업)
+	LobbyRailColor: string,
+	LobbyRailTextColor: string,
+	LobbyStatusCardColor: string,
+	LobbyPlayButtonColor: string,
+	LobbyPlayButtonTextColor: string,
+	LobbyCancelColor: string,
+	LobbyBoardHeaderColor: string,
+	LobbyIconButtonWidth: number,
+	LobbyIconButtonHeight: number,
+	LobbyIconGap: number,
+	LobbyStatusCardWidth: number,
+	LobbyStatusCardHeight: number,
+	LobbyPlayButtonWidth: number,
+	LobbyPlayButtonHeight: number,
+	LobbyRecordsWidth: number,
+	LobbyRecordsHeight: number,
 }
 
 local UI: UIConfig = {
@@ -1204,6 +1533,24 @@ local UI: UIConfig = {
 	KillFeedWidth = 220, -- 킬 피드 한 줄 너비(px) — 무기 칩 아래·에너지 바 오른쪽과 겹치지 않음
 	StatusWidth = 260, -- 하단 중앙 상태 문구 너비(px) — 모바일 공격 버튼과 겹치지 않음
 	NoticeWidth = 420, -- 알림 문구 너비(px)
+
+	-- 6단계 수정(v0.6.2): 광장형 로비 오버레이 — 가운데 3D 광장을 가리지 않는 슬림 UI
+	LobbyRailColor = "#0F172A", -- 왼쪽 아이콘 열 버튼 바탕(다크 라운드)
+	LobbyRailTextColor = "#F8FAFC", -- 아이콘 열 글자
+	LobbyStatusCardColor = "#0F172A", -- 좌하단 상태/알림 카드 바탕
+	LobbyPlayButtonColor = "#F59E0B", -- 우하단 ▶ 게임 시작 버튼(노란/앰버)
+	LobbyPlayButtonTextColor = "#0F172A", -- ▶ 게임 시작 글자(짙은 남색)
+	LobbyCancelColor = "#DC2626", -- 참여 중일 때 참여 취소 버튼(빨강)
+	LobbyBoardHeaderColor = "#FDE047", -- 3D 현황판 헤더(노란 왕관 헤더)
+	LobbyIconButtonWidth = 78,
+	LobbyIconButtonHeight = 42,
+	LobbyIconGap = 6,
+	LobbyStatusCardWidth = 236,
+	LobbyStatusCardHeight = 62,
+	LobbyPlayButtonWidth = 150, -- 667×375에서도 로비 점프 버튼과 겹치지 않는 폭
+	LobbyPlayButtonHeight = 54,
+	LobbyRecordsWidth = 380,
+	LobbyRecordsHeight = 250,
 }
 
 Config.UI = UI
@@ -1305,6 +1652,105 @@ function Config.computeEnergyHudLayout(viewportWidth: number, viewportHeight: nu
 		return { Width = math.min(desired, maxWidth), BottomOffset = lift, Placement = "BottomCenterAboveControls" }
 	end
 	return { Width = math.max(60, gapWidth), BottomOffset = safe, Placement = "BottomCenter" }
+end
+
+type LobbyLayoutRect = {
+	ScaleX: number, -- UDim2.Position.X.Scale
+	OffsetX: number, -- UDim2.Position.X.Offset (UIScale 적용 전 기준 px)
+	ScaleY: number,
+	OffsetY: number,
+	AnchorX: number, -- AnchorPoint.X
+	AnchorY: number,
+	Width: number, -- Size.X.Offset
+	Height: number, -- Size.Y.Offset
+}
+
+type LobbyLayout = {
+	Scale: number,
+	Portrait: boolean, -- 세로 화면 여부 (W < H)
+	LeftRail: LobbyLayoutRect, -- 왼쪽 세로 슬림 아이콘 열 (연습장 · 전적 · 사운드)
+	StatusCard: LobbyLayoutRect, -- 좌하단 상태/알림 카드 (참고 이미지의 공지 위치)
+	PlayButton: LobbyLayoutRect, -- 우하단 ▶ 게임 시작 / 참여 취소 버튼
+	Records: LobbyLayoutRect, -- 전적 팝업 (화면 중앙)
+	ButtonWidth: number,
+	ButtonHeight: number,
+	ButtonGap: number,
+}
+
+-- 6단계 수정(v0.6.2): 광장형 로비 오버레이(왼쪽 아이콘 열 · 좌하단 상태 카드 · 우하단 게임 시작 버튼 · 전적 팝업)의
+--   화면 배치를 화면 크기·터치 여부·UIScale에 맞춰 계산합니다.
+--   · 로비의 터치 조이스틱·점프 버튼은 화면 하단 중앙(InputController 로비 배치: 좌하단·우하단 여백 safe+4)에 있으므로
+--     상태 카드(좌하단)와 게임 시작 버튼(우하단)이 그 바깥쪽에 나란히 서고, 좁은 가로 화면에서도 서로 겹치지 않습니다.
+--   · 세로 화면(W < H)에서는 조이스틱·점프 버튼 위로 상태 카드와 게임 시작 버튼을 올려(같은 x 위치) 겹침을 없앨니다.
+function Config.computeLobbyLayout(viewportWidth: number, viewportHeight: number, touchEnabled: boolean, uiScale: number): LobbyLayout
+	local ui = UI
+	local safe = ui.SafeAreaPadding
+	local scale = if uiScale > 0 and uiScale == uiScale then uiScale else 1
+	local widthBase = viewportWidth / scale
+	local portrait = viewportWidth < viewportHeight
+	local margin = safe
+	local bottomMargin = safe + 4
+
+	local railWidth = ui.LobbyIconButtonWidth
+	local railHeight = ui.LobbyIconButtonHeight * 3 + ui.LobbyIconGap * 2
+
+	local playOffsetY = -bottomMargin
+	local statusOffsetY = -bottomMargin
+	if portrait and touchEnabled then
+		-- 세로 화면: 하단 중앙 터치 버튼(조이스틱 지름 112 · 점프 버튼) 위로 올립니다.
+		playOffsetY = -(bottomMargin + ui.JoystickRadius * 2 + 10)
+		statusOffsetY = -(bottomMargin + ui.JoystickRadius * 2 + 10)
+	end
+
+	local recordsWidth = math.min(ui.LobbyRecordsWidth, math.max(160, widthBase - margin * 2))
+
+	return {
+		Scale = scale,
+		Portrait = portrait,
+		LeftRail = {
+			ScaleX = 0,
+			OffsetX = margin,
+			ScaleY = 0.5,
+			OffsetY = -safe,
+			AnchorX = 0,
+			AnchorY = 0.5,
+			Width = railWidth,
+			Height = railHeight,
+		},
+		StatusCard = {
+			ScaleX = 0,
+			OffsetX = margin,
+			ScaleY = 1,
+			OffsetY = statusOffsetY,
+			AnchorX = 0,
+			AnchorY = 1,
+			Width = ui.LobbyStatusCardWidth,
+			Height = ui.LobbyStatusCardHeight,
+		},
+		PlayButton = {
+			ScaleX = 1,
+			OffsetX = -margin,
+			ScaleY = 1,
+			OffsetY = playOffsetY,
+			AnchorX = 1,
+			AnchorY = 1,
+			Width = ui.LobbyPlayButtonWidth,
+			Height = ui.LobbyPlayButtonHeight,
+		},
+		Records = {
+			ScaleX = 0.5,
+			OffsetX = 0,
+			ScaleY = 0.5,
+			OffsetY = 0,
+			AnchorX = 0.5,
+			AnchorY = 0.5,
+			Width = recordsWidth,
+			Height = ui.LobbyRecordsHeight,
+		},
+		ButtonWidth = ui.LobbyIconButtonWidth,
+		ButtonHeight = ui.LobbyIconButtonHeight,
+		ButtonGap = ui.LobbyIconGap,
+	}
 end
 
 type DesktopInput = {
@@ -1849,6 +2295,21 @@ function Config.validate(): (boolean, { string })
 	check(isPositive(UI.StatusWidth) and UI.StatusWidth <= 300, "UI.StatusWidth는 300 이하여야 합니다.")
 	check(isPositive(UI.NoticeWidth) and UI.NoticeWidth <= 480, "UI.NoticeWidth는 480 이하여야 합니다.")
 
+	-- 6단계 수정(v0.6.2): 광장형 로비 오버레이 UI
+	checkHexColor(issues, "UI.LobbyRailColor", UI.LobbyRailColor)
+	checkHexColor(issues, "UI.LobbyRailTextColor", UI.LobbyRailTextColor)
+	checkHexColor(issues, "UI.LobbyStatusCardColor", UI.LobbyStatusCardColor)
+	checkHexColor(issues, "UI.LobbyPlayButtonColor", UI.LobbyPlayButtonColor)
+	checkHexColor(issues, "UI.LobbyPlayButtonTextColor", UI.LobbyPlayButtonTextColor)
+	checkHexColor(issues, "UI.LobbyCancelColor", UI.LobbyCancelColor)
+	checkHexColor(issues, "UI.LobbyBoardHeaderColor", UI.LobbyBoardHeaderColor)
+	check(UI.LobbyIconButtonWidth >= 64 and UI.LobbyIconButtonHeight >= 36, "로비 왼쪽 아이콘 버튼은 64×36px 이상이어야 합니다.")
+	check(UI.LobbyIconGap >= 0, "UI.LobbyIconGap은 0 이상이어야 합니다.")
+	check(UI.LobbyStatusCardWidth >= 180 and UI.LobbyStatusCardHeight >= 48, "로비 상태 카드 크기가 너무 작습니다.")
+	check(UI.LobbyPlayButtonWidth >= 120 and UI.LobbyPlayButtonHeight >= 44, "▶ 게임 시작 버튼이 너무 작습니다(터치 최소 44px).")
+	check(UI.LobbyRecordsWidth >= 240 and UI.LobbyRecordsHeight >= 160, "전적 팝업 크기가 너무 작습니다.")
+	check(UI.LobbyPlayButtonColor ~= UI.LobbyCancelColor, "게임 시작 버튼과 참여 취소 버튼 색이 구분됩니다.")
+
 	-- 6단계: 매치 파트 예산·스폰 색
 	check(isPositive(Match.MaxGridTotalParts) and Match.MaxGridTotalParts >= 50 and Match.MaxGridTotalParts <= 90, "Match.MaxGridTotalParts는 50~90 사이여야 합니다(모바일 파트 예산).")
 	check(#Match.SpawnPadColors >= 2, "Match.SpawnPadColors는 2개 이상이어야 합니다.")
@@ -1918,23 +2379,78 @@ function Config.validate(): (boolean, { string })
 	check(Effects.HitFlashDuration > 0 and Effects.HitFlashTransparency >= 0 and Effects.HitFlashTransparency <= 1, "피격 플래시 설정이 올바르지 않습니다.")
 	checkHexColor(issues, "Effects.HitFlashColor", Effects.HitFlashColor)
 
-	-- 6단계: 로비 3D 전시 무대 (Config.Lobby)
+	-- 6단계 수정(v0.6.2): 로비 광장 (Config.Lobby) — 밝은 주간 3D 광장형 허브
 	check(type(Lobby) == "table", "Config.Lobby 설정이 있어야 합니다.")
-	check(isPositive(Lobby.PlatformRadius) and Lobby.PlatformRadius >= 8, "Lobby.PlatformRadius는 8 이상이어야 합니다.")
-	check(#Lobby.Spots >= 8 and #Lobby.Spots <= Lobby.MaxPlayersDisplayed, "Lobby.Spots는 8곳(최대 표시 인원)이어야 합니다.")
+	check(isPositive(Lobby.Size.X) and isPositive(Lobby.Size.Z) and Lobby.Size.X >= 80 and Lobby.Size.Z >= 60, "로비 광장은 80×60 studs 이상이어야 합니다.")
+	check(Lobby.Center.Y == 0, "로비 광장 바닥 높이(Lobby.Center.Y)는 0이어야 합니다.")
+	local lobbyDefaultMap: MapSpec? = Maps[Config.DefaultMap]
+	if lobbyDefaultMap ~= nil then
+		check((Lobby.Center.Z + Lobby.Size.Z / 2) < -(lobbyDefaultMap.Size.Z / 2), "로비 광장은 GRID 경기장 밖(북쪽)에 있어야 합니다.")
+	end
+	check(#Lobby.Spots == 8 and #Lobby.Spots <= Lobby.MaxPlayersDisplayed, "Lobby.Spots는 8곳(최대 표시 인원)이어야 합니다.")
 	local spotKeys: { [string]: boolean } = {}
+	local lobbyHalfX = Lobby.Size.X / 2
+	local lobbyHalfZ = Lobby.Size.Z / 2
 	for index, spot in Lobby.Spots do
-		local distance = math.sqrt(spot.X * spot.X + spot.Z * spot.Z)
-		check(distance <= Lobby.PlatformRadius - 1.5, "Lobby.Spots[" .. tostring(index) .. "]가 무대 원판 안이어야 합니다.")
+		check(math.abs(spot.X) <= lobbyHalfX - 2 and math.abs(spot.Z) <= lobbyHalfZ - 2, "Lobby.Spots[" .. tostring(index) .. "]가 광장 안이어야 합니다.")
 		local key = tostring(spot.X) .. "," .. tostring(spot.Z)
 		check(not spotKeys[key], "Lobby.Spots 자리가 중복됩니다.")
 		spotKeys[key] = true
 	end
-	check(Lobby.CameraPosition.Z ~= Lobby.CameraLookAt.Z and Lobby.CameraPosition.Y > Lobby.Center.Y, "로비 카메라가 무대를 바라보는 위치여야 합니다.")
-	check(#Lobby.StageParts >= 5 and #Lobby.StageParts <= Lobby.MaxStageParts, "로비 무대 파트 수는 5~" .. tostring(Lobby.MaxStageParts) .. "개여야 합니다.")
+	check(Lobby.PortalTriggerInterval > 0 and Lobby.PortalTriggerInterval <= 0.5, "Lobby.PortalTriggerInterval은 0~0.5초여야 합니다.")
+	check(Lobby.PortalSelectCooldown >= 0.2 and Lobby.PortalSelectCooldown <= 3, "Lobby.PortalSelectCooldown은 0.2~3초여야 합니다.")
+	check(Lobby.PortalSelectedTransparency < Lobby.PortalIdleTransparency and Lobby.PortalSelectedTransparency >= 0, "선택된 포탈이 더 밝아야 합니다(투명도가 더 낮아야 함).")
+	check(Lobby.PadSelectedTransparency < Lobby.PadIdleTransparency and Lobby.PadSelectedTransparency >= 0, "선택된 포탈 발판이 더 밝아야 합니다.")
+	check(Lobby.PortalSelectedLightBrightness > Lobby.PortalIdleLightBrightness and Lobby.PortalIdleLightBrightness > 0, "선택된 포탈 조명이 더 밝아야 합니다.")
+	check(Lobby.BoardTopCount >= 1 and Lobby.BoardTopCount <= 8, "Lobby.BoardTopCount는 1~8이어야 합니다.")
+	check(#Lobby.BoardTitle > 0 and #Lobby.BoardEmptyWaitingText > 0 and #Lobby.BoardEmptyRecordsText > 0 and #Lobby.SignTitle > 0, "현황판·간판 문구가 비어 있습니다.")
+	checkHexColor(issues, "Lobby.LightColor", Lobby.LightColor)
+
+	-- 포탈 4종 (FFA · Duel · Duo · Practice — 모든 모드 선택 가능)
+	check(#Lobby.Portals == 4 and #Lobby.Portals == #Config.ModeOrder, "로비 포탈은 4종(모든 게임 모드)이어야 합니다.")
+	local portalByMode: { [string]: LobbyPortalSpec } = {}
+	for _, portal in Lobby.Portals do
+		check(Config.getMode(portal.ModeId) ~= nil, "로비 포탈 모드 id가 Config.Modes에 없습니다: " .. tostring(portal.ModeId))
+		check(portalByMode[portal.ModeId] == nil, "로비 포탈 모드가 중복됩니다: " .. tostring(portal.ModeId))
+		portalByMode[portal.ModeId] = portal
+		check(#portal.Title > 0 and #portal.Code > 0 and #portal.Tagline > 0, "로비 포탈 " .. tostring(portal.ModeId) .. ": 이름·코드·설명이 비어 있습니다.")
+		checkHexColor(issues, "로비 포탈 " .. tostring(portal.ModeId) .. " Color", portal.Color)
+		check(isPositive(portal.TriggerRadius) and portal.TriggerRadius <= 6, "로비 포탈 " .. tostring(portal.ModeId) .. ": TriggerRadius는 0~6이어야 합니다.")
+		check(portal.TriggerHeight >= 2 and portal.TriggerHeight <= 12, "로비 포탈 " .. tostring(portal.ModeId) .. ": TriggerHeight는 2~12여야 합니다.")
+		local pdx = portal.PadPosition.X - Lobby.Center.X
+		local pdz = portal.PadPosition.Z - Lobby.Center.Z
+		check(math.abs(pdx) + portal.TriggerRadius <= lobbyHalfX - 1 and math.abs(pdz) + portal.TriggerRadius <= lobbyHalfZ - 1, "로비 포탈 " .. tostring(portal.ModeId) .. ": 발판이 광장 안에 있어야 합니다.")
+		check(portal.PadPosition.Y >= Lobby.Center.Y and portal.PadPosition.Y <= Lobby.Center.Y + 4, "로비 포탈 " .. tostring(portal.ModeId) .. ": 발판 높이가 광장 바닥 범위를 벗어났습니다.")
+		-- 다른 포탈 발판과 겹치지 않고, 스폰 자리와도 떨어져 있어야 합니다.
+		for _, other in Lobby.Portals do
+			if other.ModeId ~= portal.ModeId then
+				local ox = portal.PadPosition.X - other.PadPosition.X
+				local oz = portal.PadPosition.Z - other.PadPosition.Z
+				local need = portal.TriggerRadius + other.TriggerRadius + 2
+				check((ox * ox + oz * oz) > need * need, "로비 포탈 " .. tostring(portal.ModeId) .. " 발판이 " .. tostring(other.ModeId) .. "와 너무 가깝습니다.")
+			end
+		end
+		for _, spot in Lobby.Spots do
+			local sx = (Lobby.Center.X + spot.X) - portal.PadPosition.X
+			local sz = (Lobby.Center.Z + spot.Z) - portal.PadPosition.Z
+			local need = portal.TriggerRadius + 2
+			check((sx * sx + sz * sz) > need * need, "스폰 자리가 로비 포탈 " .. tostring(portal.ModeId) .. " 발판 안에 있습니다.")
+		end
+	end
+	for _, modeId in Config.ModeOrder do
+		check(portalByMode[modeId] ~= nil, "게임 모드 " .. tostring(modeId) .. "의 로비 포탈이 필요합니다.")
+	end
+
+	-- 광장 구성 파트 (80~상한 · 역할·재질·색·범위 검사)
+	check(Lobby.MaxStageParts >= 80 and Lobby.MaxStageParts <= 110, "Lobby.MaxStageParts는 80~110이어야 합니다(모바일 파트 예산).")
+	check(#Lobby.StageParts >= 80 and #Lobby.StageParts <= Lobby.MaxStageParts, "로비 광장 파트 수는 80~" .. tostring(Lobby.MaxStageParts) .. "개여야 합니다(현재 " .. tostring(#Lobby.StageParts) .. "개).")
 	local validStageRoles: { [string]: boolean } = {}
 	for _, roleName in Config.LobbyStageRoles do
 		validStageRoles[roleName] = true
+	end
+	local solidRoleSet: { [string]: boolean } = {}
+	for _, roleName in Config.LobbySolidRoles do
+		solidRoleSet[roleName] = true
 	end
 	local validStageShapes: { [string]: boolean } = {}
 	for _, shapeName in Config.LobbyStageShapes do
@@ -1942,14 +2458,19 @@ function Config.validate(): (boolean, { string })
 	end
 	local stageRoleCounts: { [string]: number } = {}
 	local stageNames: { [string]: boolean } = {}
+	local portalGlowCounts: { [string]: number } = {}
+	local portalPadCounts: { [string]: number } = {}
+	local portalSignCounts: { [string]: number } = {}
+	local pulseSignCount = 0
+	local boardScreenCount = 0
 	for _, part in Lobby.StageParts do
-		check(#part.Name > 0 and not stageNames[part.Name], "로비 무대 파트 이름이 비었거나 중복됩니다: " .. tostring(part.Name))
+		check(#part.Name > 0 and not stageNames[part.Name], "로비 광장 파트 이름이 비었거나 중복됩니다: " .. tostring(part.Name))
 		stageNames[part.Name] = true
-		check(validStageRoles[part.Role] == true, "로비 무대 파트 " .. part.Name .. ": 알 수 없는 Role " .. tostring(part.Role))
-		check(validStageShapes[part.Shape] == true, "로비 무대 파트 " .. part.Name .. ": 알 수 없는 Shape " .. tostring(part.Shape))
+		check(validStageRoles[part.Role] == true, "로비 광장 파트 " .. part.Name .. ": 알 수 없는 Role " .. tostring(part.Role))
+		check(validStageShapes[part.Shape] == true, "로비 광장 파트 " .. part.Name .. ": 알 수 없는 Shape " .. tostring(part.Shape))
 		stageRoleCounts[part.Role] = (stageRoleCounts[part.Role] or 0) + 1
-		check(isPositive(part.Size.X) and isPositive(part.Size.Y) and isPositive(part.Size.Z), "로비 무대 파트 " .. part.Name .. ": Size는 양수여야 합니다.")
-		checkHexColor(issues, "로비 무대 파트 " .. part.Name .. " Color", part.Color)
+		check(isPositive(part.Size.X) and isPositive(part.Size.Y) and isPositive(part.Size.Z), "로비 광장 파트 " .. part.Name .. ": Size는 양수여야 합니다.")
+		checkHexColor(issues, "로비 광장 파트 " .. part.Name .. " Color", part.Color)
 		local validMaterial = false
 		for _, materialName in Config.MapMaterials do
 			if materialName == part.Material then
@@ -1957,21 +2478,121 @@ function Config.validate(): (boolean, { string })
 				break
 			end
 		end
-		check(validMaterial, "로비 무대 파트 " .. part.Name .. ": 허용되지 않은 Material " .. tostring(part.Material))
+		check(validMaterial, "로비 광장 파트 " .. part.Name .. ": 허용되지 않은 Material " .. tostring(part.Material))
 		if part.Transparency ~= nil then
-			check(part.Transparency >= 0 and part.Transparency <= 1, "로비 무대 파트 " .. part.Name .. ": Transparency는 0~1이어야 합니다.")
+			check(part.Transparency >= 0 and part.Transparency <= 1, "로비 광장 파트 " .. part.Name .. ": Transparency는 0~1이어야 합니다.")
+		end
+		if part.Rotation ~= nil then
+			check(part.Rotation.X == part.Rotation.X and part.Rotation.Y == part.Rotation.Y and part.Rotation.Z == part.Rotation.Z, "로비 광장 파트 " .. part.Name .. ": Rotation에 NaN이 있습니다.")
 		end
 		local dx = part.Position.X - Lobby.Center.X
 		local dz = part.Position.Z - Lobby.Center.Z
-		check(math.sqrt(dx * dx + dz * dz) <= Lobby.PlatformRadius + 20, "로비 무대 파트 " .. part.Name .. "가 무대 주변 범위를 벗어났습니다.")
-		-- Cylinder는 눕혀서 놓으므로(Size.X = 두께, Size.Y/Z = 지름) 세로 길이는 Size.X입니다.
+		-- Cylinder는 눕혀서 놓으므로(Size.X = 두께, Size.Y/Z = 지름) 세로 두께는 Size.X입니다.
 		local verticalThickness = if part.Shape == "Cylinder" then part.Size.X else part.Size.Y
-		check(part.Position.Y - verticalThickness / 2 >= Lobby.Center.Y - 1.5, "로비 무대 파트 " .. part.Name .. "가 무대 바닥 아래로 내려갔습니다.")
+		check(math.abs(dx) <= 110 and math.abs(dz) <= 100, "로비 광장 파트 " .. part.Name .. "가 광장 주변 범위(±110×±100)를 벗어났습니다.")
+		check(part.Position.Y - verticalThickness / 2 >= Lobby.Center.Y - 2.1, "로비 광장 파트 " .. part.Name .. "가 광장 바닥 아래로 내려갔습니다.")
+		check(part.Position.Y + verticalThickness / 2 <= 60, "로비 광장 파트 " .. part.Name .. "가 너무 높습니다.")
+		if solidRoleSet[part.Role] == true then
+			check(math.abs(dx) + part.Size.X / 2 <= lobbyHalfX + 1e-6 and math.abs(dz) + part.Size.Z / 2 <= lobbyHalfZ + 1e-6, "단단한 로비 파트 " .. part.Name .. "는 광장 바닥 안에 있어야 합니다.")
+		end
+		if part.Role == "PortalGlow" or part.Role == "PortalPad" or part.Role == "PortalSign" then
+			local portal: LobbyPortalSpec? = if part.PortalMode ~= nil then portalByMode[part.PortalMode] else nil
+			check(portal ~= nil, "로비 파트 " .. part.Name .. ": PortalMode가 올바른 포탈 모드가 아닙니다.")
+			if portal ~= nil then
+				if part.Role == "PortalGlow" then
+					portalGlowCounts[portal.ModeId] = (portalGlowCounts[portal.ModeId] or 0) + 1
+				elseif part.Role == "PortalPad" then
+					portalPadCounts[portal.ModeId] = (portalPadCounts[portal.ModeId] or 0) + 1
+					check(part.Shape == "Cylinder", "로비 파트 " .. part.Name .. ": 발판은 Cylinder여야 합니다.")
+					check(math.abs(part.Size.Y / 2 - portal.TriggerRadius) < 1e-3, "로비 파트 " .. part.Name .. ": 발판 지름 절반이 TriggerRadius와 같아야 합니다.")
+					check(math.abs(part.Position.X - portal.PadPosition.X) < 1e-3 and math.abs(part.Position.Z - portal.PadPosition.Z) < 1e-3, "로비 파트 " .. part.Name .. ": 발판 위치가 PadPosition과 달랐습니다.")
+				else
+					portalSignCounts[portal.ModeId] = (portalSignCounts[portal.ModeId] or 0) + 1
+					check(part.Surface == "PortalSign", "로비 파트 " .. part.Name .. ": PortalSign은 Surface=\"PortalSign\"이어야 합니다.")
+				end
+			end
+		end
+		if part.Surface == "Pulse" then
+			pulseSignCount += 1
+		elseif part.Surface == "Board" then
+			boardScreenCount += 1
+		end
 	end
-	check((stageRoleCounts["Platform"] or 0) >= 1, "로비 무대에 Platform 파트가 필요합니다.")
-	check((stageRoleCounts["Trim"] or 0) >= 1, "로비 무대에 발광 장식(Trim)이 필요합니다.")
-	check((stageRoleCounts["Light"] or 0) >= 1, "로비 무대에 조명(Light)이 필요합니다.")
-	check((stageRoleCounts["Guard"] or 0) >= 4, "로비 무대에 경계 가드(Guard) 4면이 필요합니다.")
+	for _, portal in Lobby.Portals do
+		check((portalGlowCounts[portal.ModeId] or 0) >= 1, "로비 포탈 " .. portal.ModeId .. ": 발광 패널(PortalGlow)이 필요합니다.")
+		check((portalPadCounts[portal.ModeId] or 0) >= 1, "로비 포탈 " .. portal.ModeId .. ": 발판(PortalPad)이 필요합니다.")
+		check((portalSignCounts[portal.ModeId] or 0) >= 1, "로비 포탈 " .. portal.ModeId .. ": 안내판(PortalSign)이 필요합니다.")
+	end
+	check(pulseSignCount == 1, "게이트 위 PULSE 간판(Surface=\"Pulse\")은 1개여야 합니다.")
+	check(boardScreenCount == 1, "3D 현황판 화면(Surface=\"Board\")은 1개여야 합니다.")
+	check((stageRoleCounts["Floor"] or 0) >= 1, "로비 광장 바닥(Floor)이 필요합니다.")
+	check((stageRoleCounts["Tile"] or 0) >= 3, "로비 광장 타일 포인트(Tile)가 3개 이상 필요합니다.")
+	check((stageRoleCounts["Step"] or 0) >= 2, "가운데 포탈 계단(Step)이 2개 이상 필요합니다.")
+	check((stageRoleCounts["Guard"] or 0) >= 4, "로비 광장 경계 가드(Guard) 4면이 필요합니다.")
+	check((stageRoleCounts["Curb"] or 0) >= 4, "로비 광장 화단 턱/난간(Curb) 4면이 필요합니다.")
+	check((stageRoleCounts["Portal"] or 0) >= 12, "로비 포탈 아치(Portal)가 4종 모두 필요합니다.")
+	check((stageRoleCounts["Gate"] or 0) >= 2, "가운데 석재 게이트(Gate)가 필요합니다.")
+	check((stageRoleCounts["Sign"] or 0) >= 1, "PULSE 간판(Sign)이 필요합니다.")
+	check((stageRoleCounts["Tree"] or 0) >= 18, "저폴리 나무 6그루(Tree 18파트)가 필요합니다.")
+	check((stageRoleCounts["Crate"] or 0) >= 6, "나무 상자(Crate)가 6개 이상 필요합니다.")
+	check((stageRoleCounts["Skyline"] or 0) >= 4, "원경 건물·타워(Skyline)가 4개 이상 필요합니다.")
+	check((stageRoleCounts["Board"] or 0) >= 1, "3D 현황판(Board)이 필요합니다.")
+	check((stageRoleCounts["Decor"] or 0) >= 3, "바닥 장식(Decor)이 필요합니다.")
+
+	-- 6단계 수정(v0.6.2): 조명 프리셋 (Config.Lighting) — 로비 주간 ↔ 매치 아레나
+	check(type(Config.Lighting) == "table", "Config.Lighting 설정이 있어야 합니다.")
+	local function checkLightingPreset(label: string, preset: any)
+		check(type(preset) == "table", label .. " 프리셋이 있어야 합니다.")
+		if type(preset) ~= "table" then
+			return
+		end
+		check(preset.ClockTime >= 0 and preset.ClockTime <= 24, label .. ".ClockTime은 0~24여야 합니다.")
+		check(preset.Brightness >= 0 and preset.Brightness <= 10, label .. ".Brightness는 0~10이어야 합니다.")
+		check(preset.FogStart >= 0 and preset.FogEnd > preset.FogStart, label .. " 안개 범위(FogStart < FogEnd)가 올바르지 않습니다.")
+		check(type(preset.GlobalShadows) == "boolean", label .. ".GlobalShadows는 boolean이어야 합니다.")
+		check(preset.EnvironmentDiffuseScale >= 0 and preset.EnvironmentDiffuseScale <= 1, label .. ".EnvironmentDiffuseScale은 0~1이어야 합니다.")
+		check(preset.EnvironmentSpecularScale >= 0 and preset.EnvironmentSpecularScale <= 1, label .. ".EnvironmentSpecularScale은 0~1이어야 합니다.")
+		for _, fieldName in { "Ambient", "OutdoorAmbient", "FogColor" } do
+			local colorValues: any = preset[fieldName]
+			local okColor = type(colorValues) == "table" and #colorValues == 3
+			if okColor then
+				for _, channel in colorValues do
+					if type(channel) ~= "number" or channel < 0 or channel > 1 then
+						okColor = false
+					end
+				end
+			end
+			check(okColor, label .. "." .. fieldName .. "은 0~1 숫자 3개여야 합니다.")
+		end
+	end
+	checkLightingPreset("Lighting.Lobby", Config.Lighting.Lobby)
+	checkLightingPreset("Lighting.Match", Config.Lighting.Match)
+	check(Config.Lighting.Lobby.Brightness > Config.Lighting.Match.Brightness, "로비 주간 조명은 아레나 조명보다 밝아야 합니다.")
+	check(
+		Config.Lighting.Lobby.Ambient[1] + Config.Lighting.Lobby.Ambient[2] + Config.Lighting.Lobby.Ambient[3]
+			> Config.Lighting.Match.Ambient[1] + Config.Lighting.Match.Ambient[2] + Config.Lighting.Match.Ambient[3],
+		"로비 주간 Ambient가 아레나보다 밝아야 합니다."
+	)
+	local lobbyAtmosphere: any = Config.Lighting.LobbyAtmosphere
+	check(type(lobbyAtmosphere) == "table", "Lighting.LobbyAtmosphere가 있어야 합니다.")
+	if type(lobbyAtmosphere) == "table" then
+		check(lobbyAtmosphere.Density >= 0 and lobbyAtmosphere.Density <= 1, "LobbyAtmosphere.Density는 0~1이어야 합니다.")
+		check(lobbyAtmosphere.Offset >= 0 and lobbyAtmosphere.Offset <= 1, "LobbyAtmosphere.Offset은 0~1이어야 합니다.")
+		check(lobbyAtmosphere.Glare >= 0 and lobbyAtmosphere.Glare <= 1, "LobbyAtmosphere.Glare는 0~1이어야 합니다.")
+		check(lobbyAtmosphere.Haze >= 0 and lobbyAtmosphere.Haze <= 4, "LobbyAtmosphere.Haze는 0~4여야 합니다.")
+		for _, fieldName in { "Color", "Decay" } do
+			local colorValues: any = lobbyAtmosphere[fieldName]
+			local okColor = type(colorValues) == "table" and #colorValues == 3
+			if okColor then
+				for _, channel in colorValues do
+					if type(channel) ~= "number" or channel < 0 or channel > 1 then
+						okColor = false
+					end
+				end
+			end
+			check(okColor, "LobbyAtmosphere." .. fieldName .. "은 0~1 숫자 3개여야 합니다.")
+		end
+	end
 
 	check(UI.TouchButtonSize >= 72, "공격 버튼을 포함한 터치 버튼은 72px 안팎이어야 합니다.")
 	check(isPositive(Config.Input.MaxActionsPerSecond), "Input.MaxActionsPerSecond는 양수여야 합니다.")
@@ -2060,7 +2681,7 @@ return Config
 
 local Constants = {}
 
-Constants.Version = "0.6.1-phase6"
+Constants.Version = "0.6.2-phase6"
 
 -- ────────────────────────────────────────────────────────────────
 -- Remote 이름
@@ -2209,7 +2830,10 @@ Constants.Attributes = {
 	RespawnRemaining = "Pulse_RespawnRemaining", -- 리스폰까지 남은 시간(초), 살아 있으면 0
 	MapPartRole = "Pulse_MapPartRole", -- GRID 맵 파트 역할 ("Boundary"|"Cover"|"SecondFloor"|"Ramp"|"Railing"|"Pillar"|"Barrier"|"Decor"|"Floor")
 	-- 6단계: 로비 3D 전시 무대
-	LobbyStageRole = "Pulse_LobbyStageRole", -- 로비 무대 파트 역할 ("Platform"|"Trim"|"Pillar"|"Backdrop"|"Light")
+	LobbyStageRole = "Pulse_LobbyStageRole", -- 로비 무대 파트 역할 ("Floor"|"Tile"|"Step"|"Guard"|"Curb"|"Portal"|"PortalGlow"|"PortalPad"|"PortalSign"|"Gate"|"Sign"|"Tree"|"Crate"|"Skyline"|"Board"|"Decor")
+	-- 6단계 수정(v0.6.2): 로비 광장 포탈(선택 강조)
+	LobbyPortalMode = "Pulse_LobbyPortalMode", -- 포탈 파트가 가리키는 모드 id ("FFA"|"Duel"|"Duo"|"Practice")
+	LobbyPortalSelected = "Pulse_LobbyPortalSelected", -- 지금 선택된 포탈인가(boolean · 발광 패널·발판에 붙음)
 }
 
 Constants.Tags = {
@@ -2231,6 +2855,8 @@ Constants.Tags = {
 	Barrier = "Pulse_Barrier", -- 통로 배리어 엄폐물
 	-- 6단계: 로비 3D 전시 무대
 	LobbyStage = "Pulse_LobbyStage", -- Workspace.PulseLobbyStage 폴더·파트
+	-- 6단계 수정(v0.6.2): 로비 광장 포탈 파트
+	LobbyPortal = "Pulse_LobbyPortal", -- 포탈 발광 패널·발판·안내판
 }
 
 -- ────────────────────────────────────────────────────────────────
@@ -2722,6 +3348,7 @@ export type MatchState = {
 	Scoreboard: { ScoreboardEntry }, -- 참가자별 점수판 (점수 내림차순)
 	Participants: { number }, -- 참가(PLAY) 중인 UserId 목록
 	Result: MatchResult?, -- Ended·Result 단계에서 결과
+	SessionRecords: { SessionRecord }?, -- 6.2: 서버 세션 누적 기록(연결된 플레이어 승·패·처치·사망 — 없으면 빈 표)
 }
 
 -- 에너지 서비스가 돌려주는 내부 상태 (서버 전용 · 3단계 확장)
@@ -2973,18 +3600,82 @@ export type LobbyStagePart = {
 	Material: string,
 	Transparency: number?,
 	Rotation: Vec3?,
+	PortalMode: string?,
+	Surface: string?,
+}
+
+export type LobbyPortalSpec = {
+	ModeId: string,
+	Title: string,
+	Code: string,
+	Tagline: string,
+	Color: string,
+	PadPosition: Vec3,
+	TriggerRadius: number,
+	TriggerHeight: number,
 }
 
 export type LobbyConfig = {
 	Center: Vec3,
-	PlatformRadius: number,
-	CameraPosition: Vec3,
-	CameraLookAt: Vec3,
+	Size: Vec3,
 	Spots: { LobbySpot },
 	MaxStageParts: number,
 	StageParts: { LobbyStagePart },
+	Portals: { LobbyPortalSpec },
+	PortalTriggerInterval: number,
+	PortalSelectCooldown: number,
+	PortalIdleTransparency: number,
+	PortalSelectedTransparency: number,
+	PadIdleTransparency: number,
+	PadSelectedTransparency: number,
+	PortalIdleLightBrightness: number,
+	PortalSelectedLightBrightness: number,
+	BoardTopCount: number,
+	BoardTitle: string,
+	BoardEmptyWaitingText: string,
+	BoardEmptyRecordsText: string,
+	SignTitle: string,
 	LightColor: string,
 	MaxPlayersDisplayed: number,
+}
+
+export type LightingPreset = {
+	Brightness: number,
+	ClockTime: number,
+	Ambient: { number },
+	OutdoorAmbient: { number },
+	FogColor: { number },
+	FogStart: number,
+	FogEnd: number,
+	GlobalShadows: boolean,
+	EnvironmentDiffuseScale: number,
+	EnvironmentSpecularScale: number,
+}
+
+export type AtmosphereSpec = {
+	Density: number,
+	Offset: number,
+	Color: { number },
+	Decay: { number },
+	Glare: number,
+	Haze: number,
+}
+
+export type LightingConfig = {
+	Lobby: LightingPreset,
+	Match: LightingPreset,
+	LobbyAtmosphere: AtmosphereSpec,
+}
+
+-- 6단계 수정(v0.6.2): 서버 세션 누적 기록 1명 (DataService 메모리 프로필 기준 · DataStore 실연동 없음)
+export type SessionRecord = {
+	userId: number,
+	displayName: string,
+	matches: number,
+	wins: number,
+	losses: number,
+	kills: number,
+	deaths: number,
 }
 
 return Types
@@ -3312,6 +4003,24 @@ local function buildMatchSignature(state: any): string
 				.. table.concat(state.Result.winnerUserIds or {}, ",")
 		)
 	end
+	-- 6.2: 세션 기록(전적)이 바뀔 때도 클라이언트 현황판·전적 팝업이 갱신되게 서명에 포함합니다.
+	if type(state.SessionRecords) == "table" then
+		for _, record in state.SessionRecords do
+			table.insert(
+				parts,
+				"S:"
+					.. tostring(record.userId)
+					.. ":"
+					.. tostring(record.wins)
+					.. ":"
+					.. tostring(record.matches)
+					.. ":"
+					.. tostring(record.kills)
+					.. ":"
+					.. tostring(record.deaths)
+			)
+		end
+	end
 	return table.concat(parts, "|")
 end
 
@@ -3319,6 +4028,10 @@ MatchService.onChanged(function(matchState: any)
 	local phase = matchState.Phase
 	local lobbyVisible = phase == "Idle" or phase == "Waiting" or phase == "Returning"
 	MapService.setLobbyStageVisible(lobbyVisible)
+	-- 6.2: 로비면 밝은 주간 조명, 매치면 기존 GRID 아레나 조명 (리스폰·로비 복귀 포함)
+	MapService.setLobbyLighting(lobbyVisible)
+	-- 6.2: 현재 선택된 모드의 포탈만 밝게 강조
+	MapService.setLobbyPortalSelected(matchState.ModeId)
 	local signature = buildMatchSignature(matchState)
 	if signature == lastMatchSignature then
 		return
@@ -3326,6 +4039,12 @@ MatchService.onChanged(function(matchState: any)
 	lastMatchSignature = signature
 	matchStateChanged:FireAllClients(matchState)
 end)
+
+-- 6.2: 서버 시작 상태 — 로비 조명·기본 모드 포탈 강조를 바로 맞춥니다.
+MapService.setLobbyLighting(true)
+MapService.setLobbyPortalSelected(MatchService.getModeId())
+-- 6.2: 현황판·전적 팝업용 서버 세션 누적 기록 공급자 (DataService 메모리 프로필 · DataStore 실연동 없음)
+MatchService.setSessionRecordsProvider(DataService.buildSessionRecords)
 
 -- 4단계: CombatService 피드백(공격자·방어자·피격자 개인) · 전체 방송(처치) · 상태 변경 알림
 CombatService.setFeedbackListener(function(player: Player, feedback: any)
@@ -5302,6 +6021,7 @@ return CombatService
 ]]
 
 local DataStoreService = game:GetService("DataStoreService")
+local Players = game:GetService("Players")
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Config = require(ReplicatedStorage.PulseShared.Config)
@@ -5474,6 +6194,33 @@ end
 -- 퇴장 시 메모리에서 정리합니다. (아직 저장하지 않음 — DataStore 실연동은 이번 단계 범위 밖)
 function DataService.releaseProfile(player: Player): ()
 	profiles[player.UserId] = nil
+end
+
+-- 6단계 수정(v0.6.2): 서버 세션 누적 기록 — 지금 이 서버에 접속한 플레이어들의 메모리 프로필 전적입니다.
+--   · DataStore 실연동 없이 이번 서버 세션에서 쌓인 값만 반환합니다(가짜 데이터 없음 — 아직 경기가 없으면 0).
+--   · 로비 3D 현황판(누적 처치·승 상위 5명)과 전적 팝업(승·패·처치·사망)이 이 값을 표시합니다.
+function DataService.buildSessionRecords(): { Types.SessionRecord }
+	local records: { Types.SessionRecord } = {}
+	for _, player in Players:GetPlayers() do
+		local profile: Types.ProfileData? = profiles[player.UserId]
+		local stats = if profile ~= nil then profile.Stats else nil
+		local matches = if stats ~= nil then stats.MatchesPlayed else 0
+		local wins = if stats ~= nil then stats.Wins else 0
+		local displayName: any = (player :: any).DisplayName
+		if type(displayName) ~= "string" or #displayName == 0 then
+			displayName = player.Name
+		end
+		table.insert(records, {
+			userId = player.UserId,
+			displayName = displayName,
+			matches = matches,
+			wins = wins,
+			losses = math.max(0, matches - wins),
+			kills = if stats ~= nil then stats.Kills else 0,
+			deaths = if stats ~= nil then stats.Deaths else 0,
+		})
+	end
+	return records
 end
 
 -- ────────────────────────────────────────────────────────────────
@@ -6342,11 +7089,12 @@ type ZoneEntry = {
 
 local zoneEntries: { [string]: ZoneEntry } = {}
 
--- 6단계: 로비 3D 전시 무대 — 파트별 원래 투명도·조명을 기억해 두고 로비 상태에 따라서만 보이게 합니다.
+-- 6단계: 로비 3D 전시 무대 — 파트별 원래 투명도·조명·안내판을 기억해 두고 로비 상태에 따라서만 보이게 합니다.
 type LobbyStageEntry = {
 	Part: BasePart,
 	BaseTransparency: number,
 	Light: PointLight?,
+	Surface: SurfaceGui?,
 }
 local lobbyStageEntries: { LobbyStageEntry } = {}
 local lobbyStageFolder: Folder? = nil
@@ -6539,12 +7287,137 @@ function MapService.buildGridMap(): number
 end
 
 -- ────────────────────────────────────────────────────────────────
--- 6단계: 로비 3D 전시 무대 (Workspace.PulseLobbyStage)
---   · Config.Lobby.StageParts로 무대 바닥·발광 링·조명 기둥·배경 패널을 만듭니다(GRID 밖 북쪽).
---   · 로비 상태(Idle/Waiting/Returning)일 때만 보이고, 경기 중에는 투명하게 숨깁니다.
-	--   · Platform(무대 원판·데크)과 Guard(경계 가드 4면)는 CanCollide=true라 캐릭터가 이 위를 걷고 뛰며,
-	--     데크 밖(GRID 방향 포함)으로 떨어지지 않습니다.
+-- 6단계 수정(v0.6.2): 로비 광장 (Workspace.PulseLobbyStage)
+--   · Config.Lobby.StageParts로 밝은 주간 3D 광장(바닥·타일·계단 플랫폼·석재 게이트·PULSE 간판·포탈 4종·
+--     나무 6·크레이트 7·원경 6·현황판·화단 턱·투명 경계 가드 4)을 만듭니다(GRID 경기장 밖 북쪽).
+--   · 단단한 파트(CanCollide=true)는 Config.LobbySolidRoles(Floor · Step · Guard · Curb)뿐이고,
+--     나머지 장식/원경은 CanCollide=false · CanQuery=false · CanTouch=false · CastShadow=false 입니다.
+--   · 로비 상태(Idle/Waiting/Returning)일 때만 보이고, 경기 중에는 투명하게 숨깁니다(안내판 SurfaceGui도 끔).
+--   · 포탈 발광 패널(PortalGlow)에는 PointLight를 달고, 선택된 모드의 포탈만 밝게 강조합니다
+--     (MapService.setLobbyPortalSelected). 포탈 발판(PortalPad)의 반지름이 Config.findLobbyPortal 판정 반경입니다.
+--   · 안내판(SurfaceGui)은 모두 +Z(Back) 면을 향해 부착합니다: 포탈 안내판 4 · PULSE 간판 1 · 현황판 1.
 -- ────────────────────────────────────────────────────────────────
+
+local LOBBY_SOLID_ROLES: { [string]: boolean } = {}
+for _, roleName in Config.LobbySolidRoles do
+	LOBBY_SOLID_ROLES[roleName] = true
+end
+
+type PortalEntry = {
+	GlowPart: BasePart?,
+	PadPart: BasePart?,
+	Light: PointLight?,
+}
+
+local portalEntries: { [string]: PortalEntry } = {}
+local selectedPortalMode: string? = nil
+
+-- 안내판 SurfaceGui를 만듭니다 (Face = Back → 파트의 +Z 면, 플레이어가 서는 남쪽을 향함).
+--   · "PortalSign": 모드 이름 + 짧은 설명 (Config.Lobby.Portals)
+--   · "Pulse": 게이트 위 PULSE 네온/볼드 간판
+--   · "Board": 3D 현황판 (헤더 ♛ 대기 현황 + 본문 — 본문은 클라이언트 LobbyController가 실제 데이터로 갱신)
+local function applySurfaceGui(surfaceKind: string, part: BasePart, partSpec: any, lobby: any): SurfaceGui
+	local sg = Instance.new("SurfaceGui")
+	if surfaceKind == "PortalSign" then
+		sg.Name = "PortalSignSurface"
+	elseif surfaceKind == "Pulse" then
+		sg.Name = "PulseSignSurface"
+	else
+		sg.Name = "BoardSurface"
+	end
+	sg.Face = Enum.NormalId.Back
+	sg.AlwaysOnTop = false
+	sg.LightInfluence = 0.35
+	sg.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+	sg.ResetOnSpawn = false
+	sg.Parent = part
+
+	if surfaceKind == "PortalSign" then
+		local portal = Config.getLobbyPortal(tostring(partSpec.PortalMode))
+		sg.CanvasSize = Vector2.new(600, 140)
+		local title = Instance.new("TextLabel")
+		title.Name = "SignTitle"
+		title.BackgroundTransparency = 1
+		title.Position = UDim2.fromScale(0.04, 0.06)
+		title.Size = UDim2.fromScale(0.92, 0.52)
+		title.Font = Enum.Font.GothamBlack
+		title.TextScaled = true
+		title.TextColor3 = Color3.fromHex("#F8FAFC")
+		title.Text = if portal ~= nil then portal.Title .. "  ·  " .. portal.Code else tostring(partSpec.PortalMode)
+		title.Parent = sg
+		local titleStroke = Instance.new("UIStroke")
+		titleStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Contextual
+		titleStroke.Color = Color3.fromHex(if portal ~= nil then portal.Color else "#22D3EE")
+		titleStroke.Thickness = 3
+		titleStroke.Transparency = 0.15
+		titleStroke.Parent = title
+		local tagline = Instance.new("TextLabel")
+		tagline.Name = "SignTagline"
+		tagline.BackgroundTransparency = 1
+		tagline.Position = UDim2.fromScale(0.04, 0.62)
+		tagline.Size = UDim2.fromScale(0.92, 0.3)
+		tagline.Font = Enum.Font.GothamBold
+		tagline.TextScaled = true
+		tagline.TextColor3 = Color3.fromHex(if portal ~= nil then portal.Color else "#CBD5E1")
+		tagline.Text = if portal ~= nil then portal.Tagline else ""
+		tagline.Parent = sg
+	elseif surfaceKind == "Pulse" then
+		sg.CanvasSize = Vector2.new(800, 190)
+		local title = Instance.new("TextLabel")
+		title.Name = "PulseTitle"
+		title.BackgroundTransparency = 1
+		title.Position = UDim2.fromScale(0.02, 0.04)
+		title.Size = UDim2.fromScale(0.96, 0.92)
+		title.Font = Enum.Font.GothamBlack
+		title.TextScaled = true
+		title.TextColor3 = Color3.fromHex(Config.UI.EnergyColor)
+		title.Text = lobby.SignTitle
+		title.Parent = sg
+		local stroke = Instance.new("UIStroke")
+		stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Contextual
+		stroke.Color = Color3.fromHex(Config.UI.LobbySelectedColor)
+		stroke.Thickness = 5
+		stroke.Transparency = 0.1
+		stroke.Parent = title
+	else
+		sg.CanvasSize = Vector2.new(640, 470)
+		local header = Instance.new("TextLabel")
+		header.Name = "BoardHeader"
+		header.BackgroundTransparency = 1
+		header.Position = UDim2.fromScale(0.05, 0.035)
+		header.Size = UDim2.fromScale(0.9, 0.14)
+		header.Font = Enum.Font.GothamBlack
+		header.TextScaled = true
+		header.TextXAlignment = Enum.TextXAlignment.Left
+		header.TextColor3 = Color3.fromHex(Config.UI.LobbyBoardHeaderColor)
+		header.Text = "♛ " .. lobby.BoardTitle
+		header.Parent = sg
+		local divider = Instance.new("Frame")
+		divider.Name = "BoardDivider"
+		divider.Position = UDim2.fromScale(0.05, 0.19)
+		divider.Size = UDim2.fromScale(0.9, 0.014)
+		divider.BackgroundColor3 = Color3.fromHex(Config.UI.LobbyBoardHeaderColor)
+		divider.BackgroundTransparency = 0.35
+		divider.BorderSizePixel = 0
+		divider.Parent = sg
+		local body = Instance.new("TextLabel")
+		body.Name = "BoardBody"
+		body.BackgroundTransparency = 1
+		body.Position = UDim2.fromScale(0.06, 0.22)
+		body.Size = UDim2.fromScale(0.88, 0.74)
+		body.Font = Enum.Font.GothamBold
+		body.TextSize = 26
+		body.TextWrapped = true
+		body.RichText = true
+		body.TextXAlignment = Enum.TextXAlignment.Left
+		body.TextYAlignment = Enum.TextYAlignment.Top
+		body.TextColor3 = Color3.fromHex(Config.UI.TextColor)
+		body.Text = lobby.BoardEmptyWaitingText .. "\n\n" .. lobby.BoardEmptyRecordsText
+		body.Parent = sg
+	end
+	return sg
+end
+
 function MapService.buildLobbyStage(): number
 	local lobby = Config.Lobby
 	local existing = Workspace:FindFirstChild(LOBBY_STAGE_FOLDER_NAME)
@@ -6552,6 +7425,7 @@ function MapService.buildLobbyStage(): number
 		existing:Destroy()
 	end
 	lobbyStageEntries = {}
+	portalEntries = {}
 
 	local folder = Instance.new("Folder")
 	folder.Name = LOBBY_STAGE_FOLDER_NAME
@@ -6560,26 +7434,34 @@ function MapService.buildLobbyStage(): number
 	lobbyStageFolder = folder
 
 	local created = 0
+	local solidCount = 0
+	local roleCounts: { [string]: number } = {}
 	for _, partSpec in lobby.StageParts do
 		local part = Instance.new("Part")
 		part.Name = partSpec.Name
 		part.Anchored = true
-		-- 6단계 수정: Platform(무대 원판·로비 데크)과 Guard(경계 가드)는 캐릭터가 밟고 부딪히는 단단한 파트입니다.
-		local solid = partSpec.Role == "Platform" or partSpec.Role == "Guard"
+		-- 단단한 파트(Floor·Step·Guard·Curb)만 충돌합니다. 장식·원경은 판정/그림자에 영향 없음.
+		local solid = LOBBY_SOLID_ROLES[partSpec.Role] == true
 		part.CanCollide = solid
 		if not solid then
 			part.CanTouch = false
 			part.CanQuery = false
 			part.CastShadow = false
 		end
+		part.Size = Vector3.new(partSpec.Size.X, partSpec.Size.Y, partSpec.Size.Z)
+		local position = Vector3.new(partSpec.Position.X, partSpec.Position.Y, partSpec.Position.Z)
 		if partSpec.Shape == "Cylinder" then
+			-- Cylinder는 눕혀서 놓습니다(Size.X = 두께, Size.Y/Z = 지름).
 			part.Shape = Enum.PartType.Cylinder
-			part.Size = Vector3.new(partSpec.Size.X, partSpec.Size.Y, partSpec.Size.Z)
-			local position = Vector3.new(partSpec.Position.X, partSpec.Position.Y, partSpec.Position.Z)
 			part.CFrame = CFrame.Angles(0, 0, math.rad(90)) + position
+		elseif partSpec.Rotation ~= nil then
+			part.CFrame = CFrame.Angles(
+				math.rad(partSpec.Rotation.X),
+				math.rad(partSpec.Rotation.Y),
+				math.rad(partSpec.Rotation.Z)
+			) + position
 		else
-			part.Size = Vector3.new(partSpec.Size.X, partSpec.Size.Y, partSpec.Size.Z)
-			part.Position = Vector3.new(partSpec.Position.X, partSpec.Position.Y, partSpec.Position.Z)
+			part.Position = position
 		end
 		part.Color = Color3.fromHex(partSpec.Color)
 		part.Material = MATERIALS[partSpec.Material] or Enum.Material.SmoothPlastic
@@ -6589,54 +7471,85 @@ function MapService.buildLobbyStage(): number
 		part.Parent = folder
 		part:SetAttribute(Constants.Attributes.LobbyStageRole, partSpec.Role)
 		CollectionService:AddTag(part, Constants.Tags.LobbyStage)
+		roleCounts[partSpec.Role] = (roleCounts[partSpec.Role] or 0) + 1
+		if solid then
+			solidCount += 1
+		end
 
+		-- 포탈 발광 패널(PortalGlow)에는 PointLight를 답니다 — 선택되면 밝아집니다.
 		local light: PointLight? = nil
-		if partSpec.Role == "Light" then
+		if partSpec.Role == "PortalGlow" then
 			local pointLight = Instance.new("PointLight")
-			pointLight.Name = "StageLight"
-			pointLight.Color = Color3.fromHex(lobby.LightColor)
-			pointLight.Range = 22
-			pointLight.Brightness = 1.1
+			pointLight.Name = "PortalLight"
+			pointLight.Color = Color3.fromHex(partSpec.Color)
+			pointLight.Range = 18
+			pointLight.Brightness = lobby.PortalIdleLightBrightness
 			pointLight.Enabled = true
 			pointLight.Parent = part
 			light = pointLight
+		end
+
+		if partSpec.PortalMode ~= nil then
+			part:SetAttribute(Constants.Attributes.LobbyPortalMode, partSpec.PortalMode)
+			CollectionService:AddTag(part, Constants.Tags.LobbyPortal)
+			local portalModeId: string = partSpec.PortalMode
+			local entry: PortalEntry = portalEntries[portalModeId] or { GlowPart = nil, PadPart = nil, Light = nil }
+			portalEntries[portalModeId] = entry
+			if partSpec.Role == "PortalGlow" then
+				entry.GlowPart = part
+				entry.Light = light
+			elseif partSpec.Role == "PortalPad" then
+				entry.PadPart = part
+			end
+		end
+
+		local surface: SurfaceGui? = nil
+		if partSpec.Surface ~= nil then
+			surface = applySurfaceGui(partSpec.Surface, part, partSpec, lobby)
 		end
 
 		table.insert(lobbyStageEntries, {
 			Part = part,
 			BaseTransparency = part.Transparency,
 			Light = light,
+			Surface = surface,
 		})
 		created += 1
 	end
 
-	-- 무대 위 은은한 중심 조명 1개 (파트 추가 없이 PointLight만)
-	local centerLight = Instance.new("PointLight")
-	centerLight.Name = "StageAmbientLight"
-	centerLight.Color = Color3.fromHex(lobby.LightColor)
-	centerLight.Range = 30
-	centerLight.Brightness = 0.9
-	centerLight.Enabled = true
-	local anchor = Instance.new("Part")
-	anchor.Name = "LobbyStage_AmbientAnchor"
-	anchor.Anchored = true
-	anchor.CanCollide = false
-	anchor.CanTouch = false
-	anchor.CanQuery = false
-	anchor.CastShadow = false
-	anchor.Transparency = 1
-	anchor.Size = Vector3.new(1, 1, 1)
-	anchor.Position = Vector3.new(lobby.Center.X, lobby.Center.Y + 10, lobby.Center.Z)
-	anchor.Parent = folder
-	centerLight.Parent = anchor
-table.insert(lobbyStageEntries, { Part = anchor, BaseTransparency = 1, Light = centerLight })
-
+	selectedPortalMode = nil
 	lobbyStageVisible = true
 	MapService.setLobbyStageVisible(true)
+	MapService.setLobbyPortalSelected(Config.DefaultMode)
+
 	print(
-		"[PulseServer] MapService: 로비 3D 전시 무대 생성 — 파트 "
+		"[PulseServer] MapService: 로비 광장 생성 — 파트 "
 			.. tostring(created)
-			.. "개 + 조명 5개 (무대 중심 "
+			.. "개(단단함 "
+			.. tostring(solidCount)
+			.. " · 바닥 "
+			.. tostring(roleCounts["Floor"] or 0)
+			.. " · 포탈 아치 "
+			.. tostring(roleCounts["Portal"] or 0)
+			.. " · 포탈 발광 "
+			.. tostring(roleCounts["PortalGlow"] or 0)
+			.. " · 발판 "
+			.. tostring(roleCounts["PortalPad"] or 0)
+			.. " · 안내판 "
+			.. tostring(roleCounts["PortalSign"] or 0)
+			.. " · 게이트 "
+			.. tostring(roleCounts["Gate"] or 0)
+			.. " · 나무 "
+			.. tostring(roleCounts["Tree"] or 0)
+			.. " · 크레이트 "
+			.. tostring(roleCounts["Crate"] or 0)
+			.. " · 원경 "
+			.. tostring(roleCounts["Skyline"] or 0)
+			.. " · 현황판 "
+			.. tostring(roleCounts["Board"] or 0)
+			.. " · 타일/장식 "
+			.. tostring((roleCounts["Tile"] or 0) + (roleCounts["Decor"] or 0))
+			.. ") + SurfaceGui 안내판 (광장 중심 "
 			.. tostring(lobby.Center.X)
 			.. ", "
 			.. tostring(lobby.Center.Y)
@@ -6649,21 +7562,111 @@ table.insert(lobbyStageEntries, { Part = anchor, BaseTransparency = 1, Light = c
 	return created
 end
 
--- 로비 무대 보이기/숨기기 (로비 상태에서만 보임). 파트를 다시 만들지 않고 투명도·조명만 바꿉니다.
+-- 로비 광장 보이기/숨기기 (로비 상태에서만 보임). 파트를 다시 만들지 않고 투명도·조명·안내판만 바꿉니다.
 function MapService.setLobbyStageVisible(visible: boolean): ()
 	lobbyStageVisible = visible
 	for _, entry in lobbyStageEntries do
 		local part = entry.Part
-		if visible then
-			part.Transparency = entry.BaseTransparency
-		else
-			part.Transparency = 1
-		end
+		part.Transparency = if visible then entry.BaseTransparency else 1
 		local light = entry.Light
 		if light ~= nil then
 			light.Enabled = visible
 		end
+		local surface = entry.Surface
+		if surface ~= nil then
+			surface.Enabled = visible
+		end
 	end
+	if visible and selectedPortalMode ~= nil then
+		-- 숨겼다 보일 때도 선택된 포탈 강조를 다시 적용합니다.
+		MapService.setLobbyPortalSelected(selectedPortalMode)
+	end
+end
+
+-- 6.2: 선택된 모드의 포탈만 밝게 강조합니다(발광 패널·발판 투명도 ↓, PointLight 밝기 ↑, 속성 LobbyPortalSelected).
+--   · 포탈 진입(걷기)은 이 선택 상태만 바꿉니다 — 매치 자동 시작 없음.
+function MapService.setLobbyPortalSelected(modeId: string?): boolean
+	local lobby = Config.Lobby
+	selectedPortalMode = modeId
+	for portalMode, entry in portalEntries do
+		local selected = portalMode == modeId
+		local glowPart = entry.GlowPart
+		if glowPart ~= nil then
+			glowPart.Transparency = if selected then lobby.PortalSelectedTransparency else lobby.PortalIdleTransparency
+			glowPart:SetAttribute(Constants.Attributes.LobbyPortalSelected, selected)
+		end
+		local padPart = entry.PadPart
+		if padPart ~= nil then
+			padPart.Transparency = if selected then lobby.PadSelectedTransparency else lobby.PadIdleTransparency
+			padPart:SetAttribute(Constants.Attributes.LobbyPortalSelected, selected)
+		end
+		local light = entry.Light
+		if light ~= nil then
+			light.Brightness = if selected then lobby.PortalSelectedLightBrightness else lobby.PortalIdleLightBrightness
+		end
+	end
+	return modeId ~= nil
+end
+
+function MapService.getSelectedLobbyPortal(): string?
+	return selectedPortalMode
+end
+
+-- 6.2: 로비(밝은 주간 하늘·햇살 + 대기 원근감) ↔ 매치(기존 GRID 아레나 조명) 전환.
+--   · Lighting 서비스가 없는 환경(테스트 스텁 등)에서는 pcall로 조용히 건너뜁니다.
+--   · 로비에서는 Atmosphere(PulseLobbyAtmosphere)를 만들어 켜고, 매치에서는 제거합니다.
+function MapService.setLobbyLighting(lobbyVisible: boolean): boolean
+	local okService, lighting = pcall(function()
+		return game:GetService("Lighting")
+	end)
+	if not okService or lighting == nil then
+		return false
+	end
+	local preset = if lobbyVisible then Config.Lighting.Lobby else Config.Lighting.Match
+	local applied = pcall(function()
+		lighting.Brightness = preset.Brightness
+		lighting.ClockTime = preset.ClockTime
+		lighting.Ambient = Color3.new(preset.Ambient[1], preset.Ambient[2], preset.Ambient[3])
+		lighting.OutdoorAmbient = Color3.new(preset.OutdoorAmbient[1], preset.OutdoorAmbient[2], preset.OutdoorAmbient[3])
+		lighting.FogColor = Color3.new(preset.FogColor[1], preset.FogColor[2], preset.FogColor[3])
+		lighting.FogStart = preset.FogStart
+		lighting.FogEnd = preset.FogEnd
+		lighting.GlobalShadows = preset.GlobalShadows
+		lighting.EnvironmentDiffuseScale = preset.EnvironmentDiffuseScale
+		lighting.EnvironmentSpecularScale = preset.EnvironmentSpecularScale
+	end)
+	if lobbyVisible then
+		local atmosphereSpec = Config.Lighting.LobbyAtmosphere
+		pcall(function()
+			local existingAtmosphere = lighting:FindFirstChild("PulseLobbyAtmosphere")
+			local atmosphere: Atmosphere
+			if existingAtmosphere ~= nil and existingAtmosphere:IsA("Atmosphere") then
+				atmosphere = existingAtmosphere
+			else
+				if existingAtmosphere ~= nil then
+					existingAtmosphere:Destroy()
+				end
+				local created = Instance.new("Atmosphere")
+				created.Name = "PulseLobbyAtmosphere"
+				created.Parent = lighting
+				atmosphere = created
+			end
+			atmosphere.Density = atmosphereSpec.Density
+			atmosphere.Offset = atmosphereSpec.Offset
+			atmosphere.Color = Color3.new(atmosphereSpec.Color[1], atmosphereSpec.Color[2], atmosphereSpec.Color[3])
+			atmosphere.Decay = Color3.new(atmosphereSpec.Decay[1], atmosphereSpec.Decay[2], atmosphereSpec.Decay[3])
+			atmosphere.Glare = atmosphereSpec.Glare
+			atmosphere.Haze = atmosphereSpec.Haze
+		end)
+	else
+		pcall(function()
+			local atmosphere = lighting:FindFirstChild("PulseLobbyAtmosphere")
+			if atmosphere ~= nil then
+				atmosphere:Destroy()
+			end
+		end)
+	end
+	return applied
 end
 
 function MapService.isLobbyStageVisible(): boolean
@@ -6674,7 +7677,7 @@ function MapService.getLobbyStageFolder(): Folder?
 	return lobbyStageFolder
 end
 
--- 로비에서 플레이어가 설 자리를 UserId로 배번해 돌려줍니다(무대 위 8자리).
+-- 로비에서 플레이어가 설 자리를 UserId로 배번해 돌려줍니다(6.2: 광장 남쪽 스폰 자리 8곳 — 포탈을 바라보는 방향).
 function MapService.getLobbySpawnPoint(player: Player): Types.SpawnPointSpec?
 	local lobby = Config.Lobby
 	local spots = lobby.Spots
@@ -7166,6 +8169,8 @@ export type LobbyHook = () -> ()
 export type PositionProvider = (player: Player) -> Vector3?
 export type ResultRecorder = (player: Player, result: Types.MatchResult, entry: Types.ScoreboardEntry, won: boolean) -> ()
 export type SummaryProvider = () -> { [number]: any }
+-- 6단계 수정(v0.6.2): 서버 세션 누적 기록(DataService 메모리 프로필) 공급자 · 없으면 빈 표
+export type SessionRecordsProvider = () -> { Types.SessionRecord }
 
 type DisconnectedInfo = {
 	TeamId: Types.TeamId,
@@ -7213,6 +8218,7 @@ local currentResult: Types.MatchResult? = nil
 local listeners: { Listener } = {}
 local resultListeners: { ResultListener } = {}
 local summaryProvider: SummaryProvider? = nil
+local sessionRecordsProvider: SessionRecordsProvider? = nil
 
 -- init.server가 연결하는 Roblox 동작 훅 (테스트에서는 비어 있어도 동작)
 local prepareHook: PrepareHook? = nil
@@ -7371,6 +8377,15 @@ local function snapshot(): Types.MatchState
 		table.insert(participantIds, userId)
 	end
 	local includeResult = phase == "Ended" or phase == "Result"
+	-- 6단계 수정(v0.6.2): 현황판·전적 팝업용 서버 세션 기록(실제 메모리 프로필만 · 없으면 빈 표)
+	local sessionRecords: { Types.SessionRecord } = {}
+	local recordsProvider = sessionRecordsProvider
+	if recordsProvider ~= nil then
+		local ok, result = pcall(recordsProvider)
+		if ok and type(result) == "table" then
+			sessionRecords = result :: { Types.SessionRecord }
+		end
+	end
 	return {
 		Phase = phase,
 		ModeId = modeId :: Types.GameModeId,
@@ -7388,6 +8403,7 @@ local function snapshot(): Types.MatchState
 		Scoreboard = buildScoreboard(),
 		Participants = participantIds,
 		Result = if includeResult then currentResult else nil,
+		SessionRecords = sessionRecords,
 	}
 end
 
@@ -8579,6 +9595,11 @@ end
 
 function MatchService.setSummaryProvider(provider: SummaryProvider?): ()
 	summaryProvider = provider
+end
+
+-- 6단계 수정(v0.6.2): 서버 세션 누적 기록 공급자(init.server가 DataService.buildSessionRecords를 연결)
+function MatchService.setSessionRecordsProvider(provider: SessionRecordsProvider?): ()
+	sessionRecordsProvider = provider
 end
 
 function MatchService.getSummary(): { [number]: any }?
@@ -10076,6 +11097,9 @@ InputController.setLobbyLayout(initialPolicy.LobbyVisible)
 InputController.setEnabled(initialPolicy.MovementEnabled)
 LobbyController.setVisible(initialPolicy.LobbyVisible)
 CameraController.ensureFollow()
+-- 6.2: 로비(광장)일 때만 포탈 발판 판정을 돌립니다(0.2초 간격).
+local lobbyVisibleNow = initialPolicy.LobbyVisible
+local portalPollAccumulator = 0
 
 -- ────────────────────────────── 4) 서버 → 클라이언트 반영 ──────────────────────────────
 
@@ -10358,6 +11382,7 @@ local function applyMatchState(matchState: any): ()
 	--   · Starting/Countdown: HUD 표시, 입력 잠금(서버 이동 고정) · InProgress: 이동·전투 입력 허용
 	--   · Ended/Result: 결과 화면, 입력 차단
 	local policy = Config.getPhaseUiPolicy(phase)
+	lobbyVisibleNow = policy.LobbyVisible
 	LobbyController.setVisible(policy.LobbyVisible)
 	HudController.setVisible(policy.HudVisible)
 	InputController.setVisible(policy.InputVisible)
@@ -10646,7 +11671,20 @@ HudController.setMatchInfo("PULSE v" .. Config.Version .. " · 6단계 GRID · �
 
 -- ────────────────────────────── 6) 매 프레임 HUD 상태 갱신 ──────────────────────────────
 
-RunService.RenderStepped:Connect(function()
+RunService.RenderStepped:Connect(function(deltaSeconds: number)
+	-- 6.2: 광장 로비에서는 0.2초 간격으로 포탈 발판 안에 들어왔는지 확인해 그 모드만 선택합니다.
+	--   (매치 자동 시작 없음 — 실제 참가는 ▶ 게임 시작 버튼만)
+	portalPollAccumulator += deltaSeconds
+	if portalPollAccumulator >= Config.Lobby.PortalTriggerInterval then
+		portalPollAccumulator = 0
+		if lobbyVisibleNow and localPlayer ~= nil and localPlayer.Character ~= nil then
+			local portalRoot = localPlayer.Character:FindFirstChild("HumanoidRootPart")
+			if portalRoot ~= nil and portalRoot:IsA("BasePart") then
+				LobbyController.pollPortal((portalRoot :: BasePart).Position, os.clock())
+			end
+		end
+	end
+
 	-- 5단계: 매치 HUD(남은 시간 · 점수)와 카운트다운을 서버 스냅샷 + 경과 시간으로 갱신 (표시 전용)
 	if currentMatchState ~= nil then
 		local snapshotPhase = currentMatchState.Phase
@@ -14248,19 +15286,17 @@ local function onFrame(_deltaSeconds: number): ()
 	end
 end
 
--- 6단계 수정(v0.6.1): 터치 버튼 배치 — 일반(전투)은 원래 자리, 로비는 로비 패널(760×380) 사이 가운데 아래 여백.
+-- 6단계 수정(v0.6.1): 터치 버튼 배치 — 일반(전투)은 원래 자리, 로비는 화면 하단 중앙.
+-- 6.2(v0.6.2): 광장 로비는 전체 화면 3D이므로 로비 루트(760×380) 기준을 없애고,
+--   로비에서도 항상 화면 하단 중앙(bottomInset = safe + 4)에 조이스틱·점프 버튼을 둡니다.
+--   좌하단 상태 카드 · 우하단 ▶ 게임 시작 버튼 · 왼쪽 아이콘 열 사이의 빈 자리입니다.
 local function applyTouchLayout(): ()
 	local ui = Config.UI
 	local safe = ui.SafeAreaPadding
 	local base = joystickBase
 	local jump = jumpButton
 	if lobbyLayout then
-		local camera = Workspace.CurrentCamera
-		local viewport = if camera ~= nil then camera.ViewportSize else Vector2.new(800, 420)
-		local scale = math.max(0.1, currentTouchScale)
-		local baseHeight = viewport.Y / scale
-		-- 로비 루트(760×380)가 화면 중앙일 때 그 아래쪽과 같은 높이로 맞춥니다(800×420에서 20px).
-		local bottomInset = math.max(safe + 4, (baseHeight - 380) / 2)
+		local bottomInset = safe + 4
 		if base ~= nil then
 			base.AnchorPoint = Vector2.new(0, 1)
 			base.Position = UDim2.new(0.5, -6, 1, -bottomInset)
@@ -14808,20 +15844,26 @@ return InputController
 --[[
 	PULSE · LobbyController (Client / StarterPlayerScripts.PulseClient.LobbyController)
 	────────────────────────────────────────────────────────────────────────
-	6단계: 로비 화면을 "미래형 에너지 아레나" 감성으로 개편했습니다.
+	6단계 수정(v0.6.2-phase6): 로비를 "밝은 주간 3D 광장형 허브"로 재디자인했습니다.
 
-	화면 구성 (루트 760×380 · 모바일 가로 800×420에 여백 20)
-	  · 왼쪽 패널(348×380) : PULSE 로고(UIStroke + 펄스 라인 장식) · 모드 2×2 선택 · 선택 모드 설명 ·
-	    피드백 · 강조된 PLAY 버튼(펄스 링 모션) · 연습장 · 참여 취소
-	  · 오른쪽 열(164×380): 대기 중 인원 수·이름 목록(최대 8명) · 카운트다운 · 안내
-	  · 가운데 빈 영역     : 로비 3D 전시 무대(발광 플랫폼·데크 위를 자유롭게 걷는 캐릭터)가 보이는 자리
-	    — 로비 카메라는 CameraController가 플레이어를 3인칭으로 추적합니다(고정 카메라 없음).
+	화면 구성 (최대한 가벼운 오버레이 — 가운데 3D 광장을 가리지 않습니다)
+	  · 왼쪽 세로 슬림 아이콘 열 (다크 라운드 버튼 3개): 연습장(Practice 빠른 선택) · 전적(세션 기록 팝업) · 사운드(음소거 토글)
+	  · 좌하단 슬림 상태 카드: PULSE · 대기 인원 · 현재 선택 모드와 설명 · 카운트다운/대기 문구 · 피드백
+	  · 우하단 노란/앰버 "▶ 게임 시작" 버튼 (참여 중이면 빨간 "참여 취소" 버튼으로 전환)
+	  · 전적 팝업(숨김 기본 · 화면 중앙): 현재 서버 세션의 승·패·처치·사망 (닫기 버튼 포함)
+	  · 상단 가운데 큰 패널 없음 — PULSE 로고는 3D 게이트 위 간판(Workspace.PulseLobbyStage)이 보여 줍니다.
+	  · 가짜 상점·보상·젬/재화 바·가짜 랭킹 없음. 모든 값은 서버 스냅샷(MatchStateChanged · GetMatchState)의 실제 데이터입니다.
+
+	포탈 진입 동작 (init.client가 0.2초 간격으로 pollPortal 호출)
+	  · 플레이어가 포탈 발판(Config.findLobbyPortal) 안에 들어오면 그 모드만 선택(SelectMode)합니다.
+	    — 매치 자동 시작 없음. 실제 참가는 "▶ 게임 시작" 버튼으로만 합니다.
+	  · 선택이 바뀌면 서버(MatchService.setMode)가 모드를 바꾸고, 3D 포탈 강조(MapService.setLobbyPortalSelected)와
+	    이 화면의 상태 카드·3D 현황판이 함께 갱신됩니다.
 
 	원칙
-	  · 화면의 모든 값은 서버 스냅샷(MatchStateChanged · GetMatchState)만 표시합니다.
 	  · 버튼은 LobbyRequest(SelectMode · Play · Leave)로 의도만 보냅니다(서버 LobbyService가 검증).
-	  · 캐릭터를 로비 무대에 세우는 것도 서버(init.server.lua lobbySpawnFor → MapService.getLobbySpawnPoint)가 합니다.
-	  · ViewportSize가 바뀌면 UIScale(0.9~1.25)로 맞춥니다. 버튼 높이 42~60px로 손가락으로 누르기 쉽게 유지.
+	  · 배치는 Config.computeLobbyLayout이 계산하며(800×420 · 844×390 · 667×375 · 390×844 · 1280×720),
+	    로비 터치 조이스틱·점프 버튼(하단 중앙)과 겹치지 않습니다.
 ]]--
 
 local Players = game:GetService("Players")
@@ -14833,6 +15875,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Config = require(ReplicatedStorage.PulseShared.Config)
 local Constants = require(ReplicatedStorage.PulseShared.Constants)
 local Types = require(ReplicatedStorage.PulseShared.Types)
+local SoundService = require(script.Parent.SoundService)
 
 local LobbyController = {}
 
@@ -14847,31 +15890,34 @@ local onButtonClick: (() -> ())? = nil
 
 local screenGui: ScreenGui? = nil
 local uiScale: UIScale? = nil
+local leftRail: Frame? = nil
+local statusCard: Frame? = nil
+local recordsPanel: Frame? = nil
 local titleLabel: TextLabel? = nil
-local subtitleLabel: TextLabel? = nil
-local selectedDescLabel: TextLabel? = nil
 local waitingHeaderLabel: TextLabel? = nil
-local waitingCountLabel: TextLabel? = nil
-local namesLabel: TextLabel? = nil
+local modeInfoLabel: TextLabel? = nil
 local countdownLabel: TextLabel? = nil
 local feedbackLabel: TextLabel? = nil
-local modeInfoLabel: TextLabel? = nil
+local recordsBodyLabel: TextLabel? = nil
 local playButton: TextButton? = nil
-local _practiceButton: TextButton? = nil
-local cancelButton: TextButton? = nil
-local pulseRing: Frame? = nil
-local pulseStroke: UIStroke? = nil
-local _pulseDot: Frame? = nil
-local pulseRingTween: Tween? = nil
-local pulseDotTween: Tween? = nil
-local modeButtons: { [string]: TextButton } = {}
-local modeStrokes: { [string]: UIStroke } = {}
+local practiceButton: TextButton? = nil
+local recordsButton: TextButton? = nil
+local soundButton: TextButton? = nil
+local _recordsCloseButton: TextButton? = nil
+local playGlowStroke: UIStroke? = nil
+local playGlowTween: Tween? = nil
 local viewportConnection: RBXScriptConnection? = nil
 
 local selectedMode: string = Config.DefaultMode
 local localParticipant = false
 local visible = false
 local waitingStatusText = ""
+local displayCountdownSeconds: number? = nil
+local recordsOpen = false
+local lastState: any = nil
+local lastLocalUserId: number = 0
+local lastPortalRequestAt: number = -math.huge
+local lastBoardText: string = ""
 
 -- ────────────────────────────────────────────────────────────────
 -- 내부 도우미
@@ -14909,11 +15955,10 @@ local function computeResponsiveScale(): number
 	return base * factor
 end
 
-local function refreshScale(): ()
-	local scale = uiScale
-	if scale ~= nil then
-		scale.Scale = computeResponsiveScale()
-	end
+local function applyRect(obj: GuiObject, r: any): ()
+	obj.AnchorPoint = Vector2.new(r.AnchorX, r.AnchorY)
+	obj.Position = UDim2.new(r.ScaleX, r.OffsetX, r.ScaleY, r.OffsetY)
+	obj.Size = UDim2.fromOffset(r.Width, r.Height)
 end
 
 local function makeLabel(
@@ -14936,13 +15981,6 @@ local function makeLabel(
 	label.Text = ""
 	label.Parent = parent
 	return label
-end
-
-local function rangeText(spec: Types.ModeSpec): string
-	if spec.MinPlayers == spec.MaxPlayers then
-		return tostring(spec.MinPlayers) .. "명"
-	end
-	return tostring(spec.MinPlayers) .. "~" .. tostring(spec.MaxPlayers) .. "명"
 end
 
 local function escapeRichText(text: string): string
@@ -14976,172 +16014,349 @@ local function setFeedback(text: string): ()
 	end
 end
 
-local function refreshModeButtons(): ()
-	for modeId, button in modeButtons do
-		local stroke = modeStrokes[modeId]
-		if modeId == selectedMode then
-			button.BackgroundColor3 = Color3.fromHex(Config.UI.LobbySelectedColor)
-			button.TextColor3 = Color3.fromHex(Config.UI.PanelColor)
-			if stroke ~= nil then
-				stroke.Color = Color3.fromHex(Config.UI.TextColor)
-				stroke.Transparency = 0.25
-			end
-		else
-			button.BackgroundColor3 = Color3.fromHex(Config.UI.LobbyButtonSecondaryColor)
-			button.TextColor3 = Color3.fromHex(Config.UI.TextColor)
-			if stroke ~= nil then
-				stroke.Color = Color3.fromHex(Config.UI.EnergyColor)
-				stroke.Transparency = 0.85
-			end
-		end
+local function portalDisplayName(modeId: string): string
+	local portal = Config.getLobbyPortal(modeId)
+	if portal ~= nil then
+		return portal.Title
+	end
+	local spec = Config.getMode(modeId)
+	if spec ~= nil then
+		return spec.DisplayName
+	end
+	return modeId
+end
+
+local function refreshModeDisplay(): ()
+	local info = modeInfoLabel
+	if info == nil then
+		return
+	end
+	local portal = Config.getLobbyPortal(selectedMode)
+	if portal ~= nil then
+		info.Text = portal.Title .. " — " .. portal.Tagline
+		return
 	end
 	local spec = Config.getMode(selectedMode)
-	local desc = selectedDescLabel
-	if desc ~= nil then
-		if spec ~= nil then
-			desc.Text = spec.DisplayName .. " — " .. spec.Description
-		else
-			desc.Text = ""
-		end
-	end
-	if subtitleLabel ~= nil and spec ~= nil then
-		if spec.IsPractice then
-			subtitleLabel.Text = "연습장 — 혼자 이동·무기·에너지를 자유롭게 연습"
-		else
-			subtitleLabel.Text = "모드를 고르고 PLAY — 목표 15점 · 3분 · 처치 1점"
-		end
-	end
-	local info = modeInfoLabel
-	if info ~= nil then
-		if spec ~= nil then
-			if spec.IsPractice then
-				info.Text = "자유 연습 · 시간·점수 제한 없음 · 리스폰 1초"
-			else
-				local minutes = math.floor(spec.TimeLimitSeconds / 60 + 0.5)
-				info.Text = "목표 " .. tostring(spec.ScoreLimit) .. "점 · " .. tostring(minutes) .. "분 · 처치 " .. tostring(spec.KillPoints) .. "점 · 리스폰 " .. tostring(spec.RespawnSeconds) .. "초"
-			end
-		else
-			info.Text = ""
-		end
+	if spec ~= nil then
+		info.Text = spec.DisplayName .. " — " .. spec.Description
+	else
+		info.Text = ""
 	end
 end
 
 local function refreshButtons(): ()
 	local play = playButton
-	local cancel = cancelButton
-	if play ~= nil then
-		play.Text = if localParticipant then "PLAY · 참가 중" else "PLAY"
-		if localParticipant then
-			play.BackgroundColor3 = Color3.fromHex(Config.UI.LobbyButtonSecondaryColor)
-			play.TextColor3 = Color3.fromHex(Config.UI.TextColor)
-		else
-			play.BackgroundColor3 = Color3.fromHex(Config.UI.LobbyButtonColor)
-			play.TextColor3 = Color3.fromHex(Config.UI.PanelColor)
-		end
-	end
-	if cancel ~= nil then
-		cancel.Visible = localParticipant
-	end
-end
-
--- PLAY 버튼 펄스 링 모션 (로비가 보이고 아직 참가 전일 때만 · 가볍게)
-local stopPulseRing: () -> ()
-
-local function startPulseRing(): ()
-	local ring = pulseRing
-	local stroke = pulseStroke
-	if ring == nil or stroke == nil then
+	if play == nil then
 		return
 	end
 	if localParticipant then
-		stopPulseRing()
+		play.Text = "참여 취소"
+		play.BackgroundColor3 = Color3.fromHex(Config.UI.LobbyCancelColor)
+		play.TextColor3 = Color3.fromHex(Config.UI.TextColor)
+		if playGlowStroke ~= nil then
+			playGlowStroke.Color = Color3.fromHex(Config.UI.LobbyCancelColor)
+		end
+	else
+		play.Text = "▶ 게임 시작"
+		play.BackgroundColor3 = Color3.fromHex(Config.UI.LobbyPlayButtonColor)
+		play.TextColor3 = Color3.fromHex(Config.UI.LobbyPlayButtonTextColor)
+		if playGlowStroke ~= nil then
+			playGlowStroke.Color = Color3.fromHex(Config.UI.TextColor)
+		end
+	end
+end
+
+local function refreshSoundButton(): ()
+	local button = soundButton
+	local muted = SoundService.isMuted()
+	if button ~= nil then
+		button.Text = if muted then "사운드 끔" else "사운드 켬"
+	end
+	if titleLabel ~= nil then
+		titleLabel.Text = Config.Lobby.SignTitle
+	end
+end
+
+local function refreshStatusLine(): ()
+	local label = countdownLabel
+	if label == nil then
 		return
 	end
-	if ring.Visible and pulseRingTween ~= nil then
-		-- 이미 펄스 링이 돌고 있으면 다시 만들지 않습니다.
+	if displayCountdownSeconds ~= nil then
+		local value = math.max(0, math.ceil(displayCountdownSeconds))
+		label.Text = "경기 시작까지 " .. tostring(value) .. "초"
 		return
 	end
-	if pulseRingTween ~= nil then
-		local previousTween = pulseRingTween
-		pcall(function()
-			previousTween:Cancel()
-		end)
-		pulseRingTween = nil
+	label.Text = waitingStatusText
+end
+
+-- 세션 기록(서버 세션 누적 · 실제 메모리 프로필) → 활동이 있는 사람만 추린 뒤 처치↓ · 승↓ · userId↑ 정렬
+local function collectSessionRecords(raw: any): { any }
+	local list: { any } = {}
+	if type(raw) ~= "table" then
+		return list
 	end
-	ring.Visible = true
-	ring.Size = UDim2.fromOffset(198, 66)
-	local ok = pcall(function()
-		local tween = TweenService:Create(
-			ring,
-			TweenInfo.new(0.9, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true),
-			{ Size = UDim2.fromOffset(206, 70) }
-		)
-		tween:Play()
-		pulseRingTween = tween
+	for _, record in raw do
+		if type(record) == "table" then
+			local matches = tonumber(record.matches) or 0
+			local wins = tonumber(record.wins) or 0
+			local kills = tonumber(record.kills) or 0
+			local deaths = tonumber(record.deaths) or 0
+			local losses = tonumber(record.losses) or math.max(0, matches - wins)
+			if matches > 0 or wins > 0 or kills > 0 or deaths > 0 then
+				table.insert(list, {
+					userId = tonumber(record.userId) or 0,
+					displayName = tostring(record.displayName or "플레이어"),
+					matches = matches,
+					wins = wins,
+					losses = losses,
+					kills = kills,
+					deaths = deaths,
+				})
+			end
+		end
+	end
+	table.sort(list, function(a: any, b: any): boolean
+		if a.kills ~= b.kills then
+			return a.kills > b.kills
+		end
+		if a.wins ~= b.wins then
+			return a.wins > b.wins
+		end
+		return a.userId < b.userId
 	end)
-	if not ok then
-		pulseRingTween = nil
+	return list
+end
+
+-- 3D 현황판 본문 문구 (SurfaceGui BoardBody) — 대기 중인 인원·이름·팀 색 + 세션 기록 상위 N명
+local function buildBoardBody(state: any, localUserId: number): string
+	local lobby = Config.Lobby
+	local headerColor = Config.UI.LobbyBoardHeaderColor
+	local lines: { string } = {}
+	local count = tonumber(state.PlayerCount) or 0
+	local maxPlayers = tonumber(state.MaxPlayers) or 0
+	table.insert(lines, '<font color="' .. headerColor .. '"><b>대기 중 ' .. tostring(count) .. ' / ' .. tostring(maxPlayers) .. '명</b></font>')
+
+	local waitingNames: { string } = {}
+	if type(state.Scoreboard) == "table" then
+		for _, entry in state.Scoreboard do
+			if #waitingNames >= lobby.MaxPlayersDisplayed then
+				break
+			end
+			if type(entry) == "table" then
+				local name = escapeRichText(tostring(entry.displayName))
+				local teamColor = "#E2E8F0"
+				if entry.teamId == "TeamA" then
+					teamColor = "#22D3EE"
+				elseif entry.teamId == "TeamB" then
+					teamColor = "#F59E0B"
+				end
+				local marker = if entry.userId == localUserId then "▶" else "●"
+				table.insert(waitingNames, '<font color="' .. teamColor .. '">' .. marker .. "</font> " .. name)
+			end
+		end
+	end
+	if #waitingNames == 0 then
+		table.insert(lines, '<font color="#94A3B8">' .. escapeRichText(lobby.BoardEmptyWaitingText) .. "</font>")
+	else
+		table.insert(lines, table.concat(waitingNames, "  "))
+	end
+
+	table.insert(lines, "")
+	local topRecords = collectSessionRecords(state.SessionRecords)
+	table.insert(lines, '<font color="' .. headerColor .. '"><b>세션 기록 TOP ' .. tostring(lobby.BoardTopCount) .. "</b></font>")
+	if #topRecords == 0 then
+		table.insert(lines, '<font color="#94A3B8">' .. escapeRichText(lobby.BoardEmptyRecordsText) .. "</font>")
+	else
+		for index, record in topRecords do
+			if index > lobby.BoardTopCount then
+				break
+			end
+			local name = escapeRichText(tostring(record.displayName))
+			local nameColor = if record.userId == localUserId then "#22D3EE" else "#F8FAFC"
+			table.insert(
+				lines,
+				string.format(
+					'%d. <font color="%s">%s</font>  처치 %d · 승 %d',
+					index,
+					nameColor,
+					name,
+					math.floor(record.kills + 0.5),
+					math.floor(record.wins + 0.5)
+				)
+			)
+		end
+	end
+	return table.concat(lines, "\n")
+end
+
+-- 3D 현황판(Workspace.PulseLobbyStage.LobbyBoard_Screen.BoardSurface.BoardBody)에 실제 데이터를 씁니다.
+local function updateBoardText(text: string): ()
+	if text == lastBoardText then
+		return
+	end
+	local lobbyFolder = Workspace:FindFirstChild("PulseLobbyStage")
+	if lobbyFolder == nil then
+		return
+	end
+	local screenPart = lobbyFolder:FindFirstChild("LobbyBoard_Screen")
+	if screenPart == nil then
+		return
+	end
+	local surface = screenPart:FindFirstChild("BoardSurface")
+	if surface == nil then
+		return
+	end
+	local body = surface:FindFirstChild("BoardBody")
+	if body ~= nil and body:IsA("TextLabel") then
+		(body :: TextLabel).Text = text
+		lastBoardText = text
 	end
 end
 
-stopPulseRing = function(): ()
-	if pulseRingTween ~= nil then
-		local previousTween = pulseRingTween
-		pcall(function()
-			previousTween:Cancel()
-		end)
-		pulseRingTween = nil
+-- 전적 팝업 본문 — 이 서버 세션의 플레이어별 승·패·처치·사망 (가짜 데이터 없음)
+local function buildRecordsBody(state: any, localUserId: number): string
+	local records = collectSessionRecords(state.SessionRecords)
+	if #records == 0 then
+		return '<font color="#94A3B8">' .. escapeRichText(Config.Lobby.BoardEmptyRecordsText) .. "</font>\n아직 끝난 경기가 없습니다. 경기가 끝나면 승·패·처치·사망이 여기에 표시됩니다."
 	end
-	local ring = pulseRing
-	if ring ~= nil then
-		ring.Visible = false
-		ring.Size = UDim2.fromOffset(198, 66)
+	local lines: { string } = {}
+	for _, record in records do
+		local name = escapeRichText(tostring(record.displayName))
+		local isLocal = record.userId == localUserId
+		local color = if isLocal then "#22D3EE" else "#E2E8F0"
+		local prefix = if isLocal then "▶ " else "● "
+		table.insert(
+			lines,
+			string.format(
+				'<font color="%s">%s%s</font>   승 %d · 패 %d · 처치 %d · 사망 %d',
+				color,
+				prefix,
+				name,
+				math.floor(record.wins + 0.5),
+				math.floor(record.losses + 0.5),
+				math.floor(record.kills + 0.5),
+				math.floor(record.deaths + 0.5)
+			)
+		)
+	end
+	return table.concat(lines, "\n")
+end
+
+local function refreshRecordsPanel(): ()
+	local panel = recordsPanel
+	if panel == nil then
+		return
+	end
+	panel.Visible = recordsOpen
+	local body = recordsBodyLabel
+	if body ~= nil and lastState ~= nil then
+		body.Text = buildRecordsBody(lastState, lastLocalUserId)
 	end
 end
 
-local function send(action: string, payload: { [string]: any }?): ()
+local function setRecordsOpen(open: boolean): ()
+	recordsOpen = open
+	refreshRecordsPanel()
+end
+
+local function refreshScale(): ()
+	local camera = Workspace.CurrentCamera
+	local viewport = if camera ~= nil then camera.ViewportSize else Vector2.new(1280, 720)
+	local touchEnabled = UserInputService.TouchEnabled == true
+	local s = computeResponsiveScale()
+	local scale = uiScale
+	if scale ~= nil then
+		scale.Scale = s
+	end
+	local layout = Config.computeLobbyLayout(viewport.X, viewport.Y, touchEnabled, s)
+	local rail = leftRail
+	if rail ~= nil then
+		applyRect(rail, layout.LeftRail)
+	end
+	local card = statusCard
+	if card ~= nil then
+		applyRect(card, layout.StatusCard)
+	end
+	local play = playButton
+	if play ~= nil then
+		applyRect(play, layout.PlayButton)
+	end
+	local panel = recordsPanel
+	if panel ~= nil then
+		applyRect(panel, layout.Records)
+	end
+	local practice = practiceButton
+	if practice ~= nil then
+		local step = layout.ButtonHeight + layout.ButtonGap
+		practice.Position = UDim2.fromOffset(0, 0)
+		practice.Size = UDim2.fromOffset(layout.ButtonWidth, layout.ButtonHeight)
+		local rec = recordsButton
+		if rec ~= nil then
+			rec.Position = UDim2.fromOffset(0, step)
+			rec.Size = UDim2.fromOffset(layout.ButtonWidth, layout.ButtonHeight)
+		end
+		local snd = soundButton
+		if snd ~= nil then
+			snd.Position = UDim2.fromOffset(0, step * 2)
+			snd.Size = UDim2.fromOffset(layout.ButtonWidth, layout.ButtonHeight)
+		end
+	end
+end
+
+local function send(action: string, payload: { [string]: any }?, optimisticText: string?): boolean
 	click()
 	local sender = sendLobbyRequest
 	if sender == nil then
-		return
+		return false
 	end
 	local ok, response = pcall(sender, action, payload)
 	if not ok or type(response) ~= "table" then
 		setFeedback("서버에 요청을 보내지 못했습니다.")
-		return
+		return false
 	end
 	if response.ok == true then
-		setFeedback("")
-	else
-		setFeedback(codeToMessage(tostring(response.code)))
+		setFeedback(if optimisticText ~= nil then optimisticText else "")
+		return true
+	end
+	setFeedback(codeToMessage(tostring(response.code)))
+	return false
+end
+
+local function startPlayGlow(): ()
+	local stroke = playGlowStroke
+	if stroke == nil then
+		return
+	end
+	if playGlowTween ~= nil then
+		return
+	end
+	local ok = pcall(function()
+		local tween = TweenService:Create(
+			stroke,
+			TweenInfo.new(1.1, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true),
+			{ Transparency = 0.15 }
+		)
+		tween:Play()
+		playGlowTween = tween
+	end)
+	if not ok then
+		playGlowTween = nil
 	end
 end
 
-local function buildNamesText(state: Types.MatchState, localUserId: number): string
-	local lines: { string } = {}
-	if type(state.Scoreboard) == "table" then
-		for _, entry in state.Scoreboard do
-			if #lines >= Config.Lobby.MaxPlayersDisplayed then
-				break
-			end
-			local name = escapeRichText(tostring(entry.displayName))
-			local teamSuffix = ""
-			if entry.teamId == "TeamA" then
-				teamSuffix = " <font color=\"#22D3EE\">A</font>"
-			elseif entry.teamId == "TeamB" then
-				teamSuffix = " <font color=\"#F59E0B\">B</font>"
-			end
-			if entry.userId == localUserId then
-				table.insert(lines, "<b><font color=\"#22D3EE\">▶ " .. name .. "</font></b>" .. teamSuffix)
-			else
-				table.insert(lines, name .. teamSuffix)
-			end
-		end
+local function stopPlayGlow(): ()
+	if playGlowTween ~= nil then
+		local tween = playGlowTween
+		playGlowTween = nil
+		pcall(function()
+			tween:Cancel()
+		end)
 	end
-	if #lines == 0 then
-		return "<font color=\"#94A3B8\">아직 참가자가 없습니다</font>"
+	local stroke = playGlowStroke
+	if stroke ~= nil then
+		stroke.Transparency = 0.45
 	end
-	return table.concat(lines, "\n")
 end
 
 -- ────────────────────────────────────────────────────────────────
@@ -15153,19 +16368,23 @@ function LobbyController.init(options: InitOptions?): ()
 		viewportConnection:Disconnect()
 		viewportConnection = nil
 	end
-	stopPulseRing()
+	stopPlayGlow()
 	if screenGui ~= nil then
 		screenGui:Destroy()
 		screenGui = nil
 	end
 	sendLobbyRequest = if options ~= nil then options.sendLobbyRequest else nil
 	onButtonClick = if options ~= nil then options.onButtonClick else nil
-	modeButtons = {}
-	modeStrokes = {}
 	selectedMode = Config.DefaultMode
 	localParticipant = false
 	visible = false
 	waitingStatusText = ""
+	displayCountdownSeconds = nil
+	recordsOpen = false
+	lastState = nil
+	lastLocalUserId = 0
+	lastPortalRequestAt = -math.huge
+	lastBoardText = ""
 
 	local player = Players.LocalPlayer
 	if player == nil then
@@ -15193,258 +16412,178 @@ function LobbyController.init(options: InitOptions?): ()
 	scale.Parent = gui
 	uiScale = scale
 
-	-- 루트 760×380 (투명 — 가운데는 3D 캐릭터 무대가 보입니다)
-	local root = Instance.new("Frame")
-	root.Name = "LobbyRoot"
-	root.AnchorPoint = Vector2.new(0.5, 0.5)
-	root.Position = UDim2.fromScale(0.5, 0.5)
-	root.Size = UDim2.fromOffset(760, 380)
-	root.BackgroundTransparency = 1
-	root.BorderSizePixel = 0
-	root.Parent = gui
+	-- ── 왼쪽 세로 슬림 아이콘 열: 연습장 · 전적 · 사운드 ──
+	local rail = Instance.new("Frame")
+	rail.Name = "LeftRail"
+	rail.BackgroundTransparency = 1
+	rail.BorderSizePixel = 0
+	rail.Parent = gui
+	leftRail = rail
 
-	-- ── 왼쪽 패널 (348×380) ──
-	local left = Instance.new("Frame")
-	left.Name = "LobbyLeftPanel"
-	left.Position = UDim2.fromOffset(0, 0)
-	left.Size = UDim2.fromOffset(348, 380)
-	left.BackgroundColor3 = Color3.fromHex(Config.UI.LobbyPanelColor)
-	left.BackgroundTransparency = 0.08
-	left.BorderSizePixel = 0
-	left.Parent = root
-	addCorner(left, 18)
-	addStroke(left, Config.UI.EnergyColor, 1.5, 0.45)
-
-	titleLabel = makeLabel("TitleLabel", left, UDim2.fromOffset(18, 6), UDim2.fromOffset(220, 44), 38, Config.UI.EnergyColor)
-	titleLabel.Text = "PULSE"
-	titleLabel.TextXAlignment = Enum.TextXAlignment.Left
-	local titleStroke = Instance.new("UIStroke")
-	titleStroke.Name = "TitleStroke"
-	titleStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Contextual
-	titleStroke.Color = Color3.fromHex(Config.UI.LobbySelectedColor)
-	titleStroke.Thickness = 2
-	titleStroke.Transparency = 0.25
-	titleStroke.Parent = titleLabel
-
-	local tagLabel = makeLabel("TitleTag", left, UDim2.fromOffset(166, 28), UDim2.fromOffset(166, 16), 12, Config.UI.LobbySelectedColor)
-	tagLabel.Text = "ENERGY ARENA"
-	tagLabel.TextXAlignment = Enum.TextXAlignment.Left
-
-	subtitleLabel = makeLabel("SubtitleLabel", left, UDim2.fromOffset(18, 50), UDim2.fromOffset(314, 15), 12, Config.UI.TextColor)
-	subtitleLabel.TextXAlignment = Enum.TextXAlignment.Left
-	subtitleLabel.Text = "모드를 고르고 PLAY — 목표 15점 · 3분 · 처치 1점"
-
-	-- 펄스 라인 장식 (얇은 선 4조각 + 은은하게 깜빡이는 점 1개 — 외부 이미지 없음)
-	local pulseColors = { Config.UI.EnergyColor, Config.UI.LobbySelectedColor, Config.UI.DashButtonColor, Config.UI.EnergyColor }
-	local pulseWidths = { 70, 46, 28, 84 }
-	local pulseX = 18
-	for index = 1, 4 do
-		local segment = Instance.new("Frame")
-		segment.Name = "PulseLine_" .. tostring(index)
-		segment.Position = UDim2.fromOffset(pulseX, 70)
-		segment.Size = UDim2.fromOffset(pulseWidths[index], 3)
-		segment.BackgroundColor3 = Color3.fromHex(pulseColors[index])
-		segment.BackgroundTransparency = 0.25 + index * 0.1
-		segment.BorderSizePixel = 0
-		segment.Parent = left
-		addCorner(segment, 2)
-		pulseX += pulseWidths[index] + 5
+	local function makeRailButton(name: string, text: string): TextButton
+		local button = Instance.new("TextButton")
+		button.Name = name
+		button.BackgroundColor3 = Color3.fromHex(Config.UI.LobbyRailColor)
+		button.BackgroundTransparency = 0.08
+		button.BorderSizePixel = 0
+		button.AutoButtonColor = true
+		button.Font = Enum.Font.GothamBold
+		button.TextSize = 14
+		button.TextScaled = true
+		button.TextColor3 = Color3.fromHex(Config.UI.LobbyRailTextColor)
+		button.Text = text
+		button.Parent = rail
+		addCorner(button, 10)
+		addStroke(button, Config.UI.EnergyColor, 1.2, 0.72)
+		return button
 	end
 
-	local dot = Instance.new("Frame")
-	dot.Name = "PulseDot"
-	dot.Position = UDim2.fromOffset(18 + 4, 67)
-	dot.Size = UDim2.fromOffset(9, 9)
-	dot.BackgroundColor3 = Color3.fromHex(Config.UI.TextColor)
-	dot.BackgroundTransparency = 0.1
-	dot.BorderSizePixel = 0
-	dot.Parent = left
-	addCorner(dot, 5)
-	_pulseDot = dot
-	pcall(function()
-		local dotTween = TweenService:Create(
-			dot,
-			TweenInfo.new(0.8, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true),
-			{ Position = UDim2.fromOffset(18 + 296, 67), BackgroundTransparency = 0.55 }
-		)
-		dotTween:Play()
-		pulseDotTween = dotTween
-	end)
-
-	-- 모드 4종 버튼 2×2 (각 150×50 · 간격 8)
-	local buttonWidth = 150
-	local buttonHeight = 50
-	local gapX = 8
-	for index, modeId in Config.ModeOrder do
-		local spec = Config.getMode(modeId)
-		if spec ~= nil then
-			local column = (index - 1) % 2
-			local row = math.floor((index - 1) / 2)
-			local button = Instance.new("TextButton")
-			button.Name = "ModeButton_" .. modeId
-			button.Position = UDim2.fromOffset(18 + column * (buttonWidth + gapX), 80 + row * (buttonHeight + 8))
-			button.Size = UDim2.fromOffset(buttonWidth, buttonHeight)
-			button.BackgroundColor3 = Color3.fromHex(Config.UI.LobbyButtonSecondaryColor)
-			button.BackgroundTransparency = 0.05
-			button.BorderSizePixel = 0
-			button.AutoButtonColor = true
-			button.Font = Enum.Font.GothamBold
-			button.TextSize = 18
-			button.TextScaled = true
-			button.TextColor3 = Color3.fromHex(Config.UI.TextColor)
-			button.Text = spec.DisplayName .. "  ·  " .. rangeText(spec)
-			button.Parent = left
-			addCorner(button, 12)
-			local buttonStroke = addStroke(button, Config.UI.EnergyColor, 1.5, 0.85)
-			button.Activated:Connect(function()
-				send(Constants.LobbyActions.SelectMode, { modeId = modeId })
-			end)
-			modeButtons[modeId] = button
-			modeStrokes[modeId] = buttonStroke
+	local practice = makeRailButton("PracticeButton", "연습장")
+	practice.Activated:Connect(function()
+		local ok = send(Constants.LobbyActions.SelectMode, { modeId = "Practice" }, "연습장 선택됨 — ▶ 게임 시작으로 입장")
+		if ok then
+			selectedMode = "Practice"
+			refreshModeDisplay()
 		end
-	end
+	end)
+	practiceButton = practice
 
-	selectedDescLabel = makeLabel("SelectedDescLabel", left, UDim2.fromOffset(18, 196), UDim2.fromOffset(314, 32), 12, Config.UI.TextColor)
-	selectedDescLabel.TextXAlignment = Enum.TextXAlignment.Left
-	selectedDescLabel.TextYAlignment = Enum.TextYAlignment.Top
-	selectedDescLabel.TextWrapped = true
+	local records = makeRailButton("RecordsButton", "전적")
+	records.Activated:Connect(function()
+		click()
+		setRecordsOpen(not recordsOpen)
+	end)
+	recordsButton = records
 
-	feedbackLabel = makeLabel("FeedbackLabel", left, UDim2.fromOffset(18, 230), UDim2.fromOffset(314, 16), 12, Config.UI.ResultDrawColor)
+	local sound = makeRailButton("SoundButton", "사운드 켬")
+	sound.Activated:Connect(function()
+		click()
+		SoundService.toggleMuted()
+		refreshSoundButton()
+		setFeedback(if SoundService.isMuted() then "사운드 끔" else "사운드 켬")
+	end)
+	soundButton = sound
+
+	-- ── 좌하단 슬림 상태/알림 카드 ──
+	local card = Instance.new("Frame")
+	card.Name = "StatusCard"
+	card.BackgroundColor3 = Color3.fromHex(Config.UI.LobbyStatusCardColor)
+	card.BackgroundTransparency = 0.12
+	card.BorderSizePixel = 0
+	card.Parent = gui
+	addCorner(card, 12)
+	addStroke(card, Config.UI.EnergyColor, 1.2, 0.55)
+	statusCard = card
+
+	titleLabel = makeLabel("TitleLabel", card, UDim2.fromOffset(10, 4), UDim2.fromOffset(52, 12), 10, Config.UI.EnergyColor)
+	titleLabel.Text = Config.Lobby.SignTitle
+	titleLabel.TextXAlignment = Enum.TextXAlignment.Left
+
+	waitingHeaderLabel = makeLabel("WaitingHeader", card, UDim2.fromOffset(66, 4), UDim2.fromOffset(160, 12), 10, Config.UI.TextColor)
+	waitingHeaderLabel.TextXAlignment = Enum.TextXAlignment.Right
+	waitingHeaderLabel.Text = "대기 중 0명 · 최대 0명"
+
+	modeInfoLabel = makeLabel("ModeInfo", card, UDim2.fromOffset(10, 17), UDim2.fromOffset(216, 16), 12, Config.UI.LobbySelectedColor)
+	modeInfoLabel.TextXAlignment = Enum.TextXAlignment.Left
+	modeInfoLabel.Text = ""
+
+	countdownLabel = makeLabel("CountdownLabel", card, UDim2.fromOffset(10, 34), UDim2.fromOffset(216, 13), 10, Config.UI.LobbyBoardHeaderColor)
+	countdownLabel.TextXAlignment = Enum.TextXAlignment.Left
+	countdownLabel.Text = ""
+
+	feedbackLabel = makeLabel("FeedbackLabel", card, UDim2.fromOffset(10, 47), UDim2.fromOffset(216, 11), 9, Config.UI.ResultDrawColor)
 	feedbackLabel.TextXAlignment = Enum.TextXAlignment.Left
+	feedbackLabel.Text = ""
 
-	-- PLAY 펄스 링 (버튼 뒤에 놓고 크기·투명도가 은은하게 왕복)
-	local ring = Instance.new("Frame")
-	ring.Name = "PlayPulseRing"
-	ring.Position = UDim2.fromOffset(14, 248)
-	ring.Size = UDim2.fromOffset(198, 66)
-	ring.BackgroundTransparency = 1
-	ring.BorderSizePixel = 0
-	ring.Visible = false
-	ring.Parent = left
-	addCorner(ring, 16)
-	pulseRing = ring
-	pulseStroke = addStroke(ring, Config.UI.EnergyColor, 2, 0.15)
-
+	-- ── 우하단 노란/앰버 "▶ 게임 시작" 버튼 (참여 중이면 빨간 "참여 취소") ──
 	local play = Instance.new("TextButton")
 	play.Name = "PlayButton"
-	play.Position = UDim2.fromOffset(18, 252)
-	play.Size = UDim2.fromOffset(190, 58)
-	play.BackgroundColor3 = Color3.fromHex(Config.UI.LobbyButtonColor)
-	play.BackgroundTransparency = 0.02
+	play.BackgroundColor3 = Color3.fromHex(Config.UI.LobbyPlayButtonColor)
+	play.BackgroundTransparency = 0
 	play.BorderSizePixel = 0
 	play.AutoButtonColor = true
-	play.Font = Enum.Font.GothamBold
-	play.TextSize = 26
+	play.Font = Enum.Font.GothamBlack
+	play.TextSize = 22
 	play.TextScaled = true
-	play.TextColor3 = Color3.fromHex(Config.UI.PanelColor)
-	play.Text = "PLAY"
-	play.Parent = left
+	play.TextColor3 = Color3.fromHex(Config.UI.LobbyPlayButtonTextColor)
+	play.Text = "▶ 게임 시작"
+	play.Parent = gui
 	addCorner(play, 14)
-	addStroke(play, Config.UI.TextColor, 1.5, 0.55)
+	playGlowStroke = addStroke(play, Config.UI.TextColor, 2, 0.45)
 	play.Activated:Connect(function()
-		send(Constants.LobbyActions.Play, { modeId = selectedMode })
+		if localParticipant then
+			send(Constants.LobbyActions.Leave, nil, "참여를 취소했습니다.")
+		else
+			send(Constants.LobbyActions.Play, { modeId = selectedMode }, "")
+		end
 	end)
 	playButton = play
 
-	local practice = Instance.new("TextButton")
-	practice.Name = "PracticeButton"
-	practice.Position = UDim2.fromOffset(216, 252)
-	practice.Size = UDim2.fromOffset(114, 58)
-	practice.BackgroundColor3 = Color3.fromHex(Config.UI.LobbySelectedColor)
-	practice.BackgroundTransparency = 0.05
-	practice.BorderSizePixel = 0
-	practice.AutoButtonColor = true
-	practice.Font = Enum.Font.GothamBold
-	practice.TextSize = 18
-	practice.TextScaled = true
-	practice.TextColor3 = Color3.fromHex(Config.UI.PanelColor)
-	practice.Text = "연습장"
-	practice.Parent = left
-	addCorner(practice, 14)
-	practice.Activated:Connect(function()
-		send(Constants.LobbyActions.Play, { modeId = "Practice" })
+	-- ── 전적 팝업 (기본 숨김 · 화면 중앙 · 닫기 버튼 포함) ──
+	local panel = Instance.new("Frame")
+	panel.Name = "RecordsPanel"
+	panel.BackgroundColor3 = Color3.fromHex(Config.UI.LobbyPanelColor)
+	panel.BackgroundTransparency = 0.06
+	panel.BorderSizePixel = 0
+	panel.Visible = false
+	panel.Parent = gui
+	addCorner(panel, 16)
+	addStroke(panel, Config.UI.LobbySelectedColor, 1.5, 0.4)
+	recordsPanel = panel
+
+	local recordsTitle = makeLabel(
+		"RecordsTitle",
+		panel,
+		UDim2.fromOffset(16, 10),
+		UDim2.fromOffset(250, 22),
+		15,
+		Config.UI.LobbyBoardHeaderColor
+	)
+	recordsTitle.TextXAlignment = Enum.TextXAlignment.Left
+	recordsTitle.TextScaled = false
+	recordsTitle.TextSize = 15
+	recordsTitle.Text = "전적 — 이 서버 세션"
+
+	local close = Instance.new("TextButton")
+	close.Name = "RecordsClose"
+	close.Position = UDim2.fromOffset(300, 10)
+	close.Size = UDim2.fromOffset(64, 26)
+	close.BackgroundColor3 = Color3.fromHex(Config.UI.LobbyButtonSecondaryColor)
+	close.BorderSizePixel = 0
+	close.AutoButtonColor = true
+	close.Font = Enum.Font.GothamBold
+	close.TextSize = 12
+	close.TextColor3 = Color3.fromHex(Config.UI.TextColor)
+	close.Text = "닫기"
+	close.Parent = panel
+	addCorner(close, 8)
+	close.Activated:Connect(function()
+		click()
+		setRecordsOpen(false)
 	end)
-	_practiceButton = practice
+	_recordsCloseButton = close
 
-	local cancel = Instance.new("TextButton")
-	cancel.Name = "CancelButton"
-	cancel.Position = UDim2.fromOffset(18, 316)
-	cancel.Size = UDim2.fromOffset(312, 42)
-	cancel.BackgroundColor3 = Color3.fromHex(Config.UI.LobbyButtonSecondaryColor)
-	cancel.BackgroundTransparency = 0.05
-	cancel.BorderSizePixel = 0
-	cancel.AutoButtonColor = true
-	cancel.Font = Enum.Font.GothamBold
-	cancel.TextSize = 18
-	cancel.TextScaled = true
-	cancel.TextColor3 = Color3.fromHex(Config.UI.TextColor)
-	cancel.Text = "참여 취소"
-	cancel.Visible = false
-	cancel.Parent = left
-	addCorner(cancel, 12)
-	cancel.Activated:Connect(function()
-		send(Constants.LobbyActions.Leave, nil)
-	end)
-	cancelButton = cancel
+	local body = makeLabel("RecordsBody", panel, UDim2.fromOffset(16, 42), UDim2.fromOffset(348, 196), 12, Config.UI.TextColor)
+	body.TextScaled = false
+	body.TextSize = 12
+	body.TextWrapped = true
+	body.RichText = true
+	body.TextXAlignment = Enum.TextXAlignment.Left
+	body.TextYAlignment = Enum.TextYAlignment.Top
+	body.Text = ""
+	recordsBodyLabel = body
 
-	-- ── 오른쪽 열 (164×380) : 대기 인원·이름·카운트다운·안내 ──
-	local right = Instance.new("Frame")
-	right.Name = "LobbyRightColumn"
-	right.Position = UDim2.fromOffset(596, 0)
-	right.Size = UDim2.fromOffset(164, 214)
-	right.BackgroundColor3 = Color3.fromHex(Config.UI.LobbyPanelColor)
-	right.BackgroundTransparency = 0.14
-	right.BorderSizePixel = 0
-	right.Parent = root
-	addCorner(right, 16)
-	addStroke(right, Config.UI.EnergyColor, 1.2, 0.65)
-
-	waitingHeaderLabel = makeLabel("WaitingHeader", right, UDim2.fromOffset(12, 8), UDim2.fromOffset(140, 20), 15, Config.UI.EnergyColor)
-	waitingHeaderLabel.TextXAlignment = Enum.TextXAlignment.Left
-	waitingHeaderLabel.Text = "대기 중 0명"
-
-	waitingCountLabel = makeLabel("WaitingCount", right, UDim2.fromOffset(12, 28), UDim2.fromOffset(140, 16), 11, Config.UI.TextColor)
-	waitingCountLabel.TextXAlignment = Enum.TextXAlignment.Left
-	waitingCountLabel.Text = "최소 2명 · 최대 8명"
-
-	namesLabel = makeLabel("WaitingNames", right, UDim2.fromOffset(12, 48), UDim2.fromOffset(140, 122), 12, Config.UI.TextColor)
-	namesLabel.TextScaled = false
-	namesLabel.TextWrapped = true
-	namesLabel.RichText = true
-	namesLabel.TextXAlignment = Enum.TextXAlignment.Left
-	namesLabel.TextYAlignment = Enum.TextYAlignment.Top
-	namesLabel.Text = ""
-
-	countdownLabel = makeLabel("CountdownLabel", right, UDim2.fromOffset(12, 176), UDim2.fromOffset(140, 26), 15, Config.UI.EnergyColor)
-	countdownLabel.Text = ""
-
-	local infoCard = Instance.new("Frame")
-	infoCard.Name = "LobbyInfoCard"
-	infoCard.Position = UDim2.fromOffset(596, 222)
-	infoCard.Size = UDim2.fromOffset(164, 158)
-	infoCard.BackgroundColor3 = Color3.fromHex(Config.UI.LobbyPanelColor)
-	infoCard.BackgroundTransparency = 0.18
-	infoCard.BorderSizePixel = 0
-	infoCard.Parent = root
-	addCorner(infoCard, 16)
-	addStroke(infoCard, Config.UI.LobbySelectedColor, 1.2, 0.7)
-
-	-- 6단계 수정(v0.6.1): 로비 힌트 문구를 모두 제거하고 모드 설명만 카드 전체에 표시합니다.
-	modeInfoLabel = makeLabel("ModeInfo", infoCard, UDim2.fromOffset(12, 10), UDim2.fromOffset(140, 138), 12, Config.UI.LobbySelectedColor)
-	modeInfoLabel.TextScaled = false
-	modeInfoLabel.TextWrapped = true
-	modeInfoLabel.TextXAlignment = Enum.TextXAlignment.Left
-	modeInfoLabel.TextYAlignment = Enum.TextYAlignment.Top
-	modeInfoLabel.Text = ""
-
-	refreshModeButtons()
+	refreshModeDisplay()
 	refreshButtons()
+	refreshSoundButton()
+	refreshStatusLine()
 	refreshScale()
+	startPlayGlow()
 	local camera = Workspace.CurrentCamera
 	if camera ~= nil then
 		viewportConnection = camera:GetPropertyChangedSignal("ViewportSize"):Connect(refreshScale)
 	end
-	print("[PulseClient] LobbyController 초기화 — 로비 v6: 왼쪽 패널(348) + 가운데 3D 무대 + 오른쪽 인원/이름 목록(164)·PLAY 펄스 링")
+	print("[PulseClient] LobbyController 초기화 — 광장형 로비 v6.2: 왼쪽 슬림 레일(연습장·전적·사운드) + 상태 카드 + ▶ 게임 시작 + 전적 팝업 + 3D 현황판 갱신")
 end
 
 -- 서버 스냅샷을 화면에 반영합니다 (표시 전용 — 상태를 바꾸지 않음).
@@ -15454,26 +16593,17 @@ function LobbyController.updateState(state: Types.MatchState, localUserId: numbe
 		selectedMode = modeId
 	end
 	localParticipant = table.find(state.Participants, localUserId) ~= nil
+	lastState = state
+	lastLocalUserId = localUserId
 
 	local header = waitingHeaderLabel
 	if header ~= nil then
-		header.Text = "대기 중 " .. tostring(state.PlayerCount) .. "명"
-	end
-	local count = waitingCountLabel
-	if count ~= nil then
-		count.Text = "최소 " .. tostring(state.MinPlayers) .. "명 · 최대 " .. tostring(state.MaxPlayers) .. "명"
-	end
-	local names = namesLabel
-	if names ~= nil then
-		local newText = buildNamesText(state, localUserId)
-		if names.Text ~= newText then
-			names.Text = newText
-		end
+		header.Text = "대기 중 " .. tostring(state.PlayerCount) .. "명 · 최대 " .. tostring(state.MaxPlayers) .. "명"
 	end
 
 	if state.Phase == "Waiting" then
 		if state.PlayerCount < state.MinPlayers then
-			waitingStatusText = "참가자 모집 중"
+			waitingStatusText = "참가자를 기다리는 중"
 		else
 			waitingStatusText = "곧 시작합니다"
 		end
@@ -15482,53 +16612,81 @@ function LobbyController.updateState(state: Types.MatchState, localUserId: numbe
 	else
 		waitingStatusText = ""
 	end
-	local cd = countdownLabel
-	if cd ~= nil and cd.Text == "" then
-		cd.Text = waitingStatusText
-	end
 
-	refreshModeButtons()
+	refreshModeDisplay()
 	refreshButtons()
-	if visible and not localParticipant then
-		startPulseRing()
+	refreshStatusLine()
+	refreshRecordsPanel()
+
+	-- 3D 현황판(대기 현황 + 세션 기록 TOP 5) — 실제 스냅샷 데이터만 표시합니다.
+	updateBoardText(buildBoardBody(state, localUserId))
+
+	local anyState = state :: any
+	if anyState.Phase == "Starting" or anyState.Phase == "Countdown" or anyState.Phase == "InProgress" then
+		stopPlayGlow()
+	elseif visible and not localParticipant then
+		startPlayGlow()
 	else
-		stopPulseRing()
+		stopPlayGlow()
 	end
 end
 
--- 카운트다운 문구 (seconds=nil이면 대기 상태 문구 또는 숨김). init.client가 매 프레임 남은 시간을 계산해 넘깁니다.
+-- 카운트다운 문구 (seconds=nil이면 대기 상태 문구 또는 숨김). init.client가 남은 시간을 계산해 넘깁니다.
 function LobbyController.setCountdown(seconds: number?): ()
-	local label = countdownLabel
-	if label == nil then
-		return
+	displayCountdownSeconds = seconds
+	refreshStatusLine()
+end
+
+-- 포탈 발판 판정(0.2초 간격 호출) — 포탈 안이면 그 모드만 선택 요청합니다(매치 자동 시작 없음).
+-- 반환: 이번 호출에서 선택을 보냈거나 이미 그 모드로 선택된 상태면 모드 id, 아니면 nil.
+function LobbyController.pollPortal(position: Vector3?, now: number): string?
+	if not visible or position == nil then
+		return nil
 	end
-	if seconds == nil then
-		label.Text = waitingStatusText
-		return
+	local modeId = Config.findLobbyPortal(position.X, position.Y, position.Z)
+	if modeId == nil or modeId == selectedMode then
+		-- 발판 밖이거나 이미 그 모드가 선택된 상태 — 요청을 보내지 않습니다(자동 시작 없음).
+		return nil
 	end
-	local value = math.max(0, math.ceil(seconds))
-	label.Text = "경기 시작까지 " .. tostring(value) .. "초"
+	-- 쿨다운: 포탈 사이를 지날 때 요청이 연달아 나가지 않게 합니다.
+	if (now - lastPortalRequestAt) < Config.Lobby.PortalSelectCooldown then
+		return nil
+	end
+	lastPortalRequestAt = now
+	local sender = sendLobbyRequest
+	if sender == nil then
+		return nil
+	end
+	local ok, response = pcall(sender, Constants.LobbyActions.SelectMode, { modeId = modeId })
+	if not ok or type(response) ~= "table" then
+		return nil
+	end
+	if response.ok == true then
+		selectedMode = modeId
+		refreshModeDisplay()
+		setFeedback(portalDisplayName(modeId) .. " 선택 — ▶ 게임 시작으로 참가")
+		return modeId
+	end
+	setFeedback(codeToMessage(tostring(response.code)))
+	return nil
 end
 
 function LobbyController.setVisible(value: boolean): ()
-	if visible == value then
-		local guiExisting = screenGui
-		if guiExisting ~= nil then
-			guiExisting.Enabled = value
-		end
-		return
-	end
-	visible = value
 	local gui = screenGui
 	if gui ~= nil then
 		gui.Enabled = value
 	end
+	if visible == value then
+		return
+	end
+	visible = value
 	if value then
 		if not localParticipant then
-			startPulseRing()
+			startPlayGlow()
 		end
 	else
-		stopPulseRing()
+		stopPlayGlow()
+		setRecordsOpen(false)
 	end
 end
 
@@ -15540,15 +16698,17 @@ function LobbyController.getSelectedMode(): string
 	return selectedMode
 end
 
+function LobbyController.isRecordsOpen(): boolean
+	return recordsOpen
+end
+
+function LobbyController.toggleRecords(): boolean
+	setRecordsOpen(not recordsOpen)
+	return recordsOpen
+end
+
 function LobbyController.destroy(): ()
-	stopPulseRing()
-	if pulseDotTween ~= nil then
-		local dotTween = pulseDotTween
-		pcall(function()
-			dotTween:Cancel()
-		end)
-		pulseDotTween = nil
-	end
+	stopPlayGlow()
 	if viewportConnection ~= nil then
 		viewportConnection:Disconnect()
 		viewportConnection = nil
@@ -15558,24 +16718,25 @@ function LobbyController.destroy(): ()
 	end
 	screenGui = nil
 	uiScale = nil
+	leftRail = nil
+	statusCard = nil
+	recordsPanel = nil
 	titleLabel = nil
-	subtitleLabel = nil
-	selectedDescLabel = nil
 	waitingHeaderLabel = nil
-	waitingCountLabel = nil
-	namesLabel = nil
+	modeInfoLabel = nil
 	countdownLabel = nil
 	feedbackLabel = nil
-	modeInfoLabel = nil
+	recordsBodyLabel = nil
 	playButton = nil
-	_practiceButton = nil
-	cancelButton = nil
-	pulseRing = nil
-	pulseStroke = nil
-	_pulseDot = nil
-	modeButtons = {}
-	modeStrokes = {}
+	practiceButton = nil
+	recordsButton = nil
+	soundButton = nil
+	_recordsCloseButton = nil
+	playGlowStroke = nil
 	visible = false
+	recordsOpen = false
+	lastState = nil
+	lastBoardText = ""
 end
 
 return LobbyController
@@ -16100,6 +17261,8 @@ type Stats = {
 local initialized: boolean = false
 local sfxEnabled: boolean = true
 local musicEnabled: boolean = true
+-- 6.2: 로비 '사운드' 버튼이 켜고 끄는 전체 음소거 (SoundGroup 볼륨 0 → 모든 소리 침묵)
+local muted: boolean = false
 local hostFolder: Folder? = nil
 local sfxGroup: SoundGroup? = nil
 local musicGroup: SoundGroup? = nil
@@ -16210,6 +17373,7 @@ function SoundService.init(): boolean
 	currentMusicKey = nil
 	sfxEnabled = true
 	musicEnabled = true
+	muted = false
 	stats = {
 		requested = 0,
 		played = 0,
@@ -16334,6 +17498,34 @@ function SoundService.isMusicEnabled(): boolean
 	return musicEnabled
 end
 
+-- 6.2: 전체 음소거 토글 — SoundGroup 볼륨을 0으로 만들거나 되돌립니다.
+--   · 음소거 중에는 play/playMusic이 새 소리를 만들지 않고 건너끕니다(skippedDisabled).
+--   · 재생 중이던 BGM 인스턴스는 그대로 두므로 음소거를 풀면 다시 들립니다.
+local function applyMuteVolume(): ()
+	local sfx = sfxGroup
+	if sfx ~= nil then
+		sfx.Volume = if muted then 0 else 1
+	end
+	local music = musicGroup
+	if music ~= nil then
+		music.Volume = if muted then 0 else 1
+	end
+end
+
+function SoundService.setMuted(value: boolean): ()
+	muted = value == true
+	applyMuteVolume()
+end
+
+function SoundService.isMuted(): boolean
+	return muted
+end
+
+function SoundService.toggleMuted(): boolean
+	SoundService.setMuted(not muted)
+	return muted
+end
+
 function SoundService.getStats(): Stats
 	return {
 		requested = stats.requested,
@@ -16397,6 +17589,10 @@ function SoundService.play(key: string, atTime: number?): boolean
 		stats.skippedDisabled += 1
 		return false
 	end
+	if muted then
+		stats.skippedDisabled += 1
+		return false
+	end
 
 	local time = if atTime ~= nil then atTime else os.clock()
 	local last = lastPlayedAt[key]
@@ -16448,6 +17644,10 @@ function SoundService.playMusic(key: string, atTime: number?): boolean
 		return false
 	end
 	if not musicEnabled then
+		stats.skippedDisabled += 1
+		return false
+	end
+	if muted then
 		stats.skippedDisabled += 1
 		return false
 	end

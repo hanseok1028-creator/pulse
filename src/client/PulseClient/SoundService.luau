@@ -49,6 +49,8 @@ type Stats = {
 local initialized: boolean = false
 local sfxEnabled: boolean = true
 local musicEnabled: boolean = true
+-- 6.2: 로비 '사운드' 버튼이 켜고 끄는 전체 음소거 (SoundGroup 볼륨 0 → 모든 소리 침묵)
+local muted: boolean = false
 local hostFolder: Folder? = nil
 local sfxGroup: SoundGroup? = nil
 local musicGroup: SoundGroup? = nil
@@ -159,6 +161,7 @@ function SoundService.init(): boolean
 	currentMusicKey = nil
 	sfxEnabled = true
 	musicEnabled = true
+	muted = false
 	stats = {
 		requested = 0,
 		played = 0,
@@ -283,6 +286,34 @@ function SoundService.isMusicEnabled(): boolean
 	return musicEnabled
 end
 
+-- 6.2: 전체 음소거 토글 — SoundGroup 볼륨을 0으로 만들거나 되돌립니다.
+--   · 음소거 중에는 play/playMusic이 새 소리를 만들지 않고 건너끕니다(skippedDisabled).
+--   · 재생 중이던 BGM 인스턴스는 그대로 두므로 음소거를 풀면 다시 들립니다.
+local function applyMuteVolume(): ()
+	local sfx = sfxGroup
+	if sfx ~= nil then
+		sfx.Volume = if muted then 0 else 1
+	end
+	local music = musicGroup
+	if music ~= nil then
+		music.Volume = if muted then 0 else 1
+	end
+end
+
+function SoundService.setMuted(value: boolean): ()
+	muted = value == true
+	applyMuteVolume()
+end
+
+function SoundService.isMuted(): boolean
+	return muted
+end
+
+function SoundService.toggleMuted(): boolean
+	SoundService.setMuted(not muted)
+	return muted
+end
+
 function SoundService.getStats(): Stats
 	return {
 		requested = stats.requested,
@@ -346,6 +377,10 @@ function SoundService.play(key: string, atTime: number?): boolean
 		stats.skippedDisabled += 1
 		return false
 	end
+	if muted then
+		stats.skippedDisabled += 1
+		return false
+	end
 
 	local time = if atTime ~= nil then atTime else os.clock()
 	local last = lastPlayedAt[key]
@@ -397,6 +432,10 @@ function SoundService.playMusic(key: string, atTime: number?): boolean
 		return false
 	end
 	if not musicEnabled then
+		stats.skippedDisabled += 1
+		return false
+	end
+	if muted then
 		stats.skippedDisabled += 1
 		return false
 	end

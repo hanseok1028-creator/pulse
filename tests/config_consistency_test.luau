@@ -370,7 +370,7 @@ check(Constants.Limits.ActionBurstCapacity == Config.Input.MaxActionsPerSecond, 
 -- ────────────────────────────── 9) 2단계 이동 · 대시 ──────────────────────────────
 print("[9] 2단계 이동(Movement) · 펄스 대시(Dash)")
 checkEqual(Config.Phase, 6, "Config.Phase")
-checkEqual(Config.Version, "0.6.1-phase6", "Config.Version")
+checkEqual(Config.Version, "0.6.2-phase6", "Config.Version")
 checkEqual(Constants.Version, Config.Version, "Constants.Version = Config.Version")
 
 local movement = Config.Movement
@@ -536,7 +536,7 @@ check(Constants.Attributes.ShieldRemaining == "Pulse_ShieldRemaining" and Consta
 check(Constants.Attributes.ShieldVisual == "Pulse_ShieldVisual" and Constants.Tags.ShieldVisual == "Pulse_ShieldVisual", "실드 3D 구체 속성·태그 키")
 check(Constants.Attributes.PulseColor == "Pulse_PulseColor", "플레이어 펄스 색 속성 키")
 check(Constants.Tags.EnergyZone == "Pulse_EnergyZone", "충전 구역 태그 키")
-checkEqual(Constants.Version, "0.6.1-phase6", "Constants.Version (6단계)")
+checkEqual(Constants.Version, "0.6.2-phase6", "Constants.Version (6단계)")
 
 -- ──────────── 12) 4단계 무기 3종 · 전투 · 점수 · 조작/UI ────────────
 print("[12] 4단계 무기 3종 · 전투 규칙 · 점수 · 조작/UI")
@@ -691,7 +691,7 @@ check(Constants.Tags.GridMap == "Pulse_GridMap" and Constants.Tags.MapPart == "P
 -- ──────────── 14) 6단계 완성도 · 플레이 경험 설정 (사운드 · 애니메이션 · 연출 · 로비 무대) ────────────
 print("[14] 6단계 사운드 · 애니메이션 · 연출 · 로비 3D 무대")
 check(Config.Phase == 6, "Config.Phase = 6")
-checkEqual(Config.Version, "0.6.1-phase6", "6단계 Config.Version")
+checkEqual(Config.Version, "0.6.2-phase6", "6단계 Config.Version")
 checkEqual(Constants.Version, Config.Version, "Constants.Version = Config.Version (6단계)")
 check(#Config.SoundKeys >= 15, "Config.SoundKeys 15개 이상 (" .. tostring(#Config.SoundKeys) .. ")")
 local emptySoundIds = true
@@ -729,10 +729,17 @@ check(Config.Effects.MaxActiveParts > 0 and Config.Effects.MaxActiveParts <= 80,
 check(Config.Effects.CutoffDistance >= 80, "먼 이펙트 컷오프 거리")
 check(Config.Effects.DashAfterimageCount >= 1, "대시 잔상 개수")
 check(isHex(Config.Effects.HitFlashColor), "피격 플래시 색 #RRGGBB")
-check(Config.Lobby ~= nil and #Config.Lobby.Spots == 8, "로비 무대 8자리")
-check(#Config.Lobby.StageParts <= Config.Lobby.MaxStageParts, "로비 무대 파트 수 상한 이하 (" .. tostring(#Config.Lobby.StageParts) .. ")")
-check(math.abs(Config.Lobby.Center.Z) > Config.Maps.GRID.Size.Z / 2, "로비 무대는 GRID 경기장 밖")
-check(Config.Lobby.CameraPosition.Z ~= Config.Lobby.CameraLookAt.Z, "로비 카메라 무대 응시")
+check(Config.Lobby ~= nil and #Config.Lobby.Spots == 8, "로비 광장 스폰 자리 8곳")
+check(#Config.Lobby.StageParts >= 80 and #Config.Lobby.StageParts <= Config.Lobby.MaxStageParts, "로비 광장 파트 수 80~상한 이하 (" .. tostring(#Config.Lobby.StageParts) .. ")")
+check((Config.Lobby.Center.Z + Config.Lobby.Size.Z / 2) < -(Config.Maps.GRID.Size.Z / 2), "로비 광장은 GRID 경기장 밖(북쪽)")
+check(#Config.Lobby.Portals == 4 and Config.getLobbyPortal("FFA") ~= nil and Config.getLobbyPortal("Duel") ~= nil and Config.getLobbyPortal("Duo") ~= nil and Config.getLobbyPortal("Practice") ~= nil, "로비 포탈 4종(FFA·Duel·Duo·Practice)")
+local ffaPortal = Config.getLobbyPortal("FFA")
+check(ffaPortal ~= nil and Config.findLobbyPortal(ffaPortal.PadPosition.X, ffaPortal.PadPosition.Y + 3, ffaPortal.PadPosition.Z) == "FFA", "포탈 발판 판정(Config.findLobbyPortal) — FFA")
+check(Config.findLobbyPortal(0, 4, -150) == nil, "스폰 자리에서는 포탈 판정 없음")
+check(Config.Lighting ~= nil and Config.Lighting.Lobby.Brightness > Config.Lighting.Match.Brightness and Config.Lighting.Lobby.ClockTime == 14, "로비 주간 조명 프리셋(매치보다 밝음 · ClockTime 14)")
+check(Config.LobbyStageRoles ~= nil and type(Config.LobbyStageRoles) == "table" and table.find(Config.LobbyStageRoles, "Portal") ~= nil and table.find(Config.LobbyStageRoles, "Board") ~= nil, "로비 광장 역할 목록(Portal·Board 포함)")
+check(Constants.Attributes.LobbyPortalMode == "Pulse_LobbyPortalMode" and Constants.Tags.LobbyPortal == "Pulse_LobbyPortal", "로비 포탈 속성·태그 키")
+check(Config.computeLobbyLayout(800, 420, true, 1.0).PlayButton.Width == Config.UI.LobbyPlayButtonWidth, "로비 오버레이 배치 계산(computeLobbyLayout)")
 check(Constants.Errors.OpponentLeft == "OPPONENT_LEFT", "6단계 오류 코드 OPPONENT_LEFT")
 check(Constants.MatchEndReasons.OpponentLeft == "OpponentLeft" and Constants.MatchEndReasons.ScoreLimit == "ScoreLimit", "경기 종료 사유 상수")
 check(Constants.Tags.LobbyStage == "Pulse_LobbyStage" and Constants.Attributes.LobbyStageRole == "Pulse_LobbyStageRole", "로비 무대 태그·속성 키")

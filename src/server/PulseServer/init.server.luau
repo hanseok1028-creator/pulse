@@ -309,6 +309,24 @@ local function buildMatchSignature(state: any): string
 				.. table.concat(state.Result.winnerUserIds or {}, ",")
 		)
 	end
+	-- 6.2: 세션 기록(전적)이 바뀔 때도 클라이언트 현황판·전적 팝업이 갱신되게 서명에 포함합니다.
+	if type(state.SessionRecords) == "table" then
+		for _, record in state.SessionRecords do
+			table.insert(
+				parts,
+				"S:"
+					.. tostring(record.userId)
+					.. ":"
+					.. tostring(record.wins)
+					.. ":"
+					.. tostring(record.matches)
+					.. ":"
+					.. tostring(record.kills)
+					.. ":"
+					.. tostring(record.deaths)
+			)
+		end
+	end
 	return table.concat(parts, "|")
 end
 
@@ -316,6 +334,10 @@ MatchService.onChanged(function(matchState: any)
 	local phase = matchState.Phase
 	local lobbyVisible = phase == "Idle" or phase == "Waiting" or phase == "Returning"
 	MapService.setLobbyStageVisible(lobbyVisible)
+	-- 6.2: 로비면 밝은 주간 조명, 매치면 기존 GRID 아레나 조명 (리스폰·로비 복귀 포함)
+	MapService.setLobbyLighting(lobbyVisible)
+	-- 6.2: 현재 선택된 모드의 포탈만 밝게 강조
+	MapService.setLobbyPortalSelected(matchState.ModeId)
 	local signature = buildMatchSignature(matchState)
 	if signature == lastMatchSignature then
 		return
@@ -323,6 +345,12 @@ MatchService.onChanged(function(matchState: any)
 	lastMatchSignature = signature
 	matchStateChanged:FireAllClients(matchState)
 end)
+
+-- 6.2: 서버 시작 상태 — 로비 조명·기본 모드 포탈 강조를 바로 맞춥니다.
+MapService.setLobbyLighting(true)
+MapService.setLobbyPortalSelected(MatchService.getModeId())
+-- 6.2: 현황판·전적 팝업용 서버 세션 누적 기록 공급자 (DataService 메모리 프로필 · DataStore 실연동 없음)
+MatchService.setSessionRecordsProvider(DataService.buildSessionRecords)
 
 -- 4단계: CombatService 피드백(공격자·방어자·피격자 개인) · 전체 방송(처치) · 상태 변경 알림
 CombatService.setFeedbackListener(function(player: Player, feedback: any)

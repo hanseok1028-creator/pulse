@@ -205,6 +205,29 @@ __workspace.CurrentCamera.CameraType = "Custom"
 __workspace.CurrentCamera.CameraSubject = nil
 __workspace.CurrentCamera.CFrame = CFrame.new(0, 0, 0)
 
+-- 6-1) 6.2: Lighting 서비스 스텁 (로비 주간 조명 ↔ 매치 아레나 조명 전환 검증용)
+__lighting = newFakeInstance("Lighting")
+__lighting.Name = "Lighting"
+__lighting.Brightness = 2
+__lighting.ClockTime = 14
+__lighting.Ambient = Color3.new(0.35, 0.39, 0.47)
+__lighting.OutdoorAmbient = Color3.new(0.5, 0.55, 0.62)
+__lighting.FogColor = Color3.new(0.72, 0.76, 0.84)
+__lighting.FogStart = 0
+__lighting.FogEnd = 100000
+__lighting.GlobalShadows = true
+__lighting.EnvironmentDiffuseScale = 0
+__lighting.EnvironmentSpecularScale = 0
+do
+	local __baseGetServiceAfterPolish = game.GetService
+	game.GetService = function(self, serviceName)
+		if serviceName == "Lighting" then
+			return __lighting
+		end
+		return __baseGetServiceAfterPolish(self, serviceName)
+	end
+end
+
 -- 7) 로컬 플레이어 보강 (Character · CharacterAdded · 속성)
 __localPlayer._attributes = {}
 __localPlayer.Character = nil
@@ -230,6 +253,9 @@ MODULES = [
     ("ScoreService", SERVER / "ScoreService.luau", True),
     ("CombatService", SERVER / "CombatService.luau", True),
     ("ActionService", SERVER / "ActionService.luau", True),
+    ("LobbyService", SERVER / "LobbyService.luau", True),
+    ("DataService", SERVER / "DataService.luau", True),
+    ("SoundService", CLIENT / "SoundService.luau", True),
     ("CameraController", CLIENT / "CameraController.luau", False),
     ("InputController", CLIENT / "InputController.luau", True),
     ("HudController", CLIENT / "HudController.luau", True),

@@ -19,7 +19,7 @@
 
 local Constants = {}
 
-Constants.Version = "0.6.1-phase6"
+Constants.Version = "0.6.2-phase6"
 
 -- ────────────────────────────────────────────────────────────────
 -- Remote 이름
@@ -168,7 +168,10 @@ Constants.Attributes = {
 	RespawnRemaining = "Pulse_RespawnRemaining", -- 리스폰까지 남은 시간(초), 살아 있으면 0
 	MapPartRole = "Pulse_MapPartRole", -- GRID 맵 파트 역할 ("Boundary"|"Cover"|"SecondFloor"|"Ramp"|"Railing"|"Pillar"|"Barrier"|"Decor"|"Floor")
 	-- 6단계: 로비 3D 전시 무대
-	LobbyStageRole = "Pulse_LobbyStageRole", -- 로비 무대 파트 역할 ("Platform"|"Trim"|"Pillar"|"Backdrop"|"Light")
+	LobbyStageRole = "Pulse_LobbyStageRole", -- 로비 무대 파트 역할 ("Floor"|"Tile"|"Step"|"Guard"|"Curb"|"Portal"|"PortalGlow"|"PortalPad"|"PortalSign"|"Gate"|"Sign"|"Tree"|"Crate"|"Skyline"|"Board"|"Decor")
+	-- 6단계 수정(v0.6.2): 로비 광장 포탈(선택 강조)
+	LobbyPortalMode = "Pulse_LobbyPortalMode", -- 포탈 파트가 가리키는 모드 id ("FFA"|"Duel"|"Duo"|"Practice")
+	LobbyPortalSelected = "Pulse_LobbyPortalSelected", -- 지금 선택된 포탈인가(boolean · 발광 패널·발판에 붙음)
 }
 
 Constants.Tags = {
@@ -190,6 +193,8 @@ Constants.Tags = {
 	Barrier = "Pulse_Barrier", -- 통로 배리어 엄폐물
 	-- 6단계: 로비 3D 전시 무대
 	LobbyStage = "Pulse_LobbyStage", -- Workspace.PulseLobbyStage 폴더·파트
+	-- 6단계 수정(v0.6.2): 로비 광장 포탈 파트
+	LobbyPortal = "Pulse_LobbyPortal", -- 포탈 발광 패널·발판·안내판
 }
 
 -- ────────────────────────────────────────────────────────────────

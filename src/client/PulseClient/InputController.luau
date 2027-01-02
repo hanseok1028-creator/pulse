@@ -817,19 +817,17 @@ local function onFrame(_deltaSeconds: number): ()
 	end
 end
 
--- 6단계 수정(v0.6.1): 터치 버튼 배치 — 일반(전투)은 원래 자리, 로비는 로비 패널(760×380) 사이 가운데 아래 여백.
+-- 6단계 수정(v0.6.1): 터치 버튼 배치 — 일반(전투)은 원래 자리, 로비는 화면 하단 중앙.
+-- 6.2(v0.6.2): 광장 로비는 전체 화면 3D이므로 로비 루트(760×380) 기준을 없애고,
+--   로비에서도 항상 화면 하단 중앙(bottomInset = safe + 4)에 조이스틱·점프 버튼을 둡니다.
+--   좌하단 상태 카드 · 우하단 ▶ 게임 시작 버튼 · 왼쪽 아이콘 열 사이의 빈 자리입니다.
 local function applyTouchLayout(): ()
 	local ui = Config.UI
 	local safe = ui.SafeAreaPadding
 	local base = joystickBase
 	local jump = jumpButton
 	if lobbyLayout then
-		local camera = Workspace.CurrentCamera
-		local viewport = if camera ~= nil then camera.ViewportSize else Vector2.new(800, 420)
-		local scale = math.max(0.1, currentTouchScale)
-		local baseHeight = viewport.Y / scale
-		-- 로비 루트(760×380)가 화면 중앙일 때 그 아래쪽과 같은 높이로 맞춥니다(800×420에서 20px).
-		local bottomInset = math.max(safe + 4, (baseHeight - 380) / 2)
+		local bottomInset = safe + 4
 		if base ~= nil then
 			base.AnchorPoint = Vector2.new(0, 1)
 			base.Position = UDim2.new(0.5, -6, 1, -bottomInset)

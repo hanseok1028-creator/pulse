@@ -164,6 +164,7 @@ end
 
 REQUIRE_REPLACEMENTS = base.REQUIRE_REPLACEMENTS + [
     ("require(script.Parent.ShieldVisualService)", "__M.ShieldVisualService"),
+    ("require(script.Parent.SoundService)", "__M.SoundService"),
 ]
 
 MODULES = [

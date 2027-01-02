@@ -164,6 +164,9 @@ InputController.setLobbyLayout(initialPolicy.LobbyVisible)
 InputController.setEnabled(initialPolicy.MovementEnabled)
 LobbyController.setVisible(initialPolicy.LobbyVisible)
 CameraController.ensureFollow()
+-- 6.2: 로비(광장)일 때만 포탈 발판 판정을 돌립니다(0.2초 간격).
+local lobbyVisibleNow = initialPolicy.LobbyVisible
+local portalPollAccumulator = 0
 
 -- ────────────────────────────── 4) 서버 → 클라이언트 반영 ──────────────────────────────
 
@@ -446,6 +449,7 @@ local function applyMatchState(matchState: any): ()
 	--   · Starting/Countdown: HUD 표시, 입력 잠금(서버 이동 고정) · InProgress: 이동·전투 입력 허용
 	--   · Ended/Result: 결과 화면, 입력 차단
 	local policy = Config.getPhaseUiPolicy(phase)
+	lobbyVisibleNow = policy.LobbyVisible
 	LobbyController.setVisible(policy.LobbyVisible)
 	HudController.setVisible(policy.HudVisible)
 	InputController.setVisible(policy.InputVisible)
@@ -734,7 +738,20 @@ HudController.setMatchInfo("PULSE v" .. Config.Version .. " · 6단계 GRID · �
 
 -- ────────────────────────────── 6) 매 프레임 HUD 상태 갱신 ──────────────────────────────
 
-RunService.RenderStepped:Connect(function()
+RunService.RenderStepped:Connect(function(deltaSeconds: number)
+	-- 6.2: 광장 로비에서는 0.2초 간격으로 포탈 발판 안에 들어왔는지 확인해 그 모드만 선택합니다.
+	--   (매치 자동 시작 없음 — 실제 참가는 ▶ 게임 시작 버튼만)
+	portalPollAccumulator += deltaSeconds
+	if portalPollAccumulator >= Config.Lobby.PortalTriggerInterval then
+		portalPollAccumulator = 0
+		if lobbyVisibleNow and localPlayer ~= nil and localPlayer.Character ~= nil then
+			local portalRoot = localPlayer.Character:FindFirstChild("HumanoidRootPart")
+			if portalRoot ~= nil and portalRoot:IsA("BasePart") then
+				LobbyController.pollPortal((portalRoot :: BasePart).Position, os.clock())
+			end
+		end
+	end
+
 	-- 5단계: 매치 HUD(남은 시간 · 점수)와 카운트다운을 서버 스냅샷 + 경과 시간으로 갱신 (표시 전용)
 	if currentMatchState ~= nil then
 		local snapshotPhase = currentMatchState.Phase

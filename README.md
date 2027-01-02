@@ -1,7 +1,19 @@
 # PULSE
 
 > **3D 멀티플레이 경쟁 게임** — Roblox Studio / Luau / Rojo
-> 현재 버전: **v0.6.1-phase6** · **6단계 완료 + 플레이 피드백 수정(로비 자유 이동·카메라 추적·하단 에너지 HUD·문구 정리)**
+> 현재 버전: **v0.6.2-phase6** · **6단계 완료 + 플레이 피드백 수정 + 로비 광장형 허브 리디자인(밝은 주간 3D 광장 · 포탈 4종 · 3D 현황판)**
+
+**6단계 수정 2차(v0.6.2-phase6) 이력 — 로비를 "밝은 주간 3D 광장형 허브"로 리디자인 (참고 사진의 분위기를 PULSE 오리지널로 재해석)**
+- **광장 (`Config.Lobby` · `MapService.buildLobbyStage`, `Workspace.PulseLobbyStage` 84파트 · 예산 80~110)** — GRID 북쪽 밖 `Center = (0, 0, −170)` 96×70 광장. 밝은 회색 콘크리트 바닥 · 안쪽 석재 타일(4) · 가운데 계단 플랫폼(0.4 간격 2단, 윗면 Y=1.2) · 큰 석재 게이트 4(타워 2·상인방·캡) · 게이트 위 떠 있는 **`PULSE` 간판**(SurfaceGui, 시안 볼드 + 보라 외곽선) · 저폴리 나무 6그루(18파트) · 나무 크레이트 7개 · 원경 건물 4 + 안테나 타워 2 · 오른쪽 3D 대형 현황판(2파트) · 낮은 석재 화단 턱 4면(Curb) + 투명 경계 가드 4면(Guard, 높이 10) · 바닥 스폰 링/포탈 안내 스트립 5. **단단한 파트(CanCollide=true)는 Floor·Step·Guard·Curb 12개뿐**이고 장식·원경 72개는 `CanCollide=false · CanQuery=false · CanTouch=false · CastShadow=false`입니다.
+- **포탈 4종 (모두 실제 선택 가능 · 안내판 SurfaceGui: 모드명 + 짧은 설명)** — 왼쪽 파랑/시안 **개인전 FFA**(#38BDF8, "빠르게 전투를 시작하세요!") · 가운데 보라 **1대1 Duel**(#A78BFA, 계단 플랫폼 위 아치, "실력으로 승부하세요!") · 오른쪽 초록 **2대2 Duo**(#34D399, "팀원과 함께 승리를!") · 오른쪽 앞 주황/앰버 **연습장 Practice**(#F59E0B, 아담한 4번째 포탈, "혼자 자유롭게 연습하세요!"). 포탈마다 네온 아치 3 + 발광 패널(PortalGlow · PointLight) + 바닥 발판(PortalPad) + 다크 안내판.
+- **포탈 진입 = 모드 선택만 (매치 자동 시작 금지)** — `init.client`가 0.2초 간격으로 `LobbyController.pollPortal`을 불러 `Config.findLobbyPortal`(발판 반경·높이)로 판정하고, 들어오면 `LobbyRequest` `SelectMode`만 1건 보냅니다(1초 쿨다운 · 같은 포탈 재요청 없음). 실제 참가는 우하단 **`▶ 게임 시작`** 버튼(참여 중이면 빨간 `참여 취소`)으로만 합니다. 선택이 바뀌면 서버 `MapService.setLobbyPortalSelected`가 그 포탈만 밝게 강조(발광 패널·발판 투명도↓, 조명 밝기↑, 속성 `LobbyPortalSelected`)하고 상태 카드·현황판이 갱신됩니다.
+- **3D 현황판 (`대기 현황`)** — 다크 슬레이트 프레임 + 노란 헤더 `♛ 대기 현황`(SurfaceGui). `LobbyController`가 서버 스냅샷의 실제 값만 표시합니다: 대기 인원 `N / 최대`·참가자 이름·팀 색 + **현재 서버 세션 누적 처치/승 상위 최대 5명**(기록이 없으면 `경기 기록 없음`). 세션 기록은 `DataService.buildSessionRecords`(이번 서버 세션의 메모리 프로필 — DataStore 실연동 없음)가 `MatchState.SessionRecords`로 실려 옵니다.
+- **가벼운 UI 오버레이 (`Config.computeLobbyLayout`)** — 왼쪽 세로 슬림 아이콘 열 3개(**연습장** = Practice 빠른 선택 · **전적** = 세션 승·패·처치·사망 팝업 토글, 닫기 버튼 포함 · **사운드** = `SoundService.setMuted/toggleMuted` 실제 음소거) · 좌하단 슬림 상태 카드(PULSE · 대기 인원 · 선택 모드 설명 · 카운트다운 · 피드백) · 우하단 노란/앰버 `▶ 게임 시작` 버튼. 상단 가운데 큰 패널 없음(이전 왼쪽/오른쪽 패널·펄스 링 제거). 로비 터치 조이스틱·점프는 하단 중앙 고정(`InputController.setLobbyLayout`)이고 800×420 · 844×390 · 667×375 · 390×844(세로) · 1280×720 모두 **겹침 0**을 자동 테스트로 확인합니다. 가짜 상점·보상·젬/재화 바·주간 랭킹은 넣지 않았습니다.
+- **조명 전환 (`Config.Lighting` · `MapService.setLobbyLighting`)** — 로비면 밝은 주간 조명(Brightness 3 · ClockTime 14 · 밝은 Ambient/OutdoorAmbient · FogColor 하늘색 · `PulseLobbyAtmosphere` Atmosphere)을 적용하고, 매치(GRID)면 기존 아레나 조명(Brightness 2 · Ambient 0.35/0.39/0.47 · OutdoorAmbient 0.5/0.55/0.62 · Atmosphere 제거)으로 되돌립니다. 리스폰·로비 복귀 때도 `MatchService.onChanged`에서 함께 전환하며 모두 pcall로 스텁 안전합니다.
+- **기존 v0.6.1 수정 100% 유지** — 로비 WASD·모바일 조이스틱·점프 자유 이동, `CameraController` Custom·Humanoid 추적(고정 카메라 없음), 매치 시작 시 GRID 전환·리스폰 재연결·로비 복귀, 하단 중앙 에너지 HUD, 이동 상태·조작법 안내 문구 없음.
+- 검증: `tests/fix_verify_test.luau` **191항목**(+89: 광장·포탈 4종·포탈 선택 자동 시작 금지·가짜 상점/랭킹 없음·세션 기록 현황판·음소거 토글·UI 겹침 0·조명 전환) + 설정 정합성 **1,074항목**(+9) + 나머지 5개 실행기 유지 = **2,445항목 통과 / 0 실패**. `luau-compile` 오류 0 · `luau-lsp analyze` strict 진단 0 · `Pulse.rbxlx` 재빌드(705,313 bytes) · `PULSE-phase6.zip` 재생성(46파일 · 약 556 KB).
+
+**6단계 수정(v0.6.1-phase6) 이력 — 한석님이 Studio에서 플레이해 보고 짚은 5가지**
 
 **6단계 수정(v0.6.1-phase6) 이력 — 한석님이 Studio에서 플레이해 보고 짚은 5가지**
 - **로비 자유 이동**: 로비(Idle/Waiting/Returning)에서 WASD·모바일 조이스틱·점프로 무대(반지름 12)와 넓은 데크(40×36) 위를 자유롭게 걷고 뜁니다. 데크 4면 경계 가드(높이 10, 점프로 넘어갈 수 없음)로 GRID 방향·맵 밖 이탈을 막고, 만약 떨어지면 서버 Heartbeat가 로비 스폰으로 복구합니다. 로비에서는 이동만 허용하고 대시·실드·공격·무기 교체·달리기 요청은 클라이언트에서 숨김/차단, 서버 `setParticipantChecker`도 계속 `NOT_IN_MATCH`로 거부합니다. 모바일은 로비 패널 사이 가운데 아래에 조이스틱·점프만 표시합니다. 매치 시작(Starting/Countdown) 입력 잠금·InProgress 해제·결과 화면 입력 차단·로비 복귀 후 재이동은 `Config.getPhaseUiPolicy(phase)` 한 곳에서 정합니다.
@@ -24,7 +36,7 @@ PULSE는 펄스 에너지(최대 100)로 **대시(25)** 와 **실드(40)** 를 �
 - **HUD·UI 완성도** — **HUD 중복 생성 방지**(기존 HUD 재사용 가드 + 잔여 `PulseHud` 정리 · `ResetOnSpawn=false`). 모바일 겹침 방지 폭 조정(킬 피드 220 · 하단 상태 260 · 매치 정보 228 · 알림 420) · 모바일 대시/실드 라벨 `TextScaled` · 결과 제목 UIStroke · `상대 이탈로 종료` 문구 · 버튼 클릭음.
 - **멀티플레이 안정성** — **1대1·2대2 이탈 규칙(6단계 신규)**: Starting/Countdown/InProgress 중 이탈 → 이탈자 제거, 1대1은 남은 플레이어(팀) 승리, 2대2는 남은 팀 승리(남은 사람이 1명이어도), `reason = "OpponentLeft"` · ranked · 남은 참가자 전적 1회 · 이탈자 전적 없음(개인전·연습장 인원 미달 중단과 Waiting 대기 규칙 유지). **멱등 endMatch**(재호출 NotRunning · 결과/전적 1회 가드) · **리스폰 토큰**(중복 예약 거부 · 종료/퇴장 시 취소) · 동시 처치 순차 원자 처리 · 로비/카운트다운/결과에서 참가자 외 전투 입력 전부 차단(`ActionService.setParticipantChecker` InProgress 전용) · `init.server` 매치/플레이어 상태 **변경분만 전송**.
 - **모바일 최적화 실측 (`run_polish_test.py`)** — 8명 FFA 1판 503틱 **6.4 ms**(틱당 12.7 µs) · 벤치 11판 3,464틱 **47.6 ms**(틱당 **13.7 µs**) · 서버 전투 틱에서 인스턴스(파트) 생성 **0개** · 상태 알림 1,929회 · 이펙트 파트 풀(상한 40/56 · 컷오프 240) · 파티클 0.
-- **자동 테스트 6종 합계 2,245 통과 / 0 실패** — 기존 5종(1,065 · 177 · 277 · 281 · 319) + 신규 `polish_stability_test.luau` 126항목.
+- **자동 테스트 7종 합계 2,445 통과 / 0 실패** — 기존 6종(1,074 · 177 · 277 · 281 · 319 · 126) + `fix_verify_test.luau` 191항목(v0.6.2 광장 로비 검증 포함).
 
 **5단계에서 동작하던 것 (요약 — 그대로 유지)**
 
@@ -429,9 +441,9 @@ python tests\run_polish_test.py             # 6단계 이탈 승리·중복 방�
 python tests\run_fix_verify_test.py         # 6단계 수정 — 로비 이동·카메라·하단 HUD·겹침·문구 제거 (Roblox 스텁 · 신규)
 ```
 
-- `run_config_test.py` → Luau 검사 **1,065 통과 / 0 실패** + `default.project.json` 검사 4 통과 (`ALL PASS`)
-  - 1~13장: 5단계까지의 Config·Constants 검사 유지(6단계 변경 반영: Version 0.6.1-phase6 · Phase 6 · GRID 파트 58개·장식 20개 · UI 폭 조정)
-  - **14장 (6단계 신규, 99항목)**: Config.SoundKeys 15종 이상 · 모든 SoundId 기본 빈 문자열(지어낸 외부 음원 없음) · Volume 0~1 · Cooldown≥0 · 무기별 `Fire_<무기>` 키 · LobbyBGM Looped · `SoundSettings` · `Animations` 11키 전부 빈 문자열 + `UseDefaultAnimate` · `Effects.RapidCameraShake=false` · 활성 상한·컷오프·잔상·피격 플래시 색 · 로비 무대 8자리·StageParts≤24·경기장 밖·카메라 무대 응시 · 오류 코드 `OPPONENT_LEFT` · `MatchEndReasons` · 로비 태그/속성 · HUD 폭
+- `run_config_test.py` → Luau 검사 **1,074 통과 / 0 실패** + `default.project.json` 검사 4 통과 (`ALL PASS`)
+  - 1~14장: 5~6단계 Config·Constants 검사 유지(6.2 반영: Version 0.6.2-phase6 · Phase 6 · GRID 파트 58개·장식 20개 · UI 폭 조정 · **14장 로비 광장 84파트·포탈 4종·발판 판정·조명 프리셋·오버레이 배치 추가**)
+  - **14장 (6단계 신규, 108항목)**: Config.SoundKeys 15종 이상 · 모든 SoundId 기본 빈 문자열(지어낸 외부 음원 없음) · Volume 0~1 · Cooldown≥0 · 무기별 `Fire_<무기>` 키 · LobbyBGM Looped · `SoundSettings` · `Animations` 11키 전부 빈 문자열 + `UseDefaultAnimate` · `Effects.RapidCameraShake=false` · 활성 상한·컷오프·잔상·피격 플래시 색 · 로비 무대 8자리·StageParts≤24·경기장 밖·카메라 무대 응시 · 오류 코드 `OPPONENT_LEFT` · `MatchEndReasons` · 로비 태그/속성 · HUD 폭
 - `run_movement_test.py` → **177 통과 / 0 실패** (`ALL PASS`) — 2단계 177항목 그대로 통과
 - `run_energy_shield_test.py` → **277 통과 / 0 실패** (`ALL PASS`) — 3단계 277항목 그대로 통과(6단계 Version 확인만 갱신 · 구체/링/충전 표시 수치 유지)
 - `run_combat_test.py` → **281 통과 / 0 실패** (`ALL PASS`) — 4단계 281항목 그대로 통과(6단계 Version 확인만 갱신)
@@ -470,23 +482,26 @@ rojo build default.project.json -o Pulse.rbxlx
 
 | 검증 | 도구 / 방법 | 결과 |
 |---|---|---|
-| Luau 문법·컴파일 | `luau-compile --null` (Luau CLI) — 소스 24개 + 테스트 6개 | **전부 성공 · 오류 0** (30파일 · 21 KLOC → 648 KB 바이트코드) |
+| Luau 문법·컴파일 | `luau-compile --null` (Luau CLI) — 소스 24개 + 테스트 7개 | **전부 성공 · 오류 0** (31파일 · 24 KLOC → 749 KB 바이트코드) |
 | 타입·API 정적 검사 | `luau-lsp analyze` + `globalTypes.d.luau` + Rojo sourcemap — `src/` 전체(strict) | **진단 0건** (오류 0 · 경고 0) |
-| Place 파일 빌드 | `rojo build default.project.json -o Pulse.rbxlx` (Rojo 7.8.1) | **성공** — `Pulse.rbxlx` **643,754 bytes** (약 629 KB) · 6단계 수정 CameraController 포함 |
-| 설정 정합성 테스트 | `python3 tests/run_config_test.py` | **1,065 통과 / 0 실패** + project.json 4 통과 |
+| Place 파일 빌드 | `rojo build default.project.json -o Pulse.rbxlx` (Rojo 7.8.1) | **성공** — `Pulse.rbxlx` **705,313 bytes** (약 689 KB) · v0.6.2 광장 로비·Lighting 전환 포함 |
+| 설정 정합성 테스트 | `python3 tests/run_config_test.py` | **1,074 통과 / 0 실패** + project.json 4 통과 |
 | 이동·대시 로직 테스트 | `python3 tests/run_movement_test.py` | **177 통과 / 0 실패** |
 | 3단계 에너지·실드·충전 구역 테스트 | `python3 tests/run_energy_shield_test.py` | **277 통과 / 0 실패** |
 | 4단계 무기·전투·점수 테스트 | `python3 tests/run_combat_test.py` | **281 통과 / 0 실패** |
 | 5단계 GRID·매치·로비 테스트 | `python3 tests/run_match_test.py` | **319 통과 / 0 실패** |
 | **6단계 완성도·안정성 테스트** | `python3 tests/run_polish_test.py` | **126 통과 / 0 실패** |
-| **6단계 수정 검증 테스트** | `python3 tests/run_fix_verify_test.py` | **102 통과 / 0 실패** |
-| **테스트 합계** | 7개 실행기 | **2,347 통과 / 0 실패** |
+| **6단계 수정 검증 테스트 (v0.6.2 포함)** | `python3 tests/run_fix_verify_test.py` | **191 통과 / 0 실패** |
+| **테스트 합계** | 7개 실행기 | **2,445 통과 / 0 실패** |
 | 8명 동시 전투 성능 (측정) | `run_polish_test.py` [7] | 1판 503틱 **6.4 ms**(틱당 12.7 µs) · 벤치 11판 3,464틱 **47.6 ms**(틱당 **13.7 µs**) · 서버 인스턴스 생성 **0개** · 상태 알림 1,929회 |
-| 배포용 압축 파일 | `PULSE-phase6.zip` (python zipfile, `.git`·`sourcemap.json`·zip·`__pycache__`·`_combined_*` 제외) | **재생성 완료(같은 이름)** — **46개 파일** · 약 **512 KB** · `pulse/` 아래 경로 (CameraController·fix_verify 테스트 포함) |
-| git 저장소 | 로컬 커밋만 (`git push`는 메인 확인 후) | `feat: phase 6 polish — lobby/grid visuals, animation, effects, sound, stability` |
+| 배포용 압축 파일 | `PULSE-phase6.zip` (python zipfile, `.git`·`sourcemap.json`·zip·`__pycache__`·`_combined_*` 제외) | **재생성 완료(같은 이름)** — **46개 파일** · **약 556 KB** · `pulse/` 아래 경로 |
+| git 저장소 | 로컬 커밋만 (`git push`는 메인 확인 후) | `feat: phase 6.2 bright plaza hub lobby redesign` |
 
 ### Studio가 없어서 못 한 것 (직접 플레이로 확인 필요)
 
+- **v0.6.2 광장 로비 실제 모습(가장 중요)**: `PulseLobbyStage` 84파트 배치·비율·밝은 주간 조명(Lighting/Atmosphere)이 참고 사진 같은 밝은 광장 분위기로 보이는지, 포탈 아치·발광 패널·게이트·`PULSE` 간판 SurfaceGui 글자가 올바른 면(+Z)을 향해 정상 렌더링되는지, 3D 현황판 글자가 읽히는 크기·각도인지, SurfaceGui가 로비 숨김 때 꺼지고 복귀 때 다시 켜지는지
+- **포탈 진입 감각**: 실제로 광장을 걸어 FFA·Duel(계단 위)·Duo·Practice 발판에 들어갔을 때 선택이 바뀌고 3D 포탈 강조·상태 카드·현황판이 즉시 갱신되는지, 포탈만 밟아서는 매치가 시작되지 않고 `▶ 게임 시작`을 눌러야 참가되는지, `Duel` 플랫폼 계단(0.4 간격)을 캐릭터가 자연스럽게 오르는지
+- **로비 오버레이 실기기**: 800×420·844×390·667×375 가로와 390×844 세로, PC 1280×720에서 왼쪽 아이콘 열·상태 카드·`▶ 게임 시작`·조이스틱·점프·전적 팝업이 겹치지 않고 터치가 잘 되는지(가상 좌표 검증만 수행), `사운드` 버튼으로 실제 소리가 음소거되는지(SoundId를 넣은 경우)
 - **Roblox Studio ▶ Play 실제 실행**과 6단계 로그·로비 v6·3D 무대·결과 화면 문구가 위와 같이 나오는지
 - **로비 3D 전시 무대·카메라**: `Workspace.PulseLobbyStage` 파트 배치·조명 밝기·캐릭터가 플랫폼 위에 자연스럽게 서는지(스폰 높이 Y=Center.Y+4 관례), 로비에서만 카메라가 고정되고 경기 시작 때 원래 CameraType으로 매끄럽게 돌아오는지, 8자리 무대에서 캐릭터가 겹치지 않는지
 - **로비 v6 UI 실기기·가로 화면**: 왼쪽 패널(348) + 가운데 무대 + 오른쪽 열(164)이 800×420에서 겹치지 않는지, PLAY 펄스 링·펄스 라인 점 모션, 이름 목록 8명·긴 이름 줄바꿈, 모드 버튼·연습장·참여 취소 터치 크기, UIScale 0.9~1.25
@@ -545,3 +560,4 @@ git push -u origin main
 | 2027-01-02 | **v0.5.0-phase5** | **5단계 완료** — GRID 3D 맵(`MapService.buildGridMap` · 42 구성 파트: 경계벽 4·2층 2·램프 4·난간 10·엄폐물 18·장식 4 + 스폰 원판 8 · `Config.Maps.GRID.Parts` · `Config.Map`), 게임 모드 4종(FFA 2~8 · Duel 2 · Duo 4 · Practice 1) + 목표 15점·180초·처치 1점·리스폰 3/1초, `MatchService` 8단계 상태 머신(Starting·Countdown·Ended·Result·Returning 추가 · 자동 카운트다운 3초 · 이동 고정 · 목표 점수 즉시 종료 · 시간 종료 승패 · 무승부 · 자동/버튼 로비 복귀), 자동 팀 배정 2:2와 팀킬 방지(`findTarget` 제외 · `FRIENDLY_FIRE` 차단 · `validateHit`), 리스폰 시스템(3초/1초 · 적과 먼 스폰 · 상태 초기화 · 종료 후 중단), `LobbyService`(`LobbyRequest` RemoteFunction 검증 · 모드 화이트리스트 · 조작 필드 거부) · `ActionService` 참가자 검사, `LobbyController` · `ResultController` 로비/결과 UI + HUD 매치 정보 줄·카운트다운, `CharacterAutoLoads=false` 서버 스폰/부활, `DataService.recordMatchResult`(연습장 제외), `tests/match_grid_test.luau` 315항목(16항목 + GRID + 보안) · 설정 테스트 860항목 · 4단계 테스트 281항목, `Pulse.rbxlx` · `PULSE-phase5.zip`, 문서 4종 갱신 |
 | 2027-01-02 | **v0.6.1-phase6** | **6단계 완료** — 로비 v6(3D 전시 무대 `Workspace.PulseLobbyStage` 13파트+앵커·`Config.Lobby`·로비 카메라 환영 뷰·로그인·펄스 라인·모드 2×2·PLAY 펄스 링·이름 목록 8명), GRID 시각 개선(장식 16개 추가 · 구성 58·전체 70파트 · `MaxGridTotalParts 70` · 스폰 원판 색+`S1..S8`), `AnimationController`(Humanoid 상태 콜백·`Config.Animations` 11키 빈 값 건너뜀·pcall 방어·리스폰 재바인딩), `EffectsController` 확장(파트 풀 40/56·컷오프 240·무기별 빔·CHARGER 충전 발광·실드/착지/리스폰/피격 플래시·대시 잔상), `ShieldVisualService` 테두리 링(`PulseShieldRing`), `SoundService`(2D·SoundGroup·쿨다운·풀 2·볼륨 클램프·빈 ID 건너뜀·`Config.Sounds` 17키), HUD 중복 생성 방지·폭 조정·모바일 TextScaled, 멀티플레이 안정성(1대1·2대2 이탈 승리 `OpponentLeft`·멱등 종료·결과/전적 1회·리스폰 토큰·동시 처치 원자성·로비/결과 입력 차단·상태 변경분만 전송), 모바일 성능 실측(8명 틱당 13.7µs·서버 파트 생성 0), `tests/polish_stability_test.luau` 126항목 + 설정 1,065항목(6단계 99항목 추가) + 매치 319항목 갱신, `Pulse.rbxlx`·`PULSE-phase6.zip`, 문서 4종 갱신 |
 | 2027-01-02 | **v0.6.1-phase6** | **6단계 수정(플레이 피드백 5가지)** — 로비 자유 이동(데크 40×36 + 경계 가드 4면 + 낙하 복구, 모바일 로비 전용 조이스틱·점프 배치), `CameraController` 신규(항상 Custom·CameraSubject=Humanoid · `CharacterAdded` 리스폰 재연결 · 로비 Scriptable 카메라 제거), `Config.getPhaseUiPolicy` 단계별 화면·입력 정책, 에너지 HUD 하단 중앙(`Config.computeEnergyHudLayout` · 800×420 폭 272 · 좁은 화면 자동 조정 · 겹침 0), 이동 상태 문구(`MovementLabel`·`setMovementState`) 삭제, 조작법 안내 전부 삭제(`KeyHintLabel`·키 안내 괄호·로비 힌트 2종), `tests/fix_verify_test.luau` 102항목 + 기존 2,245항목 유지, `Pulse.rbxlx` 643,754 bytes · `PULSE-phase6.zip` 재생성 |
+| 2027-01-02 | **v0.6.2-phase6** | **로비 광장형 허브 리디자인** — `Config.Lobby` 84파트(광장 96×70·타일 4·계단 3·게이트+PULSE 간판·포탈 4종(FFA #38BDF8·Duel #A78BFA·Duo #34D399·Practice #F59E0B)·나무 6·크레이트 7·원경 6·현황판·화단 턱 4·투명 가드 4·장식 5, 단단한 파트 12개만 CanCollide) · `Config.findLobbyPortal` + `LobbyController.pollPortal` 0.2초 판정(SelectMode만 · 1초 쿨다운 · 자동 시작 금지) · `MapService.setLobbyPortalSelected`(선택 포탈 강조) · `MapService.setLobbyLighting` + `Config.Lighting`(로비 주간 ↔ 아레나 조명 · Atmosphere) · 3D 현황판 SurfaceGui(`대기 현황` + 세션 기록 상위 5명/`경기 기록 없음`) · `DataService.buildSessionRecords` · `MatchState.SessionRecords` · `SoundService.setMuted/toggleMuted` · `LobbyController` 전면 개편(슬림 아이콘 열 연습장·전적·사운드, 상태 카드, `▶ 게임 시작`/`참여 취소`, 전적 팝업) + `Config.computeLobbyLayout`(5종 화면 겹침 0) · `InputController` 로비 터치 하단 중앙 고정 · `fix_verify_test.luau` 191항목(+89) · 설정 1,074항목(+9) — 합계 **2,445 통과 / 0 실패**, `Pulse.rbxlx` 705,313 bytes · `PULSE-phase6.zip` 약 556 KB |

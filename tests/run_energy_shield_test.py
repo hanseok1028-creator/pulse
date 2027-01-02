@@ -166,6 +166,16 @@ UDim = {
 	end,
 }
 
+-- 6.2: MapService 로비 광장 SurfaceGui(CanvasSize = Vector2.new)용 최소 Vector2 스텁
+if Vector2 == nil then
+	Vector2 = {
+		new = function(x, y)
+			return { X = x or 0, Y = y or 0 }
+		end,
+		zero = { X = 0, Y = 0 },
+	}
+end
+
 -- Enum.Material.Air → "Material.Air" 같은 문자열을 돌려주는 가짜 Enum
 Enum = setmetatable({}, {
 	__index = function(_, enumName)

@@ -207,6 +207,26 @@
 
 ---
 
+## 6단계 수정 2차 — 로비 광장형 허브 리디자인 (v0.6.2-phase6) ✅ 완료
+
+한석님이 참고 사진("로비를 이런 느낌으로 만들어줘" — 밝은 주간 광장형 허브)을 주고, 그 분위기를 **PULSE 오리지널 디자인**으로 재해석해 로비를 전면 재설계했습니다.
+
+| 항목 | 내용 |
+|---|---|
+| 3D 광장 (`Config.Lobby` · `MapService.buildLobbyStage`) | GRID 북쪽 밖 96×70 광장(윗면 Y=0) — 바닥·타일 4·계단 플랫폼 3·석재 게이트 4+PULSE 간판·포탈 4종(아치 12·발광 4·발판 4·안내판 4)·나무 6(18)·크레이트 7·원경 6·현황판 2·화단 턱 4·투명 가드 4·장식 5 = **84파트**(80~110 예산). 단단한 파트 12개(Floor·Step·Guard·Curb)만 CanCollide, 나머지 72개는 CanCollide/CanQuery/CanTouch=false · CastShadow=false |
+| 포탈 4종 | 왼쪽 파랑 FFA(#38BDF8) · 가운데 계단 위 보라 Duel(#A78BFA) · 오른쪽 초록 Duo(#34D399) · 오른쪽 앞 주황 Practice(#F59E0B) — SurfaceGui 안내판(모드명 + 짧은 설명) |
+| 포탈 진입 = 모드 선택만 | `Config.findLobbyPortal` + `LobbyController.pollPortal` 0.2초 간격 · SelectMode 1건 · 1초 쿨다운 · **매치 자동 시작 금지** — 참가는 `▶ 게임 시작` 버튼만 · 선택 강조 `MapService.setLobbyPortalSelected` |
+| 3D 현황판 | 다크 슬레이트 프레임 + 노란 헤더 `♛ 대기 현황` — 대기 인원·이름·팀 색 + 세션 기록 상위 최대 5명(없으면 `경기 기록 없음`). `DataService.buildSessionRecords` → `MatchState.SessionRecords` (실제 메모리 프로필만) |
+| UI 오버레이 | 왼쪽 슬림 아이콘 열(연습장·전적·사운드) · 좌하단 상태 카드 · 우하단 `▶ 게임 시작`/`참여 취소` · 전적 팝업(승·패·처치·사망 · 닫기) · 상단 가운데 큰 패널 없음 · 가짜 상점/보상/젬/랭킹 없음 · `Config.computeLobbyLayout`로 800×420·844×390·667×375·390×844·1280×720 겹침 0 · `SoundService.setMuted/toggleMuted` |
+| 조명 전환 | `Config.Lighting` + `MapService.setLobbyLighting` — 로비 밝은 주간(Brightness 3·ClockTime 14·밝은 Ambient·Atmosphere) ↔ 매치 기존 아레나 조명(Brightness 2·0.35/0.39/0.47·Atmosphere 제거), 리스폰·복귀 포함 pcall 안전 |
+| 유지 | v0.6.1 수정 100%(로비 WASD·조이스틱·점프 자유 이동, CameraController Custom·Humanoid 추적, 하단 중앙 에너지 HUD, 이동 상태·조작법 안내 없음) |
+
+- 테스트: `tests/fix_verify_test.luau` **191항목**(+89: 광장 84파트·단단함 규칙·포탈 4종·포탈 선택 자동 시작 금지·가짜 상점/젬/랭킹 없음·세션 기록 현황판·음소거 토글·5종 화면 겹침 0·조명 전환·SurfaceGui 안내판) + 설정 정합성 **1,074항목**(+9) + 나머지 5개 실행기 유지 = **2,445 통과 / 0 실패**.
+- 검증: `luau-compile` 31파일 오류 0 · `luau-lsp analyze` strict 진단 0 · `rojo build` → `Pulse.rbxlx` **705,313 bytes** · `PULSE-phase6.zip` 재생성(46파일 · **약 556 KB**) · 로컬 커밋 `feat: phase 6.2 bright plaza hub lobby redesign`.
+- Studio 미검증: 광장 실제 배치·조명 분위기, SurfaceGui가 향하는 면(+Z)과 글자 크기, 계단 오르기 감각, 실기기에서 포탈 진입·오버레이 터치 크기(가상 좌표로만 검증).
+
+---
+
 ## 8단계 — 배포 · 밸런스 · 실기기 검증 (계획)
 
 - Roblox Studio · 모바일 실기기에서 6단계 연출·사운드·로비 무대 검증 후 수치 조정

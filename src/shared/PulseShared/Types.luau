@@ -215,6 +215,7 @@ export type MatchState = {
 	Scoreboard: { ScoreboardEntry }, -- 참가자별 점수판 (점수 내림차순)
 	Participants: { number }, -- 참가(PLAY) 중인 UserId 목록
 	Result: MatchResult?, -- Ended·Result 단계에서 결과
+	SessionRecords: { SessionRecord }?, -- 6.2: 서버 세션 누적 기록(연결된 플레이어 승·패·처치·사망 — 없으면 빈 표)
 }
 
 -- 에너지 서비스가 돌려주는 내부 상태 (서버 전용 · 3단계 확장)
@@ -466,18 +467,82 @@ export type LobbyStagePart = {
 	Material: string,
 	Transparency: number?,
 	Rotation: Vec3?,
+	PortalMode: string?,
+	Surface: string?,
+}
+
+export type LobbyPortalSpec = {
+	ModeId: string,
+	Title: string,
+	Code: string,
+	Tagline: string,
+	Color: string,
+	PadPosition: Vec3,
+	TriggerRadius: number,
+	TriggerHeight: number,
 }
 
 export type LobbyConfig = {
 	Center: Vec3,
-	PlatformRadius: number,
-	CameraPosition: Vec3,
-	CameraLookAt: Vec3,
+	Size: Vec3,
 	Spots: { LobbySpot },
 	MaxStageParts: number,
 	StageParts: { LobbyStagePart },
+	Portals: { LobbyPortalSpec },
+	PortalTriggerInterval: number,
+	PortalSelectCooldown: number,
+	PortalIdleTransparency: number,
+	PortalSelectedTransparency: number,
+	PadIdleTransparency: number,
+	PadSelectedTransparency: number,
+	PortalIdleLightBrightness: number,
+	PortalSelectedLightBrightness: number,
+	BoardTopCount: number,
+	BoardTitle: string,
+	BoardEmptyWaitingText: string,
+	BoardEmptyRecordsText: string,
+	SignTitle: string,
 	LightColor: string,
 	MaxPlayersDisplayed: number,
+}
+
+export type LightingPreset = {
+	Brightness: number,
+	ClockTime: number,
+	Ambient: { number },
+	OutdoorAmbient: { number },
+	FogColor: { number },
+	FogStart: number,
+	FogEnd: number,
+	GlobalShadows: boolean,
+	EnvironmentDiffuseScale: number,
+	EnvironmentSpecularScale: number,
+}
+
+export type AtmosphereSpec = {
+	Density: number,
+	Offset: number,
+	Color: { number },
+	Decay: { number },
+	Glare: number,
+	Haze: number,
+}
+
+export type LightingConfig = {
+	Lobby: LightingPreset,
+	Match: LightingPreset,
+	LobbyAtmosphere: AtmosphereSpec,
+}
+
+-- 6단계 수정(v0.6.2): 서버 세션 누적 기록 1명 (DataService 메모리 프로필 기준 · DataStore 실연동 없음)
+export type SessionRecord = {
+	userId: number,
+	displayName: string,
+	matches: number,
+	wins: number,
+	losses: number,
+	kills: number,
+	deaths: number,
 }
 
 return Types

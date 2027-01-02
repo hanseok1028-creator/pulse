@@ -93,11 +93,12 @@ type ZoneEntry = {
 
 local zoneEntries: { [string]: ZoneEntry } = {}
 
--- 6단계: 로비 3D 전시 무대 — 파트별 원래 투명도·조명을 기억해 두고 로비 상태에 따라서만 보이게 합니다.
+-- 6단계: 로비 3D 전시 무대 — 파트별 원래 투명도·조명·안내판을 기억해 두고 로비 상태에 따라서만 보이게 합니다.
 type LobbyStageEntry = {
 	Part: BasePart,
 	BaseTransparency: number,
 	Light: PointLight?,
+	Surface: SurfaceGui?,
 }
 local lobbyStageEntries: { LobbyStageEntry } = {}
 local lobbyStageFolder: Folder? = nil
@@ -290,12 +291,137 @@ function MapService.buildGridMap(): number
 end
 
 -- ────────────────────────────────────────────────────────────────
--- 6단계: 로비 3D 전시 무대 (Workspace.PulseLobbyStage)
---   · Config.Lobby.StageParts로 무대 바닥·발광 링·조명 기둥·배경 패널을 만듭니다(GRID 밖 북쪽).
---   · 로비 상태(Idle/Waiting/Returning)일 때만 보이고, 경기 중에는 투명하게 숨깁니다.
-	--   · Platform(무대 원판·데크)과 Guard(경계 가드 4면)는 CanCollide=true라 캐릭터가 이 위를 걷고 뛰며,
-	--     데크 밖(GRID 방향 포함)으로 떨어지지 않습니다.
+-- 6단계 수정(v0.6.2): 로비 광장 (Workspace.PulseLobbyStage)
+--   · Config.Lobby.StageParts로 밝은 주간 3D 광장(바닥·타일·계단 플랫폼·석재 게이트·PULSE 간판·포탈 4종·
+--     나무 6·크레이트 7·원경 6·현황판·화단 턱·투명 경계 가드 4)을 만듭니다(GRID 경기장 밖 북쪽).
+--   · 단단한 파트(CanCollide=true)는 Config.LobbySolidRoles(Floor · Step · Guard · Curb)뿐이고,
+--     나머지 장식/원경은 CanCollide=false · CanQuery=false · CanTouch=false · CastShadow=false 입니다.
+--   · 로비 상태(Idle/Waiting/Returning)일 때만 보이고, 경기 중에는 투명하게 숨깁니다(안내판 SurfaceGui도 끔).
+--   · 포탈 발광 패널(PortalGlow)에는 PointLight를 달고, 선택된 모드의 포탈만 밝게 강조합니다
+--     (MapService.setLobbyPortalSelected). 포탈 발판(PortalPad)의 반지름이 Config.findLobbyPortal 판정 반경입니다.
+--   · 안내판(SurfaceGui)은 모두 +Z(Back) 면을 향해 부착합니다: 포탈 안내판 4 · PULSE 간판 1 · 현황판 1.
 -- ────────────────────────────────────────────────────────────────
+
+local LOBBY_SOLID_ROLES: { [string]: boolean } = {}
+for _, roleName in Config.LobbySolidRoles do
+	LOBBY_SOLID_ROLES[roleName] = true
+end
+
+type PortalEntry = {
+	GlowPart: BasePart?,
+	PadPart: BasePart?,
+	Light: PointLight?,
+}
+
+local portalEntries: { [string]: PortalEntry } = {}
+local selectedPortalMode: string? = nil
+
+-- 안내판 SurfaceGui를 만듭니다 (Face = Back → 파트의 +Z 면, 플레이어가 서는 남쪽을 향함).
+--   · "PortalSign": 모드 이름 + 짧은 설명 (Config.Lobby.Portals)
+--   · "Pulse": 게이트 위 PULSE 네온/볼드 간판
+--   · "Board": 3D 현황판 (헤더 ♛ 대기 현황 + 본문 — 본문은 클라이언트 LobbyController가 실제 데이터로 갱신)
+local function applySurfaceGui(surfaceKind: string, part: BasePart, partSpec: any, lobby: any): SurfaceGui
+	local sg = Instance.new("SurfaceGui")
+	if surfaceKind == "PortalSign" then
+		sg.Name = "PortalSignSurface"
+	elseif surfaceKind == "Pulse" then
+		sg.Name = "PulseSignSurface"
+	else
+		sg.Name = "BoardSurface"
+	end
+	sg.Face = Enum.NormalId.Back
+	sg.AlwaysOnTop = false
+	sg.LightInfluence = 0.35
+	sg.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+	sg.ResetOnSpawn = false
+	sg.Parent = part
+
+	if surfaceKind == "PortalSign" then
+		local portal = Config.getLobbyPortal(tostring(partSpec.PortalMode))
+		sg.CanvasSize = Vector2.new(600, 140)
+		local title = Instance.new("TextLabel")
+		title.Name = "SignTitle"
+		title.BackgroundTransparency = 1
+		title.Position = UDim2.fromScale(0.04, 0.06)
+		title.Size = UDim2.fromScale(0.92, 0.52)
+		title.Font = Enum.Font.GothamBlack
+		title.TextScaled = true
+		title.TextColor3 = Color3.fromHex("#F8FAFC")
+		title.Text = if portal ~= nil then portal.Title .. "  ·  " .. portal.Code else tostring(partSpec.PortalMode)
+		title.Parent = sg
+		local titleStroke = Instance.new("UIStroke")
+		titleStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Contextual
+		titleStroke.Color = Color3.fromHex(if portal ~= nil then portal.Color else "#22D3EE")
+		titleStroke.Thickness = 3
+		titleStroke.Transparency = 0.15
+		titleStroke.Parent = title
+		local tagline = Instance.new("TextLabel")
+		tagline.Name = "SignTagline"
+		tagline.BackgroundTransparency = 1
+		tagline.Position = UDim2.fromScale(0.04, 0.62)
+		tagline.Size = UDim2.fromScale(0.92, 0.3)
+		tagline.Font = Enum.Font.GothamBold
+		tagline.TextScaled = true
+		tagline.TextColor3 = Color3.fromHex(if portal ~= nil then portal.Color else "#CBD5E1")
+		tagline.Text = if portal ~= nil then portal.Tagline else ""
+		tagline.Parent = sg
+	elseif surfaceKind == "Pulse" then
+		sg.CanvasSize = Vector2.new(800, 190)
+		local title = Instance.new("TextLabel")
+		title.Name = "PulseTitle"
+		title.BackgroundTransparency = 1
+		title.Position = UDim2.fromScale(0.02, 0.04)
+		title.Size = UDim2.fromScale(0.96, 0.92)
+		title.Font = Enum.Font.GothamBlack
+		title.TextScaled = true
+		title.TextColor3 = Color3.fromHex(Config.UI.EnergyColor)
+		title.Text = lobby.SignTitle
+		title.Parent = sg
+		local stroke = Instance.new("UIStroke")
+		stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Contextual
+		stroke.Color = Color3.fromHex(Config.UI.LobbySelectedColor)
+		stroke.Thickness = 5
+		stroke.Transparency = 0.1
+		stroke.Parent = title
+	else
+		sg.CanvasSize = Vector2.new(640, 470)
+		local header = Instance.new("TextLabel")
+		header.Name = "BoardHeader"
+		header.BackgroundTransparency = 1
+		header.Position = UDim2.fromScale(0.05, 0.035)
+		header.Size = UDim2.fromScale(0.9, 0.14)
+		header.Font = Enum.Font.GothamBlack
+		header.TextScaled = true
+		header.TextXAlignment = Enum.TextXAlignment.Left
+		header.TextColor3 = Color3.fromHex(Config.UI.LobbyBoardHeaderColor)
+		header.Text = "♛ " .. lobby.BoardTitle
+		header.Parent = sg
+		local divider = Instance.new("Frame")
+		divider.Name = "BoardDivider"
+		divider.Position = UDim2.fromScale(0.05, 0.19)
+		divider.Size = UDim2.fromScale(0.9, 0.014)
+		divider.BackgroundColor3 = Color3.fromHex(Config.UI.LobbyBoardHeaderColor)
+		divider.BackgroundTransparency = 0.35
+		divider.BorderSizePixel = 0
+		divider.Parent = sg
+		local body = Instance.new("TextLabel")
+		body.Name = "BoardBody"
+		body.BackgroundTransparency = 1
+		body.Position = UDim2.fromScale(0.06, 0.22)
+		body.Size = UDim2.fromScale(0.88, 0.74)
+		body.Font = Enum.Font.GothamBold
+		body.TextSize = 26
+		body.TextWrapped = true
+		body.RichText = true
+		body.TextXAlignment = Enum.TextXAlignment.Left
+		body.TextYAlignment = Enum.TextYAlignment.Top
+		body.TextColor3 = Color3.fromHex(Config.UI.TextColor)
+		body.Text = lobby.BoardEmptyWaitingText .. "\n\n" .. lobby.BoardEmptyRecordsText
+		body.Parent = sg
+	end
+	return sg
+end
+
 function MapService.buildLobbyStage(): number
 	local lobby = Config.Lobby
 	local existing = Workspace:FindFirstChild(LOBBY_STAGE_FOLDER_NAME)
@@ -303,6 +429,7 @@ function MapService.buildLobbyStage(): number
 		existing:Destroy()
 	end
 	lobbyStageEntries = {}
+	portalEntries = {}
 
 	local folder = Instance.new("Folder")
 	folder.Name = LOBBY_STAGE_FOLDER_NAME
@@ -311,26 +438,34 @@ function MapService.buildLobbyStage(): number
 	lobbyStageFolder = folder
 
 	local created = 0
+	local solidCount = 0
+	local roleCounts: { [string]: number } = {}
 	for _, partSpec in lobby.StageParts do
 		local part = Instance.new("Part")
 		part.Name = partSpec.Name
 		part.Anchored = true
-		-- 6단계 수정: Platform(무대 원판·로비 데크)과 Guard(경계 가드)는 캐릭터가 밟고 부딪히는 단단한 파트입니다.
-		local solid = partSpec.Role == "Platform" or partSpec.Role == "Guard"
+		-- 단단한 파트(Floor·Step·Guard·Curb)만 충돌합니다. 장식·원경은 판정/그림자에 영향 없음.
+		local solid = LOBBY_SOLID_ROLES[partSpec.Role] == true
 		part.CanCollide = solid
 		if not solid then
 			part.CanTouch = false
 			part.CanQuery = false
 			part.CastShadow = false
 		end
+		part.Size = Vector3.new(partSpec.Size.X, partSpec.Size.Y, partSpec.Size.Z)
+		local position = Vector3.new(partSpec.Position.X, partSpec.Position.Y, partSpec.Position.Z)
 		if partSpec.Shape == "Cylinder" then
+			-- Cylinder는 눕혀서 놓습니다(Size.X = 두께, Size.Y/Z = 지름).
 			part.Shape = Enum.PartType.Cylinder
-			part.Size = Vector3.new(partSpec.Size.X, partSpec.Size.Y, partSpec.Size.Z)
-			local position = Vector3.new(partSpec.Position.X, partSpec.Position.Y, partSpec.Position.Z)
 			part.CFrame = CFrame.Angles(0, 0, math.rad(90)) + position
+		elseif partSpec.Rotation ~= nil then
+			part.CFrame = CFrame.Angles(
+				math.rad(partSpec.Rotation.X),
+				math.rad(partSpec.Rotation.Y),
+				math.rad(partSpec.Rotation.Z)
+			) + position
 		else
-			part.Size = Vector3.new(partSpec.Size.X, partSpec.Size.Y, partSpec.Size.Z)
-			part.Position = Vector3.new(partSpec.Position.X, partSpec.Position.Y, partSpec.Position.Z)
+			part.Position = position
 		end
 		part.Color = Color3.fromHex(partSpec.Color)
 		part.Material = MATERIALS[partSpec.Material] or Enum.Material.SmoothPlastic
@@ -340,54 +475,85 @@ function MapService.buildLobbyStage(): number
 		part.Parent = folder
 		part:SetAttribute(Constants.Attributes.LobbyStageRole, partSpec.Role)
 		CollectionService:AddTag(part, Constants.Tags.LobbyStage)
+		roleCounts[partSpec.Role] = (roleCounts[partSpec.Role] or 0) + 1
+		if solid then
+			solidCount += 1
+		end
 
+		-- 포탈 발광 패널(PortalGlow)에는 PointLight를 답니다 — 선택되면 밝아집니다.
 		local light: PointLight? = nil
-		if partSpec.Role == "Light" then
+		if partSpec.Role == "PortalGlow" then
 			local pointLight = Instance.new("PointLight")
-			pointLight.Name = "StageLight"
-			pointLight.Color = Color3.fromHex(lobby.LightColor)
-			pointLight.Range = 22
-			pointLight.Brightness = 1.1
+			pointLight.Name = "PortalLight"
+			pointLight.Color = Color3.fromHex(partSpec.Color)
+			pointLight.Range = 18
+			pointLight.Brightness = lobby.PortalIdleLightBrightness
 			pointLight.Enabled = true
 			pointLight.Parent = part
 			light = pointLight
+		end
+
+		if partSpec.PortalMode ~= nil then
+			part:SetAttribute(Constants.Attributes.LobbyPortalMode, partSpec.PortalMode)
+			CollectionService:AddTag(part, Constants.Tags.LobbyPortal)
+			local portalModeId: string = partSpec.PortalMode
+			local entry: PortalEntry = portalEntries[portalModeId] or { GlowPart = nil, PadPart = nil, Light = nil }
+			portalEntries[portalModeId] = entry
+			if partSpec.Role == "PortalGlow" then
+				entry.GlowPart = part
+				entry.Light = light
+			elseif partSpec.Role == "PortalPad" then
+				entry.PadPart = part
+			end
+		end
+
+		local surface: SurfaceGui? = nil
+		if partSpec.Surface ~= nil then
+			surface = applySurfaceGui(partSpec.Surface, part, partSpec, lobby)
 		end
 
 		table.insert(lobbyStageEntries, {
 			Part = part,
 			BaseTransparency = part.Transparency,
 			Light = light,
+			Surface = surface,
 		})
 		created += 1
 	end
 
-	-- 무대 위 은은한 중심 조명 1개 (파트 추가 없이 PointLight만)
-	local centerLight = Instance.new("PointLight")
-	centerLight.Name = "StageAmbientLight"
-	centerLight.Color = Color3.fromHex(lobby.LightColor)
-	centerLight.Range = 30
-	centerLight.Brightness = 0.9
-	centerLight.Enabled = true
-	local anchor = Instance.new("Part")
-	anchor.Name = "LobbyStage_AmbientAnchor"
-	anchor.Anchored = true
-	anchor.CanCollide = false
-	anchor.CanTouch = false
-	anchor.CanQuery = false
-	anchor.CastShadow = false
-	anchor.Transparency = 1
-	anchor.Size = Vector3.new(1, 1, 1)
-	anchor.Position = Vector3.new(lobby.Center.X, lobby.Center.Y + 10, lobby.Center.Z)
-	anchor.Parent = folder
-	centerLight.Parent = anchor
-table.insert(lobbyStageEntries, { Part = anchor, BaseTransparency = 1, Light = centerLight })
-
+	selectedPortalMode = nil
 	lobbyStageVisible = true
 	MapService.setLobbyStageVisible(true)
+	MapService.setLobbyPortalSelected(Config.DefaultMode)
+
 	print(
-		"[PulseServer] MapService: 로비 3D 전시 무대 생성 — 파트 "
+		"[PulseServer] MapService: 로비 광장 생성 — 파트 "
 			.. tostring(created)
-			.. "개 + 조명 5개 (무대 중심 "
+			.. "개(단단함 "
+			.. tostring(solidCount)
+			.. " · 바닥 "
+			.. tostring(roleCounts["Floor"] or 0)
+			.. " · 포탈 아치 "
+			.. tostring(roleCounts["Portal"] or 0)
+			.. " · 포탈 발광 "
+			.. tostring(roleCounts["PortalGlow"] or 0)
+			.. " · 발판 "
+			.. tostring(roleCounts["PortalPad"] or 0)
+			.. " · 안내판 "
+			.. tostring(roleCounts["PortalSign"] or 0)
+			.. " · 게이트 "
+			.. tostring(roleCounts["Gate"] or 0)
+			.. " · 나무 "
+			.. tostring(roleCounts["Tree"] or 0)
+			.. " · 크레이트 "
+			.. tostring(roleCounts["Crate"] or 0)
+			.. " · 원경 "
+			.. tostring(roleCounts["Skyline"] or 0)
+			.. " · 현황판 "
+			.. tostring(roleCounts["Board"] or 0)
+			.. " · 타일/장식 "
+			.. tostring((roleCounts["Tile"] or 0) + (roleCounts["Decor"] or 0))
+			.. ") + SurfaceGui 안내판 (광장 중심 "
 			.. tostring(lobby.Center.X)
 			.. ", "
 			.. tostring(lobby.Center.Y)
@@ -400,21 +566,111 @@ table.insert(lobbyStageEntries, { Part = anchor, BaseTransparency = 1, Light = c
 	return created
 end
 
--- 로비 무대 보이기/숨기기 (로비 상태에서만 보임). 파트를 다시 만들지 않고 투명도·조명만 바꿉니다.
+-- 로비 광장 보이기/숨기기 (로비 상태에서만 보임). 파트를 다시 만들지 않고 투명도·조명·안내판만 바꿉니다.
 function MapService.setLobbyStageVisible(visible: boolean): ()
 	lobbyStageVisible = visible
 	for _, entry in lobbyStageEntries do
 		local part = entry.Part
-		if visible then
-			part.Transparency = entry.BaseTransparency
-		else
-			part.Transparency = 1
-		end
+		part.Transparency = if visible then entry.BaseTransparency else 1
 		local light = entry.Light
 		if light ~= nil then
 			light.Enabled = visible
 		end
+		local surface = entry.Surface
+		if surface ~= nil then
+			surface.Enabled = visible
+		end
 	end
+	if visible and selectedPortalMode ~= nil then
+		-- 숨겼다 보일 때도 선택된 포탈 강조를 다시 적용합니다.
+		MapService.setLobbyPortalSelected(selectedPortalMode)
+	end
+end
+
+-- 6.2: 선택된 모드의 포탈만 밝게 강조합니다(발광 패널·발판 투명도 ↓, PointLight 밝기 ↑, 속성 LobbyPortalSelected).
+--   · 포탈 진입(걷기)은 이 선택 상태만 바꿉니다 — 매치 자동 시작 없음.
+function MapService.setLobbyPortalSelected(modeId: string?): boolean
+	local lobby = Config.Lobby
+	selectedPortalMode = modeId
+	for portalMode, entry in portalEntries do
+		local selected = portalMode == modeId
+		local glowPart = entry.GlowPart
+		if glowPart ~= nil then
+			glowPart.Transparency = if selected then lobby.PortalSelectedTransparency else lobby.PortalIdleTransparency
+			glowPart:SetAttribute(Constants.Attributes.LobbyPortalSelected, selected)
+		end
+		local padPart = entry.PadPart
+		if padPart ~= nil then
+			padPart.Transparency = if selected then lobby.PadSelectedTransparency else lobby.PadIdleTransparency
+			padPart:SetAttribute(Constants.Attributes.LobbyPortalSelected, selected)
+		end
+		local light = entry.Light
+		if light ~= nil then
+			light.Brightness = if selected then lobby.PortalSelectedLightBrightness else lobby.PortalIdleLightBrightness
+		end
+	end
+	return modeId ~= nil
+end
+
+function MapService.getSelectedLobbyPortal(): string?
+	return selectedPortalMode
+end
+
+-- 6.2: 로비(밝은 주간 하늘·햇살 + 대기 원근감) ↔ 매치(기존 GRID 아레나 조명) 전환.
+--   · Lighting 서비스가 없는 환경(테스트 스텁 등)에서는 pcall로 조용히 건너뜁니다.
+--   · 로비에서는 Atmosphere(PulseLobbyAtmosphere)를 만들어 켜고, 매치에서는 제거합니다.
+function MapService.setLobbyLighting(lobbyVisible: boolean): boolean
+	local okService, lighting = pcall(function()
+		return game:GetService("Lighting")
+	end)
+	if not okService or lighting == nil then
+		return false
+	end
+	local preset = if lobbyVisible then Config.Lighting.Lobby else Config.Lighting.Match
+	local applied = pcall(function()
+		lighting.Brightness = preset.Brightness
+		lighting.ClockTime = preset.ClockTime
+		lighting.Ambient = Color3.new(preset.Ambient[1], preset.Ambient[2], preset.Ambient[3])
+		lighting.OutdoorAmbient = Color3.new(preset.OutdoorAmbient[1], preset.OutdoorAmbient[2], preset.OutdoorAmbient[3])
+		lighting.FogColor = Color3.new(preset.FogColor[1], preset.FogColor[2], preset.FogColor[3])
+		lighting.FogStart = preset.FogStart
+		lighting.FogEnd = preset.FogEnd
+		lighting.GlobalShadows = preset.GlobalShadows
+		lighting.EnvironmentDiffuseScale = preset.EnvironmentDiffuseScale
+		lighting.EnvironmentSpecularScale = preset.EnvironmentSpecularScale
+	end)
+	if lobbyVisible then
+		local atmosphereSpec = Config.Lighting.LobbyAtmosphere
+		pcall(function()
+			local existingAtmosphere = lighting:FindFirstChild("PulseLobbyAtmosphere")
+			local atmosphere: Atmosphere
+			if existingAtmosphere ~= nil and existingAtmosphere:IsA("Atmosphere") then
+				atmosphere = existingAtmosphere
+			else
+				if existingAtmosphere ~= nil then
+					existingAtmosphere:Destroy()
+				end
+				local created = Instance.new("Atmosphere")
+				created.Name = "PulseLobbyAtmosphere"
+				created.Parent = lighting
+				atmosphere = created
+			end
+			atmosphere.Density = atmosphereSpec.Density
+			atmosphere.Offset = atmosphereSpec.Offset
+			atmosphere.Color = Color3.new(atmosphereSpec.Color[1], atmosphereSpec.Color[2], atmosphereSpec.Color[3])
+			atmosphere.Decay = Color3.new(atmosphereSpec.Decay[1], atmosphereSpec.Decay[2], atmosphereSpec.Decay[3])
+			atmosphere.Glare = atmosphereSpec.Glare
+			atmosphere.Haze = atmosphereSpec.Haze
+		end)
+	else
+		pcall(function()
+			local atmosphere = lighting:FindFirstChild("PulseLobbyAtmosphere")
+			if atmosphere ~= nil then
+				atmosphere:Destroy()
+			end
+		end)
+	end
+	return applied
 end
 
 function MapService.isLobbyStageVisible(): boolean
@@ -425,7 +681,7 @@ function MapService.getLobbyStageFolder(): Folder?
 	return lobbyStageFolder
 end
 
--- 로비에서 플레이어가 설 자리를 UserId로 배번해 돌려줍니다(무대 위 8자리).
+-- 로비에서 플레이어가 설 자리를 UserId로 배번해 돌려줍니다(6.2: 광장 남쪽 스폰 자리 8곳 — 포탈을 바라보는 방향).
 function MapService.getLobbySpawnPoint(player: Player): Types.SpawnPointSpec?
 	local lobby = Config.Lobby
 	local spots = lobby.Spots

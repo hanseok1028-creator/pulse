@@ -20,6 +20,7 @@
 ]]
 
 local DataStoreService = game:GetService("DataStoreService")
+local Players = game:GetService("Players")
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Config = require(ReplicatedStorage.PulseShared.Config)
@@ -192,6 +193,33 @@ end
 -- 퇴장 시 메모리에서 정리합니다. (아직 저장하지 않음 — DataStore 실연동은 이번 단계 범위 밖)
 function DataService.releaseProfile(player: Player): ()
 	profiles[player.UserId] = nil
+end
+
+-- 6단계 수정(v0.6.2): 서버 세션 누적 기록 — 지금 이 서버에 접속한 플레이어들의 메모리 프로필 전적입니다.
+--   · DataStore 실연동 없이 이번 서버 세션에서 쌓인 값만 반환합니다(가짜 데이터 없음 — 아직 경기가 없으면 0).
+--   · 로비 3D 현황판(누적 처치·승 상위 5명)과 전적 팝업(승·패·처치·사망)이 이 값을 표시합니다.
+function DataService.buildSessionRecords(): { Types.SessionRecord }
+	local records: { Types.SessionRecord } = {}
+	for _, player in Players:GetPlayers() do
+		local profile: Types.ProfileData? = profiles[player.UserId]
+		local stats = if profile ~= nil then profile.Stats else nil
+		local matches = if stats ~= nil then stats.MatchesPlayed else 0
+		local wins = if stats ~= nil then stats.Wins else 0
+		local displayName: any = (player :: any).DisplayName
+		if type(displayName) ~= "string" or #displayName == 0 then
+			displayName = player.Name
+		end
+		table.insert(records, {
+			userId = player.UserId,
+			displayName = displayName,
+			matches = matches,
+			wins = wins,
+			losses = math.max(0, matches - wins),
+			kills = if stats ~= nil then stats.Kills else 0,
+			deaths = if stats ~= nil then stats.Deaths else 0,
+		})
+	end
+	return records
 end
 
 -- ────────────────────────────────────────────────────────────────

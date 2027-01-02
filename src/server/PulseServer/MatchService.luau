@@ -67,6 +67,8 @@ export type LobbyHook = () -> ()
 export type PositionProvider = (player: Player) -> Vector3?
 export type ResultRecorder = (player: Player, result: Types.MatchResult, entry: Types.ScoreboardEntry, won: boolean) -> ()
 export type SummaryProvider = () -> { [number]: any }
+-- 6단계 수정(v0.6.2): 서버 세션 누적 기록(DataService 메모리 프로필) 공급자 · 없으면 빈 표
+export type SessionRecordsProvider = () -> { Types.SessionRecord }
 
 type DisconnectedInfo = {
 	TeamId: Types.TeamId,
@@ -114,6 +116,7 @@ local currentResult: Types.MatchResult? = nil
 local listeners: { Listener } = {}
 local resultListeners: { ResultListener } = {}
 local summaryProvider: SummaryProvider? = nil
+local sessionRecordsProvider: SessionRecordsProvider? = nil
 
 -- init.server가 연결하는 Roblox 동작 훅 (테스트에서는 비어 있어도 동작)
 local prepareHook: PrepareHook? = nil
@@ -272,6 +275,15 @@ local function snapshot(): Types.MatchState
 		table.insert(participantIds, userId)
 	end
 	local includeResult = phase == "Ended" or phase == "Result"
+	-- 6단계 수정(v0.6.2): 현황판·전적 팝업용 서버 세션 기록(실제 메모리 프로필만 · 없으면 빈 표)
+	local sessionRecords: { Types.SessionRecord } = {}
+	local recordsProvider = sessionRecordsProvider
+	if recordsProvider ~= nil then
+		local ok, result = pcall(recordsProvider)
+		if ok and type(result) == "table" then
+			sessionRecords = result :: { Types.SessionRecord }
+		end
+	end
 	return {
 		Phase = phase,
 		ModeId = modeId :: Types.GameModeId,
@@ -289,6 +301,7 @@ local function snapshot(): Types.MatchState
 		Scoreboard = buildScoreboard(),
 		Participants = participantIds,
 		Result = if includeResult then currentResult else nil,
+		SessionRecords = sessionRecords,
 	}
 end
 
@@ -1480,6 +1493,11 @@ end
 
 function MatchService.setSummaryProvider(provider: SummaryProvider?): ()
 	summaryProvider = provider
+end
+
+-- 6단계 수정(v0.6.2): 서버 세션 누적 기록 공급자(init.server가 DataService.buildSessionRecords를 연결)
+function MatchService.setSessionRecordsProvider(provider: SessionRecordsProvider?): ()
+	sessionRecordsProvider = provider
 end
 
 function MatchService.getSummary(): { [number]: any }?
