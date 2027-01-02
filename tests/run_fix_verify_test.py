@@ -228,6 +228,22 @@ do
 	end
 end
 
+-- 6-3) 6.3: UIGradient ColorSequence 스텁 (PLAY 버튼 시안→블루 그라데이션 검증)
+ColorSequenceKeypoint = {
+	new = function(time, color)
+		return { Time = time, Value = color }
+	end,
+}
+ColorSequence = {
+	new = function(...)
+		local args = { ... }
+		if #args == 1 and type(args[1]) == "table" then
+			return { Keypoints = args[1] }
+		end
+		return { Keypoints = args }
+	end,
+}
+
 -- 7) 로컬 플레이어 보강 (Character · CharacterAdded · 속성)
 __localPlayer._attributes = {}
 __localPlayer.Character = nil
@@ -341,6 +357,22 @@ def strip_calls(text: str, names=("print", "warn", "log")) -> str:
     return "".join(out)
 
 
+SHOP_BANNED_PATTERNS = ["구매", "스킨", "가격", "장착", "상점", "보석", "젬", "다이아", "코인", "캐시", "보상", "랭킹"]
+
+
+def scan_shop_strings() -> list:
+    """6.3: 로비 UI 코드(주석·print/warn/log 제외)에 구매·스킨·가격 같은 상점 문구가 남아 있는지 스캔합니다."""
+    findings = []
+    for path in sorted(CLIENT.glob("*.luau")):
+        code = strip_calls(strip_comments(path.read_text(encoding="utf-8")))
+        for token in SHOP_BANNED_PATTERNS:
+            idx = code.find(token)
+            if idx >= 0:
+                line_no = code[:idx].count("\n") + 1
+                findings.append(f"{path.name}:{line_no}:{token}")
+    return findings
+
+
 def scan_guidance_strings() -> list:
     findings = []
     for path in sorted(CLIENT.glob("*.luau")):
@@ -380,6 +412,8 @@ def wrap_module(name: str, path: pathlib.Path, replace_requires: bool) -> str:
 def main() -> int:
     findings = scan_guidance_strings()
     findings_lua = " ".join('"' + item.replace('"', "'") + '",' for item in findings)
+    shop_findings = scan_shop_strings()
+    shop_findings_lua = " ".join('"' + item.replace('"', "'") + '",' for item in shop_findings)
     parts = [
         "--!strict",
         "-- 자동 생성 파일 (run_fix_verify_test.py). 직접 고치지 마세요.",
@@ -387,6 +421,7 @@ def main() -> int:
         polish.EXTRA_PREAMBLE,
         FIX_PREAMBLE,
         f"__SOURCE_GUIDANCE_FINDINGS = {{ {findings_lua} }}\n",
+        f"__SOURCE_SHOP_FINDINGS = {{ {shop_findings_lua} }}\n",
         "local __M = {}\n",
     ]
     for name, path, replace_requires in MODULES:

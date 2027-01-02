@@ -39,6 +39,12 @@
 	원칙
 	  · 이 모듈은 "무엇을 누르고 있는지"만 읽어 의도(ActionRequest)를 보냅니다.
 	    이동 속도·에너지·대시 가능 여부는 서버가 정하고, 클라이언트는 서버가 정한 값을 그대로 씁니다.
+	6단계 수정(v0.6.3)에서 추가한 것 (로비 달리기)
+	  · 로비(Idle/Waiting/Returning)에서도 달리기(Sprint)가 동작합니다. setCombatEnabled(false)는 그대로 두고(전투 입력 차단),
+	    setSprintEnabled(true/false)로 달리기만 따로 켭니다 — 로비 정책에서는 켜짐, 카운트다운·결과에서는 꺼짐.
+	  · PC: Shift(누르는 동안) 그대로. 모바일: 작은 달리기 토글 버튼(SprintButton · 한 번 누르면 켜짐/다시 누르면 꺼짐).
+	    버튼 자리는 Config.computeSprintButtonRect가 계산합니다(로비 가로: 점프 바로 위 · 로비 세로: 왼쪽 아래 · 매치: 실드 바로 위).
+
 ]]
 
 local Players = game:GetService("Players")
@@ -63,8 +69,10 @@ local sendAction: SendActionFn? = nil
 
 local enabled = false
 local touchVisible = true
--- 6단계 수정(v0.6.1): 로비에서는 이동(조이스틱·점프)만 허용하고 전투 입력(대시·실드·공격·무기·달리기)은 끕니다.
+-- 6단계 수정(v0.6.1): 로비에서는 이동(조이스틱·점프)만 허용하고 전투 입력(대시·실드·공격·무기 교체)은 끕니다.
 local combatEnabled = true
+-- 6단계 수정(v0.6.3): 달리기(Sprint)는 전투 입력과 분리했습니다 — 로비 자유 이동에서도 켜집니다.
+local sprintEnabled = true
 -- 6단계 수정(v0.6.1): 로비에서는 조이스틱·점프를 로비 패널 사이 가운데 아래 여백에 배치합니다.
 local lobbyLayout = false
 local platform: Platform = "Desktop"
@@ -95,6 +103,9 @@ local currentTouchScale = 1
 local joystickBase: Frame? = nil
 local joystickKnob: Frame? = nil
 local jumpButton: TextButton? = nil
+local sprintButton: TextButton? = nil
+local sprintLabel: TextLabel? = nil
+local sprintStroke: UIStroke? = nil
 local dashButton: TextButton? = nil
 local dashOverlay: Frame? = nil
 local dashLabel: TextLabel? = nil
@@ -263,8 +274,37 @@ end
 -- 키보드 핸들러(아래 connectPCInput)가 먼저 정의되는 동안 참조하므로 미리 선언해 둡니다.
 local resetJoystick: () -> ()
 
+-- 6.3: 모바일 달리기 토글 버튼 표시 갱신 (켜짐 = 시안 강조, 꺼짐 = 다크 글래스)
+local function refreshSprintButton(): ()
+	local button = sprintButton
+	if button == nil then
+		return
+	end
+	local ui = Config.UI
+	if sprintHeld then
+		button.BackgroundColor3 = Color3.fromHex(ui.LobbySprintActiveColor)
+		if sprintLabel ~= nil then
+			sprintLabel.TextColor3 = Color3.fromHex(ui.PanelColor)
+		end
+		if sprintStroke ~= nil then
+			sprintStroke.Color = Color3.fromHex(ui.LobbyNeonStrokeSecondaryColor)
+			sprintStroke.Transparency = 0.05
+		end
+	else
+		button.BackgroundColor3 = Color3.fromHex(ui.LobbySprintButtonColor)
+		if sprintLabel ~= nil then
+			sprintLabel.TextColor3 = Color3.fromHex(ui.LobbyRailTextColor)
+		end
+		if sprintStroke ~= nil then
+			sprintStroke.Color = Color3.fromHex(ui.LobbyNeonStrokeColor)
+			sprintStroke.Transparency = 0.45
+		end
+	end
+end
+
+-- 6.3: 달리기 요청 — 전투 입력(combatEnabled)과 무관하게 sprintEnabled(로비·매치 진행 중)일 때만 보냅니다.
 local function setSprint(active: boolean): ()
-	if not combatEnabled then
+	if not enabled or not sprintEnabled then
 		return
 	end
 	if sprintHeld == active then
@@ -272,9 +312,10 @@ local function setSprint(active: boolean): ()
 	end
 	sprintHeld = active
 	local send = sendAction
-	if enabled and send ~= nil then
+	if send ~= nil then
 		send(Constants.Actions.Sprint, { sprinting = active })
 	end
+	refreshSprintButton()
 end
 
 local function doJump(): ()
@@ -451,6 +492,43 @@ local function buildTouchControls(): ()
 	jump.Parent = gui
 	makeCorner(jump, buttonSize / 2)
 	jumpButton = jump
+
+	-- ── 6.3: 작은 달리기 토글 버튼 (처음 누르면 달리기 켜짐 · 다시 누르면 꺼짐) ──
+	local sprintWidth = ui.LobbySprintButtonWidth
+	local sprintHeight = ui.LobbySprintButtonHeight
+	local sprint = Instance.new("TextButton")
+	sprint.Name = "SprintButton"
+	sprint.AnchorPoint = Vector2.new(0, 1)
+	sprint.Position = UDim2.new(0.5, 118, 1, -(safe + 4 + buttonSize + 8))
+	sprint.Size = UDim2.fromOffset(sprintWidth, sprintHeight)
+	sprint.BackgroundColor3 = Color3.fromHex(ui.LobbySprintButtonColor)
+	sprint.BackgroundTransparency = 0.08
+	sprint.BorderSizePixel = 0
+	sprint.AutoButtonColor = true
+	sprint.Text = ""
+	sprint.Visible = sprintEnabled
+	sprint.Parent = gui
+	makeCorner(sprint, 12)
+	sprintStroke = Instance.new("UIStroke")
+	sprintStroke.Name = "SprintStroke"
+	sprintStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	sprintStroke.Color = Color3.fromHex(ui.LobbyNeonStrokeColor)
+	sprintStroke.Thickness = 1.6
+	sprintStroke.Transparency = 0.45
+	sprintStroke.Parent = sprint
+	local sprintText = Instance.new("TextLabel")
+	sprintText.Name = "SprintLabel"
+	sprintText.Size = UDim2.fromScale(1, 1)
+	sprintText.BackgroundTransparency = 1
+	sprintText.Font = Enum.Font.GothamBold
+	sprintText.TextSize = 14
+	sprintText.TextScaled = true
+	sprintText.TextColor3 = Color3.fromHex(ui.LobbyRailTextColor)
+	sprintText.Text = "달리기"
+	sprintText.Parent = sprint
+	sprintButton = sprint
+	sprintLabel = sprintText
+	refreshSprintButton()
 
 	-- ── 오른쪽 아래(점프 왼쪽): 대시 버튼 (+ 어두운 오버레이, 쿨다운/부족 숫자) ──
 	local dash = Instance.new("TextButton")
@@ -684,6 +762,17 @@ local function connectMobileInput(): ()
 		end))
 	end
 
+	-- 6.3: 달리기 토글 — 누를 때마다 달리기 켜짐/꺼짐 (로비에서도 동작)
+	local sprint = sprintButton
+	if sprint ~= nil then
+		track(sprint.InputBegan:Connect(function(input: InputObject)
+			if not enabled or not sprintEnabled or not isPressInput(input) then
+				return
+			end
+			setSprint(not sprintHeld)
+		end))
+	end
+
 	local dash = dashButton
 	if dash ~= nil then
 		track(dash.InputBegan:Connect(function(input: InputObject)
@@ -821,11 +910,20 @@ end
 -- 6.2(v0.6.2): 광장 로비는 전체 화면 3D이므로 로비 루트(760×380) 기준을 없애고,
 --   로비에서도 항상 화면 하단 중앙(bottomInset = safe + 4)에 조이스틱·점프 버튼을 둡니다.
 --   좌하단 상태 카드 · 우하단 ▶ 게임 시작 버튼 · 왼쪽 아이콘 열 사이의 빈 자리입니다.
+local function applyRect(obj: GuiObject, r: any): ()
+	obj.AnchorPoint = Vector2.new(r.AnchorX, r.AnchorY)
+	obj.Position = UDim2.new(r.ScaleX, r.OffsetX, r.ScaleY, r.OffsetY)
+	obj.Size = UDim2.fromOffset(r.Width, r.Height)
+end
+
 local function applyTouchLayout(): ()
 	local ui = Config.UI
 	local safe = ui.SafeAreaPadding
 	local base = joystickBase
 	local jump = jumpButton
+	local sprint = sprintButton
+	local camera = Workspace.CurrentCamera
+	local viewport = if camera ~= nil then camera.ViewportSize else Vector2.new(1280, 720)
 	if lobbyLayout then
 		local bottomInset = safe + 4
 		if base ~= nil then
@@ -845,6 +943,11 @@ local function applyTouchLayout(): ()
 			jump.AnchorPoint = Vector2.new(1, 1)
 			jump.Position = UDim2.new(1, -safe, 1, -safe)
 		end
+	end
+	-- 6.3: 달리기 토글 버튼은 Config.computeSprintButtonRect 계산값(로비/매치 · 가로/세로)으로 배치합니다.
+	if sprint ~= nil then
+		local rect = Config.computeSprintButtonRect(viewport.X, viewport.Y, true, currentTouchScale, lobbyLayout)
+		applyRect(sprint, rect)
 	end
 end
 
@@ -879,6 +982,9 @@ function InputController.init(options: InitOptions?): ()
 	joystickBase = nil
 	joystickKnob = nil
 	jumpButton = nil
+	sprintButton = nil
+	sprintLabel = nil
+	sprintStroke = nil
 	dashButton = nil
 	dashOverlay = nil
 	dashLabel = nil
@@ -895,6 +1001,7 @@ function InputController.init(options: InitOptions?): ()
 	enabled = true
 	touchVisible = true
 	combatEnabled = true
+	sprintEnabled = true
 	lobbyLayout = false
 	moveVector = Vector3.zero
 	aimDirection = Vector3.zero
@@ -988,7 +1095,7 @@ function InputController.setCombatEnabled(value: boolean): ()
 	end
 	if not value then
 		fireHeld = false
-		sprintHeld = false
+		-- 6.3: 달리기(sprintHeld)는 전투 입력과 분리해 건드리지 않습니다(로비에서도 달리기 유지).
 		if localCharging then
 			localCharging = false
 			local send = sendAction
@@ -1001,6 +1108,39 @@ end
 
 function InputController.isCombatEnabled(): boolean
 	return combatEnabled
+end
+
+-- 6.3: 달리기 입력만 따로 켜고 끕니다(로비 자유 이동 = true · 카운트다운/결과 = false).
+--   꺼질 때 달리기 중이었다면 서버에 Sprint(false)를 보내 걷기 속도로 되돌립니다.
+function InputController.setSprintEnabled(value: boolean): ()
+	sprintEnabled = value == true
+	local button = sprintButton
+	if button ~= nil then
+		button.Visible = sprintEnabled
+	end
+	if not sprintEnabled then
+		if sprintHeld then
+			sprintHeld = false
+			local send = sendAction
+			if enabled and send ~= nil then
+				send(Constants.Actions.Sprint, { sprinting = false })
+			end
+		end
+	end
+	refreshSprintButton()
+end
+
+function InputController.isSprintEnabled(): boolean
+	return sprintEnabled
+end
+
+-- 6.3: 모바일 달리기 토글 버튼을 직접 누른 것과 같은 효과(테스트·외부 호출용).
+function InputController.toggleSprint(): boolean
+	if not enabled or not sprintEnabled then
+		return false
+	end
+	setSprint(not sprintHeld)
+	return sprintHeld
 end
 
 -- 6단계 수정(v0.6.1): 로비 레이아웃 — 조이스틱·점프 버튼을 로비 패널과 겹치지 않는 가운데 아래로 옮깁니다.
@@ -1060,6 +1200,10 @@ end
 -- 모바일 터치 버튼 크기 등 입력 관련 UI 설정을 돌려줍니다.
 function InputController.getTouchButtonSize(): number
 	return Config.Input.Mobile.TouchButtonSize
+end
+
+function InputController.getSprintButton(): TextButton?
+	return sprintButton
 end
 
 function InputController.getJoystickRadius(): number
@@ -1341,6 +1485,9 @@ function InputController.destroy(): ()
 	joystickBase = nil
 	joystickKnob = nil
 	jumpButton = nil
+	sprintButton = nil
+	sprintLabel = nil
+	sprintStroke = nil
 	dashButton = nil
 	dashOverlay = nil
 	dashLabel = nil
@@ -1354,6 +1501,7 @@ function InputController.destroy(): ()
 	weaponChips = {}
 	enabled = false
 	combatEnabled = true
+	sprintEnabled = true
 	lobbyLayout = false
 	moveVector = Vector3.zero
 	aimDirection = Vector3.zero

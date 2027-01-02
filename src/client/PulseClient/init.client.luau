@@ -160,6 +160,8 @@ local initialPolicy = Config.getPhaseUiPolicy(Constants.MatchPhase.Idle)
 HudController.setVisible(initialPolicy.HudVisible)
 InputController.setVisible(initialPolicy.InputVisible)
 InputController.setCombatEnabled(initialPolicy.CombatEnabled)
+-- 6.3: 로비에서도 달리기(Sprint)를 허용합니다(전투 입력은 계속 차단).
+InputController.setSprintEnabled(initialPolicy.SprintEnabled)
 InputController.setLobbyLayout(initialPolicy.LobbyVisible)
 InputController.setEnabled(initialPolicy.MovementEnabled)
 LobbyController.setVisible(initialPolicy.LobbyVisible)
@@ -454,6 +456,8 @@ local function applyMatchState(matchState: any): ()
 	HudController.setVisible(policy.HudVisible)
 	InputController.setVisible(policy.InputVisible)
 	InputController.setCombatEnabled(policy.CombatEnabled)
+	-- 6.3: 달리기 입력은 전투 입력과 분리 — 로비·경기 진행 중 켜짐, 카운트다운·결과에서는 꺼짐
+	InputController.setSprintEnabled(policy.SprintEnabled)
 	InputController.setLobbyLayout(policy.LobbyVisible)
 	InputController.setEnabled(policy.MovementEnabled)
 	if policy.CameraFollow then
@@ -739,8 +743,8 @@ HudController.setMatchInfo("PULSE v" .. Config.Version .. " · 6단계 GRID · �
 -- ────────────────────────────── 6) 매 프레임 HUD 상태 갱신 ──────────────────────────────
 
 RunService.RenderStepped:Connect(function(deltaSeconds: number)
-	-- 6.2: 광장 로비에서는 0.2초 간격으로 포탈 발판 안에 들어왔는지 확인해 그 모드만 선택합니다.
-	--   (매치 자동 시작 없음 — 실제 참가는 ▶ 게임 시작 버튼만)
+	-- 6.3: 실내 허브 로비에서는 0.2초 간격으로 터미널 발판 안에 들어왔는지 확인해 그 모드만 선택합니다.
+	--   (매치 자동 시작 없음 — 실제 참가는 PLAY 버튼만)
 	portalPollAccumulator += deltaSeconds
 	if portalPollAccumulator >= Config.Lobby.PortalTriggerInterval then
 		portalPollAccumulator = 0

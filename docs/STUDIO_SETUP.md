@@ -105,6 +105,8 @@ rojo serve
 2. Explorer에서 위와 같은 `PulseShared` · `PulseServer` · `PulseClient`가 보이면 성공입니다.
 3. 이 파일은 `rojo build`로 다시 만들 수 있습니다. (직접 수정한 내용은 `src/`에 반영되지 않으므로, 고칠 때는 방법 A를 쓰세요)
 
+> v0.6.3부터 로비는 **실내 3D 에너지 허브**입니다 — Play를 누르면 어두운 실내 홀의 중앙 에너지 코어와 4모드 터미널(북서 FFA · 북쪽 중앙 1대1 · 북동 2대2 · 동쪽 벽 연습장 입구), 서쪽 무기 3종/캐릭터 전시 구역이 보입니다. 로비에서도 달리기(PC Shift · 모바일 달리기 토글 버튼)가 동작하고, 전투 입력은 매치에서만 켜집니다.
+
 ```powershell
 cd C:\Projects\pulse
 rojo build default.project.json -o Pulse.rbxlx

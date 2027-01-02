@@ -469,6 +469,10 @@ export type LobbyStagePart = {
 	Rotation: Vec3?,
 	PortalMode: string?,
 	Surface: string?,
+	WeaponId: string?,
+	Label: string?,
+	Sublabel: string?,
+	AccentColor: string?,
 }
 
 export type LobbyPortalSpec = {
@@ -482,13 +486,20 @@ export type LobbyPortalSpec = {
 	TriggerHeight: number,
 }
 
+export type LobbyWeaponDisplay = {
+	WeaponId: string,
+	AccentColor: string,
+}
+
 export type LobbyConfig = {
 	Center: Vec3,
 	Size: Vec3,
 	Spots: { LobbySpot },
 	MaxStageParts: number,
+	MaxLobbyStageParts: number,
 	StageParts: { LobbyStagePart },
 	Portals: { LobbyPortalSpec },
+	WeaponDisplay: { LobbyWeaponDisplay },
 	PortalTriggerInterval: number,
 	PortalSelectCooldown: number,
 	PortalIdleTransparency: number,
@@ -497,11 +508,16 @@ export type LobbyConfig = {
 	PadSelectedTransparency: number,
 	PortalIdleLightBrightness: number,
 	PortalSelectedLightBrightness: number,
+	CoreLightColor: string,
+	CoreLightRange: number,
+	CoreLightBrightness: number,
 	BoardTopCount: number,
 	BoardTitle: string,
 	BoardEmptyWaitingText: string,
 	BoardEmptyRecordsText: string,
 	SignTitle: string,
+	PlayButtonText: string,
+	CancelButtonText: string,
 	LightColor: string,
 	MaxPlayersDisplayed: number,
 }

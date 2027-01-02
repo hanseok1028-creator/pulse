@@ -516,7 +516,7 @@ MatchService.setMatchEndedHook(function(_reason: string)
 	end
 end)
 
--- 로비 복귀(결과 화면 종료 · 카운트다운 취소): 이동 고정 해제 · 쓰러진 캐릭터 부활 · 로비 스폰으로 이동
+-- 로비 복귀(결과 화면 종료 · 카운트다운 취소): 이동 고정 해제 · 쓰러진 캐릭터 부활 · 로비 스폰으로 이동 + 자유 이동/달리기 복귀
 MatchService.setLobbyHook(function()
 	MovementService.setMoveLocked(false)
 	for _, player in Players:GetPlayers() do
@@ -562,9 +562,17 @@ MatchService.onResult(function(result: Types.MatchResult)
 end)
 
 -- 6단계: 경기 진행 중(InProgress) 참가자만 행동 요청을 허용합니다.
---   로비·카운트다운·결과 화면에서는 대시·실드·발사·무기 교체·달리기를 모두 차단합니다(전투 입력 차단).
+--   로비·카운트다운·결과 화면에서는 대시·실드·발사·무기 교체를 모두 차단합니다(전투 입력 차단).
 ActionService.setParticipantChecker(function(player: Player): boolean
 	return MatchService.getPhase() == Constants.MatchPhase.InProgress and MatchService.isParticipant(player)
+end)
+
+-- 6.3: 로비 자유 이동 단계(Idle/Waiting/Returning)에서는 달리기(Sprint)만 허용합니다(걷기 16 ↔ 달리기 22).
+--   · 로비에서 움직이거나 달려도 MatchService가 매치를 자동 시작하지 않습니다.
+--   · 카운트다운·종료·결과 화면은 MovementService 이동 고정이 Sprint까지 막습니다(MOVE_LOCKED).
+ActionService.setLobbySprintChecker(function(_player: Player): boolean
+	local phase = MatchService.getPhase()
+	return phase == Constants.MatchPhase.Idle or phase == Constants.MatchPhase.Waiting or phase == Constants.MatchPhase.Returning
 end)
 
 -- 로비 요청(RemoteFunction) — 검증은 LobbyService, 실제 상태 변경은 MatchService만 합니다.
@@ -889,7 +897,7 @@ log(
 		.. tostring(MapService.getCurrentMapId())
 		.. " / 매치 5단계: 카운트다운 "
 		.. tostring(Config.Match.CountdownSeconds)
-		.. "초 · 목표 점수 15 · 경기 180초 · 로비/결과 UI · GRID 3D 맵 준비 완료 · 6단계 완성도(사운드 "
+		.. "초 · 목표 점수 15 · 경기 180초 · 실내 3D 허브 로비(에너지 코어 · 터미널 4종 · 전시 구역) · GRID 3D 맵 준비 완료 · 6단계 완성도(사운드 "
 		.. tostring(#Config.SoundKeys)
 		.. "키 · 애니메이션 절차적 모션 · 이펙트 풀 · 로비 3D 전시 무대 · 이탈 승리 규칙) 준비 완료"
 )

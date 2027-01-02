@@ -126,6 +126,10 @@ end
 CFrameMeta.__sub = function(cf, vec)
 	return newCFrame(cf.Position - vec, cf.LookVector)
 end
+-- 6.3: CFrame * CFrame 합성(코어 네온 링 기울기) — 스텁은 위치 합과 방향만 유지합니다.
+CFrameMeta.__mul = function(a, b)
+	return newCFrame(a.Position + b.Position, a.LookVector)
+end
 CFrame = {
 	new = function(x, y, z)
 		if type(x) == "table" then

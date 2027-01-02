@@ -370,7 +370,7 @@ check(Constants.Limits.ActionBurstCapacity == Config.Input.MaxActionsPerSecond, 
 -- ────────────────────────────── 9) 2단계 이동 · 대시 ──────────────────────────────
 print("[9] 2단계 이동(Movement) · 펄스 대시(Dash)")
 checkEqual(Config.Phase, 6, "Config.Phase")
-checkEqual(Config.Version, "0.6.2-phase6", "Config.Version")
+checkEqual(Config.Version, "0.6.3-phase6", "Config.Version")
 checkEqual(Constants.Version, Config.Version, "Constants.Version = Config.Version")
 
 local movement = Config.Movement
@@ -536,7 +536,7 @@ check(Constants.Attributes.ShieldRemaining == "Pulse_ShieldRemaining" and Consta
 check(Constants.Attributes.ShieldVisual == "Pulse_ShieldVisual" and Constants.Tags.ShieldVisual == "Pulse_ShieldVisual", "실드 3D 구체 속성·태그 키")
 check(Constants.Attributes.PulseColor == "Pulse_PulseColor", "플레이어 펄스 색 속성 키")
 check(Constants.Tags.EnergyZone == "Pulse_EnergyZone", "충전 구역 태그 키")
-checkEqual(Constants.Version, "0.6.2-phase6", "Constants.Version (6단계)")
+checkEqual(Constants.Version, "0.6.3-phase6", "Constants.Version (6단계)")
 
 -- ──────────── 12) 4단계 무기 3종 · 전투 · 점수 · 조작/UI ────────────
 print("[12] 4단계 무기 3종 · 전투 규칙 · 점수 · 조작/UI")
@@ -691,7 +691,7 @@ check(Constants.Tags.GridMap == "Pulse_GridMap" and Constants.Tags.MapPart == "P
 -- ──────────── 14) 6단계 완성도 · 플레이 경험 설정 (사운드 · 애니메이션 · 연출 · 로비 무대) ────────────
 print("[14] 6단계 사운드 · 애니메이션 · 연출 · 로비 3D 무대")
 check(Config.Phase == 6, "Config.Phase = 6")
-checkEqual(Config.Version, "0.6.2-phase6", "6단계 Config.Version")
+checkEqual(Config.Version, "0.6.3-phase6", "6단계 Config.Version")
 checkEqual(Constants.Version, Config.Version, "Constants.Version = Config.Version (6단계)")
 check(#Config.SoundKeys >= 15, "Config.SoundKeys 15개 이상 (" .. tostring(#Config.SoundKeys) .. ")")
 local emptySoundIds = true
@@ -729,15 +729,42 @@ check(Config.Effects.MaxActiveParts > 0 and Config.Effects.MaxActiveParts <= 80,
 check(Config.Effects.CutoffDistance >= 80, "먼 이펙트 컷오프 거리")
 check(Config.Effects.DashAfterimageCount >= 1, "대시 잔상 개수")
 check(isHex(Config.Effects.HitFlashColor), "피격 플래시 색 #RRGGBB")
-check(Config.Lobby ~= nil and #Config.Lobby.Spots == 8, "로비 광장 스폰 자리 8곳")
-check(#Config.Lobby.StageParts >= 80 and #Config.Lobby.StageParts <= Config.Lobby.MaxStageParts, "로비 광장 파트 수 80~상한 이하 (" .. tostring(#Config.Lobby.StageParts) .. ")")
-check((Config.Lobby.Center.Z + Config.Lobby.Size.Z / 2) < -(Config.Maps.GRID.Size.Z / 2), "로비 광장은 GRID 경기장 밖(북쪽)")
-check(#Config.Lobby.Portals == 4 and Config.getLobbyPortal("FFA") ~= nil and Config.getLobbyPortal("Duel") ~= nil and Config.getLobbyPortal("Duo") ~= nil and Config.getLobbyPortal("Practice") ~= nil, "로비 포탈 4종(FFA·Duel·Duo·Practice)")
+check(Config.Lobby ~= nil and #Config.Lobby.Spots == 8, "실내 허브 로비 스폰 자리 8곳")
+check(#Config.Lobby.StageParts >= 95 and #Config.Lobby.StageParts <= 120 and #Config.Lobby.StageParts <= Config.Lobby.MaxLobbyStageParts, "실내 허브 파트 수 95~120 · 상한 이하 (" .. tostring(#Config.Lobby.StageParts) .. ")")
+check(Config.Lobby.MaxLobbyStageParts == 130 and Config.Lobby.MaxStageParts == Config.Lobby.MaxLobbyStageParts, "Lobby.MaxLobbyStageParts = 130 (모바일 파트 예산)")
+check(Config.Lobby.Size.X >= 100 and Config.Lobby.Size.Z >= 80 and Config.Lobby.Size.Y >= 28, "실내 허브 홀 104×84 · 천장 높이 28 이상")
+check((Config.Lobby.Center.Z + Config.Lobby.Size.Z / 2) < -(Config.Maps.GRID.Size.Z / 2), "로비 홀은 GRID 경기장 밖(북쪽)")
+check(#Config.Lobby.Portals == 4 and Config.getLobbyPortal("FFA") ~= nil and Config.getLobbyPortal("Duel") ~= nil and Config.getLobbyPortal("Duo") ~= nil and Config.getLobbyPortal("Practice") ~= nil, "로비 터미널 4종(FFA·Duel·Duo·Practice)")
 local ffaPortal = Config.getLobbyPortal("FFA")
-check(ffaPortal ~= nil and Config.findLobbyPortal(ffaPortal.PadPosition.X, ffaPortal.PadPosition.Y + 3, ffaPortal.PadPosition.Z) == "FFA", "포탈 발판 판정(Config.findLobbyPortal) — FFA")
-check(Config.findLobbyPortal(0, 4, -150) == nil, "스폰 자리에서는 포탈 판정 없음")
-check(Config.Lighting ~= nil and Config.Lighting.Lobby.Brightness > Config.Lighting.Match.Brightness and Config.Lighting.Lobby.ClockTime == 14, "로비 주간 조명 프리셋(매치보다 밝음 · ClockTime 14)")
-check(Config.LobbyStageRoles ~= nil and type(Config.LobbyStageRoles) == "table" and table.find(Config.LobbyStageRoles, "Portal") ~= nil and table.find(Config.LobbyStageRoles, "Board") ~= nil, "로비 광장 역할 목록(Portal·Board 포함)")
+check(ffaPortal ~= nil and Config.findLobbyPortal(ffaPortal.PadPosition.X, ffaPortal.PadPosition.Y + 3, ffaPortal.PadPosition.Z) == "FFA", "터미널 발판 판정(Config.findLobbyPortal) — FFA")
+check(Config.findLobbyPortal(0, 4, -150) == nil, "스폰 자리에서는 터미널 판정 없음")
+check(Config.Lighting ~= nil and Config.Lighting.Lobby.Brightness == 2.2 and Config.Lighting.Lobby.ClockTime == 0 and Config.Lighting.Lobby.Ambient[3] > Config.Lighting.Lobby.Ambient[1], "실내 네온 조명 프리셋(Brightness 2.2 · ClockTime 0 · 푸른 Ambient)")
+check(Config.Lighting.Match.Brightness == 2 and Config.Lighting.Match.ClockTime == 14, "매치(GRID) 조명 프리셋은 기존 유지")
+check(Config.Lobby.CoreLightColor == "#22D3EE" and Config.Lobby.CoreLightBrightness > 0 and Config.Lobby.CoreLightRange > 0, "에너지 코어 조명 설정")
+check(#Config.Lobby.WeaponDisplay == 3 and Config.Lobby.WeaponDisplay[1].WeaponId == "BLASTER" and Config.Lobby.WeaponDisplay[2].WeaponId == "RAPID" and Config.Lobby.WeaponDisplay[3].WeaponId == "CHARGER", "전시 무기 3종(BLASTER·RAPID·CHARGER)")
+check(Config.Lobby.WeaponDisplay[1].AccentColor ~= Config.Lobby.WeaponDisplay[2].AccentColor and Config.Lobby.WeaponDisplay[2].AccentColor ~= Config.Lobby.WeaponDisplay[3].AccentColor and Config.Lobby.WeaponDisplay[1].AccentColor ~= Config.Lobby.WeaponDisplay[3].AccentColor, "전시 무기 3종 색 구분")
+check(Config.Lobby.PlayButtonText == "PLAY" and Config.Lobby.CancelButtonText == "참여 취소", "PLAY / 참여 취소 버튼 문구")
+local solidLobbyRoles: { [string]: boolean } = {}
+for _, roleName in Config.LobbySolidRoles do
+	solidLobbyRoles[roleName] = true
+end
+check(solidLobbyRoles["Floor"] == true and solidLobbyRoles["Wall"] == true and solidLobbyRoles["CoreBase"] == true and solidLobbyRoles["Stage"] == true and solidLobbyRoles["Pedestal"] == true and solidLobbyRoles["Platform"] == true, "단단한 로비 역할(Floor·Wall·CoreBase·Platform·Stage·Pedestal)")
+check(Config.LobbyStageRoles ~= nil and type(Config.LobbyStageRoles) == "table" and table.find(Config.LobbyStageRoles, "Portal") ~= nil and table.find(Config.LobbyStageRoles, "Board") ~= nil and table.find(Config.LobbyStageRoles, "Core") ~= nil and table.find(Config.LobbyStageRoles, "CoreRing") ~= nil and table.find(Config.LobbyStageRoles, "Weapon") ~= nil and table.find(Config.LobbyStageRoles, "Stage") ~= nil, "실내 허브 역할 목록(Core·CoreRing·Weapon·Stage·Portal·Board 포함)")
+local lobbyRoleCounts: { [string]: number } = {}
+for _, part in Config.Lobby.StageParts do
+	lobbyRoleCounts[part.Role] = (lobbyRoleCounts[part.Role] or 0) + 1
+end
+check((lobbyRoleCounts["CoreBase"] or 0) == 1 and (lobbyRoleCounts["Core"] or 0) >= 2 and (lobbyRoleCounts["CoreRing"] or 0) == 2 and (lobbyRoleCounts["CoreGlow"] or 0) == 1, "에너지 코어(베이스·기둥 2중·기울어진 링 2·발광)")
+check((lobbyRoleCounts["Wall"] or 0) == 4 and (lobbyRoleCounts["Ceiling"] or 0) >= 4 and (lobbyRoleCounts["LightRib"] or 0) >= 2 and (lobbyRoleCounts["Trim"] or 0) >= 4 and (lobbyRoleCounts["Pillar"] or 0) >= 4, "외벽 4 · 천장 들보/조명 리브 · 벽면 네온 트림 · 기둥")
+check((lobbyRoleCounts["Pedestal"] or 0) == 3 and (lobbyRoleCounts["WeaponSign"] or 0) == 3 and (lobbyRoleCounts["Weapon"] or 0) >= 9 and (lobbyRoleCounts["Stage"] or 0) == 1, "무기 3종 전시 페데스탈·이름표·조형물 + 캐릭터 전시 스테이지")
+check((lobbyRoleCounts["Decor"] or 0) >= 6 and (lobbyRoleCounts["PortalGlow"] or 0) == 4 and (lobbyRoleCounts["PortalPad"] or 0) == 4 and (lobbyRoleCounts["PortalSign"] or 0) == 4, "바닥 에너지 라인 + 터미널 4종 발광·발판·안내판")
+local phaseLobby = Config.getPhaseUiPolicy("Idle")
+local phaseCountdown = Config.getPhaseUiPolicy("Countdown")
+local phaseMatch = Config.getPhaseUiPolicy("InProgress")
+local phaseResult = Config.getPhaseUiPolicy("Ended")
+check(phaseLobby.SprintEnabled == true and phaseLobby.CombatEnabled == false and phaseLobby.MovementEnabled == true, "로비 정책: 달리기 허용 · 전투 차단 · 이동 허용")
+check(phaseCountdown.SprintEnabled == false and phaseMatch.SprintEnabled == true and phaseMatch.CombatEnabled == true and phaseResult.SprintEnabled == false, "단계별 SprintEnabled (카운트다운 X · 진행 O · 결과 X)")
+check(Config.computeLobbyLayout(800, 420, true, 1.0).SprintButton.Width == Config.UI.LobbySprintButtonWidth and Config.computeLobbyLayout(800, 420, true, 1.0).LogoBadge.Width == Config.UI.LobbyLogoWidth, "로비 배치 계산에 PULSE 로고 배지·달리기 토글 포함")
 check(Constants.Attributes.LobbyPortalMode == "Pulse_LobbyPortalMode" and Constants.Tags.LobbyPortal == "Pulse_LobbyPortal", "로비 포탈 속성·태그 키")
 check(Config.computeLobbyLayout(800, 420, true, 1.0).PlayButton.Width == Config.UI.LobbyPlayButtonWidth, "로비 오버레이 배치 계산(computeLobbyLayout)")
 check(Constants.Errors.OpponentLeft == "OPPONENT_LEFT", "6단계 오류 코드 OPPONENT_LEFT")

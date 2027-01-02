@@ -1,18 +1,19 @@
 --[[
-	PULSE · 6단계 수정(v0.6.2-phase6) 검증 테스트
+	PULSE · 6단계 수정(v0.6.3-phase6) 검증 테스트
 	────────────────────────────────────────────────────────────────────────
 	run_fix_verify_test.py가 공용·서버·클라이언트 모듈과 스텁을 합쳐 실행합니다.
 
 	검증 항목
-	  [0] 버전 · 단계별 화면/입력 정책 · HUD 배치 계산 · 로비 광장(84파트·포탈 4종·안내판·조명 전환) 설정
+	  [0] 버전 · 단계별 화면/입력 정책(SprintEnabled 포함) · HUD 배치 계산 · 실내 3D 허브 로비(104파트·코어·바퀴 달린 네온 링·터미널 4종·연습장 입구·무기 3종/캐릭터 전시·조명 전환) 설정과 생성 결과
 	  [1] 카메라: 매치 시작 추적(Custom · CameraSubject=Humanoid) · 리스폰 재연결 · 로비 비고정
 	  [2] 로비 자유 이동·점프 · 전투 입력 차단 · 매치 전환/복귀 시 입력 전환
 	  [3] 에너지 HUD 하단 중앙 배치 · PC/모바일 여러 화면 크기에서 터치 버튼·HUD 겹침 없음
 	  [4] 이동 상태 문구·조작법 안내 제거(소스 스캔 + 실제 GUI 텍스트 검사)
-  [5] v0.6.2 광장형 로비 허브 — 포탈 선택(자동 시작 금지) · 현황판/전적(실데이터) · 사운드 토글
+  [5] v0.6.3 실내 허브 로비 — 터미널 선택(자동 시작 금지) · 현황판/전적(실데이터) · 사운드 토글
+  [6] v0.6.3 로비 달리기 허용 흐름 · PULSE 로고/모드/대기 인원/카운트다운 UI · 구매·스킨 문구 0 · 5해상도 겹침 0
 ]]
 
-print("PULSE 6단계 수정(v0.6.2-phase6) 검증 테스트 시작")
+print("PULSE 6단계 수정(v0.6.3-phase6) 검증 테스트 시작")
 
 local Config = __M.Config
 local Constants = __M.Constants
@@ -177,10 +178,10 @@ end)
 -- ════════════════════════════════════════════════════════════════
 -- [0] 버전 · 단계별 정책 · HUD 배치 계산 · 로비 데크/가드
 -- ════════════════════════════════════════════════════════════════
-print("[0] 버전 · 단계별 화면/입력 정책 · HUD 배치 계산 · 로비 광장(84파트·포탈 4종·안내판·조명 전환)")
+print("[0] 버전 · 단계별 화면/입력 정책 · HUD 배치 계산 · 실내 3D 허브 로비(코어·터미널 4종·전시·조명 전환)")
 
-check("Config.Version = 0.6.2-phase6", Config.Version == "0.6.2-phase6", Config.Version)
-check("Constants.Version = Config.Version (0.6.2-phase6)", Constants.Version == Config.Version and Constants.Version == "0.6.2-phase6", Constants.Version)
+check("Config.Version = 0.6.3-phase6", Config.Version == "0.6.3-phase6", Config.Version)
+check("Constants.Version = Config.Version (0.6.3-phase6)", Constants.Version == Config.Version and Constants.Version == "0.6.3-phase6", Constants.Version)
 check("Phase는 6 유지", Config.Phase == 6, Config.Phase)
 local configOk, configIssues = Config.validate()
 check("Config.validate() 통과 (문제 0)", configOk == true and #configIssues == 0, #configIssues)
@@ -188,47 +189,51 @@ check("Config.validate() 통과 (문제 0)", configOk == true and #configIssues 
 for _, phase in { "Idle", "Waiting", "Returning" } do
 	local policy = Config.getPhaseUiPolicy(phase)
 	check(
-		"정책 " .. phase .. ": 로비 표시 · HUD 숨김 · 이동만 허용(전투 차단)",
+		"정책 " .. phase .. ": 로비 표시 · HUD 숨김 · 이동 + 달리기 허용(전투 차단)",
 		policy.LobbyVisible == true
 			and policy.HudVisible == false
 			and policy.InputVisible == true
 			and policy.MovementEnabled == true
 			and policy.CombatEnabled == false
+			and policy.SprintEnabled == true
 			and policy.CameraFollow == true
 	)
 end
 for _, phase in { "Starting", "Countdown" } do
 	local policy = Config.getPhaseUiPolicy(phase)
 	check(
-		"정책 " .. phase .. ": HUD 표시 · 입력 잠금(전투 버튼은 표시 유지)",
+		"정책 " .. phase .. ": HUD 표시 · 입력 잠금(전투 버튼은 표시 유지 · 달리기 잠금)",
 		policy.LobbyVisible == false
 			and policy.HudVisible == true
 			and policy.InputVisible == true
 			and policy.MovementEnabled == false
 			and policy.CombatEnabled == true
+			and policy.SprintEnabled == false
 			and policy.CameraFollow == true
 	)
 end
 do
 	local policy = Config.getPhaseUiPolicy("InProgress")
 	check(
-		"정책 InProgress: HUD · 이동·전투 입력 모두 허용",
+		"정책 InProgress: HUD · 이동·달리기·전투 입력 모두 허용",
 		policy.LobbyVisible == false
 			and policy.HudVisible == true
 			and policy.InputVisible == true
 			and policy.MovementEnabled == true
 			and policy.CombatEnabled == true
+			and policy.SprintEnabled == true
 			and policy.CameraFollow == true
 	)
 	for _, phase in { "Ended", "Result" } do
 		local endPolicy = Config.getPhaseUiPolicy(phase)
 		check(
-			"정책 " .. phase .. ": 결과 화면 · 입력 차단",
+			"정책 " .. phase .. ": 결과 화면 · 입력 차단(달리기 포함)",
 			endPolicy.LobbyVisible == false
 				and endPolicy.HudVisible == false
 				and endPolicy.InputVisible == false
 				and endPolicy.MovementEnabled == false
 				and endPolicy.CombatEnabled == false
+				and endPolicy.SprintEnabled == false
 				and endPolicy.CameraFollow == true
 		)
 	end
@@ -260,107 +265,230 @@ end
 do
 	local lobby = Config.Lobby
 	local roleCounts: { [string]: number } = {}
-	local guardCount = 0
-	local maxGuardTop = -math.huge
-	local minZ = math.huge
-	local maxZ = -math.huge
 	local portalGlow: { [string]: number } = {}
 	local portalPad: { [string]: number } = {}
 	local portalSign: { [string]: number } = {}
-	local pulseSignCount = 0
-	local boardPartCount = 0
-	local floorPart = nil
+	local weaponCount: { [string]: number } = {}
+	local weaponSignCount: { [string]: number } = {}
+	local weaponColors: { [string]: { [string]: boolean } } = {}
+	local pulseSignCount, boardScreenCount, labelSignCount = 0, 0, 0
+	local floorPart, coreBase, coreColumn, stageSign = nil, nil, nil, nil
+	local minZ, maxZ = math.huge, -math.huge
+	local ceilingMinY, ceilingMaxY = math.huge, -math.huge
+	local solidLookup = { Floor = true, Wall = true, CoreBase = true, Platform = true, Stage = true, Pedestal = true }
+	local solidCount = 0
+	local bannedShop = { "구매", "스킨", "가격", "장착", "상점", "보석", "젬", "다이아", "코인" }
+	local shopFinding = ""
+	local ceilCount, lightRibCount, trimCount, pillarCount, decorCount = 0, 0, 0, 0, 0
 	for _, part in lobby.StageParts do
 		roleCounts[part.Role] = (roleCounts[part.Role] or 0) + 1
-		if part.Role == "Guard" then
-			guardCount += 1
-			maxGuardTop = math.max(maxGuardTop, part.Position.Y + part.Size.Y / 2)
+		if solidLookup[part.Role] == true then
+			solidCount += 1
 		end
 		if part.Role == "Floor" then
 			floorPart = part
+		elseif part.Role == "CoreBase" then
+			coreBase = part
+		elseif part.Role == "Core" and (coreColumn == nil or part.Size.X > coreColumn.Size.X) then
+			coreColumn = part
+		elseif part.Role == "Ceiling" then
+			ceilCount += 1
+			ceilingMinY = math.min(ceilingMinY, part.Position.Y)
+			ceilingMaxY = math.max(ceilingMaxY, part.Position.Y)
+		elseif part.Role == "LightRib" then
+			lightRibCount += 1
+		elseif part.Role == "Trim" then
+			trimCount += 1
+		elseif part.Role == "Pillar" then
+			pillarCount += 1
+		elseif part.Role == "Decor" then
+			decorCount += 1
 		end
-		if part.PortalMode ~= nil and part.Role == "PortalGlow" then
+		if part.Role == "PortalGlow" and part.PortalMode ~= nil then
 			portalGlow[part.PortalMode] = (portalGlow[part.PortalMode] or 0) + 1
-		elseif part.PortalMode ~= nil and part.Role == "PortalPad" then
+		elseif part.Role == "PortalPad" and part.PortalMode ~= nil then
 			portalPad[part.PortalMode] = (portalPad[part.PortalMode] or 0) + 1
-		elseif part.PortalMode ~= nil and part.Role == "PortalSign" then
+		elseif part.Role == "PortalSign" and part.PortalMode ~= nil then
 			portalSign[part.PortalMode] = (portalSign[part.PortalMode] or 0) + 1
+		end
+		if part.Role == "Weapon" and part.WeaponId ~= nil then
+			weaponCount[part.WeaponId] = (weaponCount[part.WeaponId] or 0) + 1
+			weaponColors[part.WeaponId] = weaponColors[part.WeaponId] or {}
+			weaponColors[part.WeaponId][part.Color] = true
+		end
+		if part.Role == "WeaponSign" and part.WeaponId ~= nil then
+			weaponSignCount[part.WeaponId] = (weaponSignCount[part.WeaponId] or 0) + 1
 		end
 		if part.Surface == "Pulse" then
 			pulseSignCount += 1
-		end
-		if part.Role == "Board" then
-			boardPartCount += 1
+		elseif part.Surface == "Board" then
+			boardScreenCount += 1
+		elseif part.Surface == "Label" then
+			labelSignCount += 1
+			if part.Name == "Stage_Sign" then
+				stageSign = part
+			end
 		end
 		minZ = math.min(minZ, part.Position.Z)
 		maxZ = math.max(maxZ, part.Position.Z)
+		-- 전시·안내 이름표에 구매/스킨/가격 같은 상점 문구가 없어야 합니다.
+		for _, field in { part.Label, part.Sublabel } do
+			if type(field) == "string" then
+				for _, token in bannedShop do
+					if string.find(field, token, 1, true) ~= nil then
+						shopFinding ..= part.Name .. ":" .. token .. " "
+					end
+				end
+			end
+		end
 	end
-	check("로비 광장 파트 84개 (80~110 이내 · 상한 이하)", #lobby.StageParts == 84 and #lobby.StageParts >= 80 and #lobby.StageParts <= lobby.MaxStageParts, #lobby.StageParts)
+	for _, portal in lobby.Portals do
+		for _, token in bannedShop do
+			if string.find(portal.Title .. portal.Tagline, token, 1, true) ~= nil then
+				shopFinding ..= portal.ModeId .. ":" .. token .. " "
+			end
+		end
+	end
+
+	check("실내 허브 파트 104개 (95~120 이내 · MaxLobbyStageParts 130 이하)", #lobby.StageParts == 104 and #lobby.StageParts >= 95 and #lobby.StageParts <= 120 and lobby.MaxLobbyStageParts == 130 and #lobby.StageParts <= lobby.MaxLobbyStageParts, #lobby.StageParts)
+	check("단단한 파트 11개(Floor 1·Wall 4·CoreBase 1·Platform 1·Stage 1·Pedestal 3)만 충돌", solidCount == 11 and (roleCounts["Floor"] or 0) == 1 and (roleCounts["Wall"] or 0) == 4 and (roleCounts["CoreBase"] or 0) == 1 and (roleCounts["Platform"] or 0) == 1 and (roleCounts["Stage"] or 0) == 1 and (roleCounts["Pedestal"] or 0) == 3, solidCount)
+	check("실내 허브 바닥 104×84 · 윗면 Y = Center.Y(0)", floorPart ~= nil and floorPart.Size.X == 104 and floorPart.Size.Z == 84 and math.abs(floorPart.Position.Y + floorPart.Size.Y / 2 - lobby.Center.Y) < 1e-4)
+	check("로비 홀 전체가 GRID 경기장 밖(북쪽 Z < -56)", maxZ < -Config.Maps.GRID.Size.Z / 2 and minZ < maxZ, string.format("z %.1f..%.1f", minZ, maxZ))
+	check("외벽 4면(높이 28 · 높은 천장) + 천장 들보 4(Y 28~30) + 천장 조명 리브 4 + 벽면 네온 트림 8 + 기둥 4", (roleCounts["Wall"] or 0) == 4 and ceilCount == 8 and ceilingMinY >= 28 and ceilingMaxY <= 30 and lightRibCount == 4 and trimCount == 8 and pillarCount == 4, string.format("ceil %.1f..%.1f / rib %d / trim %d", ceilingMinY, ceilingMaxY, lightRibCount, trimCount))
+	check("외벽 파트 높이 28 (넘어갈 수 없는 높이)", (function(): boolean
+		for _, part in lobby.StageParts do
+			if part.Role == "Wall" then
+				if part.Size.Y < 28 then
+					return false
+				end
+			end
+		end
+		return true
+	end)())
 	check(
-		"로비 광장 바닥 96×70 · 윗면 Y = Center.Y(0)",
-		floorPart ~= nil and floorPart.Size.X == 96 and floorPart.Size.Z == 70 and math.abs(floorPart.Position.Y + floorPart.Size.Y / 2 - lobby.Center.Y) < 1e-4
+		"중앙 에너지 코어: 원형 베이스(반지름 9 · 중앙 0,0,-170) + 2중 발광 기둥 + 기울어진 네온 링 2 + 코어 발광",
+		coreBase ~= nil and coreBase.Position.X == 0 and coreBase.Position.Z == -170 and coreBase.Shape == "Cylinder" and coreBase.Size.Y == 18
+			and coreColumn ~= nil and coreColumn.Position.X == 0 and coreColumn.Position.Z == -170 and coreColumn.Size.X >= 20 and coreColumn.Material == "Neon"
+			and (roleCounts["Core"] or 0) >= 2 and (roleCounts["CoreRing"] or 0) == 2 and (roleCounts["CoreGlow"] or 0) == 1
 	)
-	check("로비 광장 전체가 GRID 경기장 밖(북쪽 Z < -56)", maxZ < -Config.Maps.GRID.Size.Z / 2 and minZ < maxZ, string.format("z %.1f..%.1f", minZ, maxZ))
-	local jumpApex = lobby.Center.Y + (Config.Movement.JumpPower * Config.Movement.JumpPower) / (2 * 196.2)
-	check("투명 경계 가드 4면(높이 10) — 최대 점프 높이보다 높음(넘어갈 수 없음)", guardCount == 4 and maxGuardTop > jumpApex, string.format("guardTop %.2f vs apex %.2f", maxGuardTop, jumpApex))
+	local ringTilted = 0
+	for _, part in lobby.StageParts do
+		if part.Role == "CoreRing" and part.Rotation ~= nil and (part.Rotation.X ~= 0 or part.Rotation.Z ~= 0) and part.Material == "Neon" then
+			ringTilted += 1
+		end
+	end
+	check("코어 네온 링 2개가 기울어져 감쌈(Rotation X·Z ≠ 0)", ringTilted == 2, ringTilted)
+	check("코어 상단에 떠 있는 PULSE 로고 1개(Surface=Pulse · 높이 22 이상 · 중앙)", pulseSignCount == 1 and (function(): boolean
+		for _, part in lobby.StageParts do
+			if part.Surface == "Pulse" then
+				return part.Position.X == 0 and part.Position.Z == -170 and part.Position.Y >= 22 and part.Position.Y <= 27
+			end
+		end
+		return false
+	end)())
+	check("코어 조명 설정: CoreLightColor #22D3EE · 밝기/범위 양수", lobby.CoreLightColor == "#22D3EE" and lobby.CoreLightBrightness > 0 and lobby.CoreLightRange > 0)
+	check("바닥 에너지 라인 6(코어→FFA·1대1·2대2·연습장·전시·스폰) + 스폰 링 1 = Decor 7", decorCount == 7 and (roleCounts["Tile"] or 0) == 6, decorCount)
+
+	-- 4모드 독립 터미널 + 연습장 입구
 	check(
-		"화단 턱/난간 4면(Curb) · 나무 6그루 18파트 · 크레이트 7개 · 원경 6 · 현황판 2 · 타일 4 · 계단 3",
-		(roleCounts["Curb"] or 0) == 4
-			and (roleCounts["Tree"] or 0) == 18
-			and (roleCounts["Crate"] or 0) == 7
-			and (roleCounts["Skyline"] or 0) == 6
-			and boardPartCount == 2
-			and (roleCounts["Tile"] or 0) == 4
-			and (roleCounts["Step"] or 0) == 3
-	)
-	check("가운데 석재 게이트 4파트 + PULSE 간판(Surface=Pulse) 1개", (roleCounts["Gate"] or 0) == 4 and pulseSignCount == 1)
-	check(
-		"포탈 4종(FFA·Duel·Duo·Practice) 모두 발광 패널·발판·안내판 보유",
-		#lobby.Portals == 4
-			and portalGlow["FFA"] == 1
-			and portalGlow["Duel"] == 1
-			and portalGlow["Duo"] == 1
-			and portalGlow["Practice"] == 1
-			and portalPad["FFA"] == 1
-			and portalPad["Duel"] == 1
-			and portalPad["Duo"] == 1
-			and portalPad["Practice"] == 1
-			and portalSign["FFA"] == 1
-			and portalSign["Duel"] == 1
-			and portalSign["Duo"] == 1
-			and portalSign["Practice"] == 1
+		"터미널 4종 모두 독립 구조물(기둥 2+상단보)·발광 패널·발판·안내판 보유 (Portal 12 · Glow 4 · Pad 4 · Sign 4)",
+		#lobby.Portals == 4 and (roleCounts["Portal"] or 0) == 12
+			and portalGlow["FFA"] == 1 and portalGlow["Duel"] == 1 and portalGlow["Duo"] == 1 and portalGlow["Practice"] == 1
+			and portalPad["FFA"] == 1 and portalPad["Duel"] == 1 and portalPad["Duo"] == 1 and portalPad["Practice"] == 1
+			and portalSign["FFA"] == 1 and portalSign["Duel"] == 1 and portalSign["Duo"] == 1 and portalSign["Practice"] == 1
 	)
 	local portalFFASpec = Config.getLobbyPortal("FFA")
 	local portalDuelSpec = Config.getLobbyPortal("Duel")
 	local portalDuoSpec = Config.getLobbyPortal("Duo")
 	local portalPracticeSpec = Config.getLobbyPortal("Practice")
+	check("터미널 4종 색 구분 (FFA 파랑 #38BDF8 · 1대1 보라 #A78BFA · 2대2 초록 #34D399 · 연습장 주황 #F59E0B)",
+		portalFFASpec ~= nil and portalFFASpec.Color == "#38BDF8" and portalDuelSpec ~= nil and portalDuelSpec.Color == "#A78BFA" and portalDuoSpec ~= nil and portalDuoSpec.Color == "#34D399" and portalPracticeSpec ~= nil and portalPracticeSpec.Color == "#F59E0B")
 	check(
-		"로비 포탈 4종 색 구분 (FFA 파랑 · Duel 보라 · Duo 초록 · Practice 주황)",
-		portalFFASpec ~= nil and portalFFASpec.Color == "#38BDF8" and portalDuelSpec ~= nil and portalDuelSpec.Color == "#A78BFA" and portalDuoSpec ~= nil and portalDuoSpec.Color == "#34D399" and portalPracticeSpec ~= nil and portalPracticeSpec.Color == "#F59E0B"
+		"북서 FFA(-26,-200) · 북쪽 중앙 1대1(0,-204 · 단상 윗면 0.6) · 북동 2대2(26,-200) · 동쪽 연습장 입구(42,-170) 배치",
+		portalFFASpec ~= nil and portalFFASpec.PadPosition.X == -26 and portalFFASpec.PadPosition.Z == -200 and portalFFASpec.PadPosition.Y == 0
+			and portalDuelSpec ~= nil and portalDuelSpec.PadPosition.X == 0 and portalDuelSpec.PadPosition.Z == -204 and portalDuelSpec.PadPosition.Y == 0.6
+			and portalDuoSpec ~= nil and portalDuoSpec.PadPosition.X == 26 and portalDuoSpec.PadPosition.Z == -200 and portalDuoSpec.PadPosition.Y == 0
+			and portalPracticeSpec ~= nil and portalPracticeSpec.PadPosition.X == 42 and portalPracticeSpec.PadPosition.Z == -170 and portalPracticeSpec.PadPosition.Y == 0
 	)
+	check("연습장 입구 안내: 제목 연습장 · 설명 무기·이동 자유 연습 · 연습장 입구 구조물은 서쪽(-X)을 향함(Rotation Y = -90)",
+		portalPracticeSpec ~= nil and portalPracticeSpec.Title == "연습장" and portalPracticeSpec.Tagline == "무기·이동 자유 연습" and (function(): boolean
+			local glowFound, signRotated = false, false
+			for _, part in lobby.StageParts do
+				if part.PortalMode == "Practice" and part.Role == "PortalGlow" then
+					glowFound = part.Size.Y > part.Size.X and part.Position.X > 40
+				elseif part.PortalMode == "Practice" and part.Role == "PortalSign" then
+					signRotated = part.Rotation ~= nil and part.Rotation.Y == -90
+				end
+			end
+			return glowFound and signRotated
+		end)())
 	for _, portal in lobby.Portals do
 		local inside = Config.findLobbyPortal(portal.PadPosition.X, portal.PadPosition.Y + 3, portal.PadPosition.Z) == portal.ModeId
-		check("포탈 발판 판정 " .. portal.ModeId .. " (반경 " .. tostring(portal.TriggerRadius) .. ")", inside)
-		check("포탈 발판 바로 밖은 판정 없음 " .. portal.ModeId, Config.findLobbyPortal(portal.PadPosition.X + portal.TriggerRadius + 0.5, portal.PadPosition.Y + 3, portal.PadPosition.Z) == nil)
+		check("터미널 발판 판정 " .. portal.ModeId .. " (반경 " .. tostring(portal.TriggerRadius) .. ")", inside)
+		check("터미널 발판 바로 밖은 판정 없음 " .. portal.ModeId, Config.findLobbyPortal(portal.PadPosition.X + portal.TriggerRadius + 0.5, portal.PadPosition.Y + 3, portal.PadPosition.Z) == nil)
 	end
-	check("스폰 자리(광장 남쪽)는 어느 포탈 발판도 아님", Config.findLobbyPortal(0, 4, -150) == nil)
+	check("1대1 단상(Platform) 윗면 0.6에 발판이 있어 위에 서면 판정됨", Config.findLobbyPortal(0, 0.6 + 3, -204) == "Duel" and Config.findLobbyPortal(0, 0.6 + 0.2, -204) == "Duel")
+	check("스폰 자리(홀 남쪽)는 어느 터미널 발판도 아님", Config.findLobbyPortal(0, 4, -150) == nil and Config.findLobbyPortal(0, 4, -145) == nil)
+
+	-- 무기 3종 전시 + 캐릭터 전시 (구매·스킨·가격·장착 없음)
+	check("전시 무기 3종(BLASTER·RAPID·CHARGER) 모두 조형물 3파트 이상 + 이름표(WeaponSign) + 페데스탈",
+		#lobby.WeaponDisplay == 3 and (roleCounts["Weapon"] or 0) == 11 and (roleCounts["WeaponSign"] or 0) == 3 and (roleCounts["Pedestal"] or 0) == 3 and (roleCounts["PedestalGlow"] or 0) == 3
+			and (weaponCount["BLASTER"] or 0) == 3 and (weaponCount["RAPID"] or 0) == 4 and (weaponCount["CHARGER"] or 0) == 4
+			and weaponSignCount["BLASTER"] == 1 and weaponSignCount["RAPID"] == 1 and weaponSignCount["CHARGER"] == 1)
+	check("전시 무기 색 구분: BLASTER 시안(#22D3EE) · RAPID 블루-화이트(#38BDF8·#F8FAFC) · CHARGER 보라-시안(#A78BFA·#22D3EE)",
+		weaponColors["BLASTER"] ~= nil and weaponColors["BLASTER"]["#22D3EE"] == true
+			and weaponColors["RAPID"] ~= nil and weaponColors["RAPID"]["#38BDF8"] == true and weaponColors["RAPID"]["#F8FAFC"] == true
+			and weaponColors["CHARGER"] ~= nil and weaponColors["CHARGER"]["#A78BFA"] == true and weaponColors["CHARGER"]["#22D3EE"] == true)
+	check("무기 이름표 문구: BLASTER / RAPID / CHARGER (Surface=Label · 홀 안쪽 동쪽을 향함 Rotation Y = 90)",
+		(function(): boolean
+			local found = { BLASTER = false, RAPID = false, CHARGER = false }
+			for _, part in lobby.StageParts do
+				if part.Role == "WeaponSign" and part.WeaponId ~= nil and part.Surface == "Label" and part.Label == part.WeaponId and part.Rotation ~= nil and part.Rotation.Y == 90 and part.Position.X < -40 then
+					found[part.WeaponId] = true
+				end
+			end
+			return found.BLASTER and found.RAPID and found.CHARGER
+		end)())
+	check("캐릭터 전시 플랫폼: 발광 원형 단(Stage 1 · 반지름 4 · 서쪽 -34,-170) + 스포트라이트 프레임(StageFrame 5) + 이름표 '캐릭터 전시'",
+		(roleCounts["StageFrame"] or 0) == 5 and stageSign ~= nil and stageSign.Label == "캐릭터 전시"
+			and (function(): boolean
+				for _, part in lobby.StageParts do
+					if part.Role == "Stage" then
+						return part.Shape == "Cylinder" and part.Position.X == -34 and part.Position.Z == -170 and part.Size.Y == 8 and part.Size.X <= 0.6
+					end
+				end
+				return false
+			end)())
+	check("이름표 4개(캐릭터 전시 + 무기 3종) + 3D 현황판 화면 1 + PULSE 로고 1", labelSignCount == 4 and boardScreenCount == 1 and pulseSignCount == 1, labelSignCount)
+	check("전시·안내 문구에 구매·스킨·가격·장착 같은 상점 문구 없음", shopFinding == "", shopFinding)
+	check("3D 현황판은 남동쪽(40, -144) · -28° 회전", (function(): boolean
+		local frame = nil
+		for _, part in lobby.StageParts do
+			if part.Name == "LobbyBoard_Frame" then
+				frame = part
+			end
+		end
+		return frame ~= nil and frame.Position.X == 40 and math.abs(frame.Position.Z + 144) < 1e-3 and frame.Rotation ~= nil and frame.Rotation.Y == -28
+	end)())
 end
 
 do
-	-- MapService가 만든 실제 로비 광장 파트(Workspace.PulseLobbyStage) 확인
+	-- MapService가 만든 실제 실내 허브 파트(Workspace.PulseLobbyStage) 확인
 	local lobby = Config.Lobby
 	local folder = __workspace:FindFirstChild("PulseLobbyStage")
-	check("Workspace.PulseLobbyStage 폴더 생성 · 파트 84개", folder ~= nil and #folder:GetChildren() == 84, folder ~= nil and #folder:GetChildren() or -1)
-	local solidLookup = { Floor = true, Step = true, Guard = true, Curb = true }
+	check("Workspace.PulseLobbyStage 폴더 생성 · 파트 104개", folder ~= nil and #folder:GetChildren() == 104, folder ~= nil and #folder:GetChildren() or -1)
+	local solidLookup = { Floor = true, Wall = true, CoreBase = true, Platform = true, Stage = true, Pedestal = true }
 	local solidCount, decorCount = 0, 0
 	local decorFlagsOk = true
 	local missingRole = 0
+	local solidNames: { [string]: boolean } = {}
 	for _, part in folder:GetChildren() do
 		local role = part:GetAttribute(Constants.Attributes.LobbyStageRole)
 		if role == nil then
 			missingRole += 1
 		elseif solidLookup[role] == true then
 			solidCount += 1
+			solidNames[part.Name] = true
 			if part.CanCollide ~= true then
 				decorFlagsOk = false
 			end
@@ -371,54 +499,105 @@ do
 			end
 		end
 	end
-	check("단단한 파트 12개(바닥 1·계단 3·가드 4·화단 턱 4)만 CanCollide=true", solidCount == 12 and decorCount == 72, tostring(solidCount) .. "/" .. tostring(decorCount))
-	check("장식·원경 72파트는 CanCollide·CanQuery·CanTouch=false · CastShadow=false · 모든 파트에 역할 속성", decorFlagsOk and missingRole == 0)
+	check("단단한 파트 11개만 CanCollide=true (바닥·외벽 4·코어 베이스·1대1 단상·캐릭터 스테이지·페데스탈 3)", solidCount == 11 and decorCount == 93 and solidNames["Hub_Floor"] == true and solidNames["Hub_Wall_N"] == true and solidNames["Hub_Wall_E"] == true and solidNames["Core_Base"] == true and solidNames["Terminal_Duel_Platform"] == true and solidNames["Stage_Platform"] == true and solidNames["Pedestal_BLASTER"] == true, tostring(solidCount) .. "/" .. tostring(decorCount))
+	check("장식·네온·전시 조형물 93파트는 CanCollide·CanQuery·CanTouch=false · CastShadow=false · 모든 파트에 역할 속성", decorFlagsOk and missingRole == 0)
+
+	local coreBasePart = folder:FindFirstChild("Core_Base")
+	local coreRingA = folder:FindFirstChild("Core_Ring_A")
+	local coreRingB = folder:FindFirstChild("Core_Ring_B")
+	local coreGlowPart = folder:FindFirstChild("Core_GlowBase")
+	check("에너지 코어 파트 생성: 베이스(Cylinder) · 기울어진 네온 링 2(Cylinder · CFrame) · 코어 기둥 2", coreBasePart ~= nil and coreBasePart.Shape == Enum.PartType.Cylinder and coreRingA ~= nil and coreRingA.Shape == Enum.PartType.Cylinder and coreRingB ~= nil and coreRingB.CFrame ~= nil and folder:FindFirstChild("Core_Column") ~= nil and folder:FindFirstChild("Core_InnerColumn") ~= nil)
+	check("코어 발광(CoreGlow)에 CoreLight PointLight (시안 · CoreLightBrightness · CoreLightRange)", coreGlowPart ~= nil and coreGlowPart:FindFirstChild("CoreLight") ~= nil and coreGlowPart:FindFirstChild("CoreLight").Color.Hex == Config.Lobby.CoreLightColor and coreGlowPart:FindFirstChild("CoreLight").Brightness == Config.Lobby.CoreLightBrightness and coreGlowPart:FindFirstChild("CoreLight").Range == Config.Lobby.CoreLightRange)
+	check("바닥 에너지 라인 6개 생성(Decor_Line_* · Neon · 비충돌) + 스폰 링", (function(): boolean
+		local lines = 0
+		for _, part in folder:GetChildren() do
+			if string.sub(part.Name, 1, 11) == "Decor_Line_" then
+				lines += 1
+				-- 회전한 파트는 테스트 스텁에서 Position이 없고 CFrame.Position만 있습니다.
+				local pos = if part.Position ~= nil then part.Position elseif part.CFrame ~= nil then part.CFrame.Position else nil
+				if part.Material ~= Enum.Material.Neon or part.CanCollide ~= false or pos == nil or pos.Y > 0.2 then
+					return false
+				end
+			end
+		end
+		return lines == 6 and folder:FindFirstChild("Decor_SpawnRing") ~= nil
+	end)())
+	check("전시 무기 파트에 WeaponId 속성 (BLASTER·RAPID·CHARGER)", folder:FindFirstChild("Weapon_BLASTER_Body") ~= nil and folder:FindFirstChild("Weapon_BLASTER_Body"):GetAttribute(Constants.Attributes.LobbyWeaponId) == "BLASTER" and folder:FindFirstChild("Weapon_CHARGER_Barrel"):GetAttribute(Constants.Attributes.LobbyWeaponId) == "CHARGER" and folder:FindFirstChild("Weapon_RAPID_Body"):GetAttribute(Constants.Attributes.LobbyWeaponId) == "RAPID")
 
 	local portalGlowFFA = folder:FindFirstChild("PortalGlow_FFA")
 	local portalPadFFA = folder:FindFirstChild("PortalPad_FFA")
 	local portalPadDuel = folder:FindFirstChild("PortalPad_Duel")
+	local portalPadPractice = folder:FindFirstChild("PortalPad_Practice")
 	check(
-		"포탈 파트 속성 LobbyPortalMode (FFA·Duel)",
+		"터미널 파트 속성 LobbyPortalMode (FFA·Duel·Practice)",
 		portalGlowFFA ~= nil
 			and portalGlowFFA:GetAttribute(Constants.Attributes.LobbyPortalMode) == "FFA"
 			and portalPadFFA ~= nil
 			and portalPadFFA:GetAttribute(Constants.Attributes.LobbyPortalMode) == "FFA"
 			and portalPadDuel ~= nil
 			and portalPadDuel:GetAttribute(Constants.Attributes.LobbyPortalMode) == "Duel"
+			and portalPadPractice ~= nil
+			and portalPadPractice:GetAttribute(Constants.Attributes.LobbyPortalMode) == "Practice"
 	)
-	check("포탈 파트 CollectionService 태그 LobbyPortal", portalGlowFFA ~= nil and __collectionService:HasTag(portalGlowFFA, Constants.Tags.LobbyPortal) and portalPadFFA ~= nil and __collectionService:HasTag(portalPadFFA, Constants.Tags.LobbyPortal))
+	check("터미널 파트 CollectionService 태그 LobbyPortal", portalGlowFFA ~= nil and __collectionService:HasTag(portalGlowFFA, Constants.Tags.LobbyPortal) and portalPadFFA ~= nil and __collectionService:HasTag(portalPadFFA, Constants.Tags.LobbyPortal))
 
-	-- 안내판 SurfaceGui: 포탈 4 · PULSE 1 · 현황판 1
-	local signCount, surfaceTotal = 0, 0
+	-- 안내판 SurfaceGui: 터미널 4 · PULSE 1 · 현황판 1 · 이름표 4 = 10
+	local signCount, surfaceTotal, labelSurfaces, pulseSurfaces, boardSurfaces = 0, 0, 0, 0, 0
 	for _, child in folder:GetChildren() do
 		local surface = child:FindFirstChildOfClass("SurfaceGui")
 		if surface ~= nil then
 			surfaceTotal += 1
 			if surface.Name == "PortalSignSurface" then
 				signCount += 1
+			elseif surface.Name == "LabelSurface" then
+				labelSurfaces += 1
+			elseif surface.Name == "PulseSignSurface" then
+				pulseSurfaces += 1
+			elseif surface.Name == "BoardSurface" then
+				boardSurfaces += 1
 			end
 		end
 	end
-	check("SurfaceGui 안내판 6개 (포탈 안내판 4 + PULSE 간판 1 + 현황판 1)", surfaceTotal == 6 and signCount == 4, tostring(surfaceTotal) .. "/" .. tostring(signCount))
+	check("SurfaceGui 10개 (터미널 안내판 4 + PULSE 로고 1 + 현황판 1 + 이름표 4)", surfaceTotal == 10 and signCount == 4 and pulseSurfaces == 1 and boardSurfaces == 1 and labelSurfaces == 4, tostring(surfaceTotal) .. "/" .. tostring(signCount) .. "/" .. tostring(labelSurfaces))
 	local pulseSurface = folder:FindFirstChild("Sign_Pulse"):FindFirstChildOfClass("SurfaceGui")
-	check("PULSE 간판 SurfaceGui Text = PULSE", pulseSurface ~= nil and pulseSurface:FindFirstChild("PulseTitle") ~= nil and pulseSurface:FindFirstChild("PulseTitle").Text == "PULSE")
+	local pulseTitle = if pulseSurface ~= nil then pulseSurface:FindFirstChild("PulseTitle") else nil
+	check("코어 위 PULSE 로고 SurfaceGui Text = PULSE · 색 LobbyLogoColor", pulseTitle ~= nil and pulseTitle.Text == "PULSE" and pulseTitle.TextColor3.Hex == Config.UI.LobbyLogoColor)
 	local ffaSign = folder:FindFirstChild("PortalSign_FFA"):FindFirstChildOfClass("SurfaceGui")
 	check(
-		"포탈 안내판 문구 — 개인전 FFA · 빠르게 전투를 시작하세요!",
+		"터미널 안내판 문구 — 개인전 FFA · 빠르게 전투를 시작하세요!",
 		ffaSign ~= nil and string.find(ffaSign:FindFirstChild("SignTitle").Text, "개인전", 1, true) ~= nil and ffaSign:FindFirstChild("SignTagline").Text == "빠르게 전투를 시작하세요!"
 	)
 	local duelSign = folder:FindFirstChild("PortalSign_Duel"):FindFirstChildOfClass("SurfaceGui")
 	local duoSign = folder:FindFirstChild("PortalSign_Duo"):FindFirstChildOfClass("SurfaceGui")
 	local practiceSign = folder:FindFirstChild("PortalSign_Practice"):FindFirstChildOfClass("SurfaceGui")
 	check(
-		"포탈 안내판 4종 문구(1대1 · 2대2 · 연습장)",
+		"터미널 안내판 4종 문구(1대1 · 2대2 · 연습장 = 무기·이동 자유 연습)",
 		duelSign ~= nil
 			and string.find(duelSign:FindFirstChild("SignTitle").Text, "1대1", 1, true) ~= nil
 			and duoSign ~= nil
 			and string.find(duoSign:FindFirstChild("SignTitle").Text, "2대2", 1, true) ~= nil
 			and practiceSign ~= nil
 			and string.find(practiceSign:FindFirstChild("SignTitle").Text, "연습장", 1, true) ~= nil
+			and string.find(practiceSign:FindFirstChild("SignTagline").Text, "무기·이동 자유 연습", 1, true) ~= nil
 	)
+	local function labelSurfaceOf(partName: string): any
+		local part = folder:FindFirstChild(partName)
+		if part == nil then
+			return nil
+		end
+		return part:FindFirstChildOfClass("SurfaceGui")
+	end
+	local blasterLabel = labelSurfaceOf("WeaponSign_BLASTER")
+	local rapidLabel = labelSurfaceOf("WeaponSign_RAPID")
+	local chargerLabel = labelSurfaceOf("WeaponSign_CHARGER")
+	local stageLabel = labelSurfaceOf("Stage_Sign")
+	check(
+		"무기 이름표 SurfaceGui — BLASTER · RAPID · CHARGER (큰 글씨 + 한글 설명 + 강조색)",
+		blasterLabel ~= nil and blasterLabel:FindFirstChild("LabelTitle", true) ~= nil and blasterLabel:FindFirstChild("LabelTitle", true).Text == "BLASTER" and string.find(blasterLabel:FindFirstChild("LabelSub", true).Text, "블래스터", 1, true) ~= nil and blasterLabel:FindFirstChild("LabelBackdrop", true) ~= nil and blasterLabel:FindFirstChild("LabelBackdrop", true):FindFirstChildOfClass("UIStroke").Color.Hex == "#22D3EE"
+			and rapidLabel ~= nil and rapidLabel:FindFirstChild("LabelTitle", true).Text == "RAPID"
+			and chargerLabel ~= nil and chargerLabel:FindFirstChild("LabelTitle", true).Text == "CHARGER" and chargerLabel:FindFirstChild("LabelBackdrop", true):FindFirstChildOfClass("UIStroke").Color.Hex == "#A78BFA"
+	)
+	check("캐릭터 전시 이름표 SurfaceGui — '캐릭터 전시'", stageLabel ~= nil and stageLabel:FindFirstChild("LabelTitle", true) ~= nil and stageLabel:FindFirstChild("LabelTitle", true).Text == "캐릭터 전시")
 	local boardSurface = folder:FindFirstChild("LobbyBoard_Screen"):FindFirstChildOfClass("SurfaceGui")
 	check(
 		"현황판 SurfaceGui — 헤더 '대기 현황' · 기본 본문 '경기 기록 없음'",
@@ -429,16 +608,16 @@ do
 			and string.find(boardSurface:FindFirstChild("BoardBody").Text, "경기 기록 없음", 1, true) ~= nil
 	)
 
-	-- 포탈 선택 강조 (MapService.setLobbyPortalSelected)
+	-- 터미널 선택 강조 (MapService.setLobbyPortalSelected)
 	check(
-		"기본 선택 포탈 = FFA (발광 패널 Transparency = 선택 값 · Light 밝기 ↑)",
+		"기본 선택 터미널 = FFA (발광 패널 Transparency = 선택 값 · PortalLight 밝기 ↑)",
 		math.abs(portalGlowFFA.Transparency - lobby.PortalSelectedTransparency) < 1e-6
 			and portalGlowFFA:GetAttribute(Constants.Attributes.LobbyPortalSelected) == true
 			and portalGlowFFA:FindFirstChild("PortalLight").Brightness == lobby.PortalSelectedLightBrightness
 	)
 	local portalGlowDuo = folder:FindFirstChild("PortalGlow_Duo")
 	check(
-		"선택되지 않은 포탈은 기본 투명도 · 어두운 조명",
+		"선택되지 않은 터미널은 기본 투명도 · 어두운 조명",
 		math.abs(portalGlowDuo.Transparency - lobby.PortalIdleTransparency) < 1e-6
 			and portalGlowDuo:FindFirstChild("PortalLight").Brightness == lobby.PortalIdleLightBrightness
 			and portalGlowDuo:GetAttribute(Constants.Attributes.LobbyPortalSelected) == false
@@ -452,38 +631,46 @@ do
 			and MapService.getSelectedLobbyPortal() == "Duo"
 	)
 	MapService.setLobbyStageVisible(false)
-	check("로비 숨김: 파트 투명(1) · 조명 끔 · SurfaceGui 꺼짐", portalGlowFFA.Transparency == 1 and portalGlowFFA:FindFirstChild("PortalLight").Enabled == false and pulseSurface.Enabled == false and boardSurface.Enabled == false)
+	check("로비 숨김: 파트 투명(1) · 코어/터미널 조명 끔 · SurfaceGui 꺼짐", portalGlowFFA.Transparency == 1 and portalGlowFFA:FindFirstChild("PortalLight").Enabled == false and coreGlowPart:FindFirstChild("CoreLight").Enabled == false and pulseSurface.Enabled == false and boardSurface.Enabled == false and blasterLabel.Enabled == false)
 	MapService.setLobbyStageVisible(true)
 	check(
 		"로비 복귀: 파트·조명·안내판 복원 + 선택(Duo) 강조 유지",
 		math.abs(portalGlowDuo.Transparency - lobby.PortalSelectedTransparency) < 1e-6
 			and portalGlowDuo:FindFirstChild("PortalLight").Enabled == true
+			and coreGlowPart:FindFirstChild("CoreLight").Enabled == true
 			and pulseSurface.Enabled == true
 			and boardSurface.Enabled == true
+			and blasterLabel.Enabled == true
 	)
 
-	-- 조명 전환 (로비 주간 ↔ 매치 아레나)
+	-- 로비 스폰 자리 (홀 남쪽 8곳 · 중앙 코어를 바라보는 방향)
+	local spawnSpot = MapService.getLobbySpawnPoint(__localPlayer)
+	check("로비 스폰 자리: 홀 남쪽(Z -155~-145 · Y = 4) 8곳 중 하나", spawnSpot ~= nil and spawnSpot.Position.Z >= -155 and spawnSpot.Position.Z <= -145 and spawnSpot.Position.Y == 4 and math.abs(spawnSpot.Position.X) <= 10, spawnSpot ~= nil and tostring(spawnSpot.Position.Z) or "nil")
+
+	-- 조명 전환 (실내 네온 ↔ 매치 아레나)
 	local lightingStub = __lighting
 	local lobbyLightingApplied = MapService.setLobbyLighting(true)
 	check(
-		"로비 조명 적용: Brightness 3 · ClockTime 14 · 밝은 Ambient · Atmosphere 켜짐",
+		"실내 조명 적용: Brightness 2.2 · ClockTime 0 · 푸른 Ambient · 실내 안개(Atmosphere) 켜짐",
 		lobbyLightingApplied == true
 			and lightingStub.Brightness == Config.Lighting.Lobby.Brightness
-			and lightingStub.ClockTime == 14
+			and lightingStub.ClockTime == 0
 			and math.abs(lightingStub.Ambient.R - Config.Lighting.Lobby.Ambient[1]) < 1e-6
+			and math.abs(lightingStub.Ambient.B - Config.Lighting.Lobby.Ambient[3]) < 1e-6
 			and lightingStub:FindFirstChild("PulseLobbyAtmosphere") ~= nil
 			and math.abs(lightingStub:FindFirstChild("PulseLobbyAtmosphere").Density - Config.Lighting.LobbyAtmosphere.Density) < 1e-6
 	)
 	MapService.setLobbyLighting(false)
 	check(
-		"매치 조명 복귀: Brightness 2 · 기존 Ambient · Atmosphere 제거",
+		"매치 조명 복귀: Brightness 2 · ClockTime 14 · 기존 Ambient · Atmosphere 제거",
 		lightingStub.Brightness == Config.Lighting.Match.Brightness
+			and lightingStub.ClockTime == 14
 			and math.abs(lightingStub.Ambient.R - Config.Lighting.Match.Ambient[1]) < 1e-6
 			and math.abs(lightingStub.OutdoorAmbient.R - Config.Lighting.Match.OutdoorAmbient[1]) < 1e-6
 			and lightingStub:FindFirstChild("PulseLobbyAtmosphere") == nil
 	)
 	MapService.setLobbyLighting(true)
-	check("로비 복귀 시 다시 주간 조명", lightingStub.Brightness == Config.Lighting.Lobby.Brightness and lightingStub:FindFirstChild("PulseLobbyAtmosphere") ~= nil)
+	check("로비 복귀 시 다시 실내 네온 조명", lightingStub.Brightness == Config.Lighting.Lobby.Brightness and lightingStub.ClockTime == 0 and lightingStub:FindFirstChild("PulseLobbyAtmosphere") ~= nil)
 	MapService.setLobbyPortalSelected("FFA")
 end
 
@@ -543,9 +730,9 @@ CameraController.ensureFollow()
 check("뒤늦게 Scriptable로 덮여도 다음 전환에서 Custom·현재 Humanoid로 복구", camera.CameraType == Enum.CameraType.Custom and camera.CameraSubject == humB)
 
 -- ════════════════════════════════════════════════════════════════
--- [2] 로비 자유 이동 · 점프 · 전투 차단 · 매치 전환/복귀
+-- [2] 로비 자유 이동 · 점프 · 달리기 · 전투 차단 · 매치 전환/복귀
 -- ════════════════════════════════════════════════════════════════
-print("[2] 로비 자유 이동 · 점프 · 매치 전환/복귀 입력 전환")
+print("[2] 로비 자유 이동 · 점프 · 달리기 · 전투 차단 · 매치 전환/복귀 입력 전환")
 
 __workspace.CurrentCamera.ViewportSize = Vector2.new(800, 420)
 __userInputService.TouchEnabled = true
@@ -563,6 +750,8 @@ local function applyClientPolicy(phase: string): any
 	HudController.setVisible(policy.HudVisible)
 	InputController.setVisible(policy.InputVisible)
 	InputController.setCombatEnabled(policy.CombatEnabled)
+	-- 6.3: 달리기 입력은 전투 입력과 분리(로비·진행 중 켜짐 · 카운트다운·결과 꺼짐)
+	InputController.setSprintEnabled(policy.SprintEnabled)
 	InputController.setLobbyLayout(policy.LobbyVisible)
 	InputController.setEnabled(policy.MovementEnabled)
 	if policy.CameraFollow then
@@ -582,11 +771,12 @@ local jumpButton = touchGui:FindFirstChild("JumpButton")
 local dashButton = touchGui:FindFirstChild("DashButton")
 local shieldButton = touchGui:FindFirstChild("ShieldButton")
 local fireButton = touchGui:FindFirstChild("FireButton")
-check("조이스틱·점프·대시·실드·공격 버튼 존재", joystickBase ~= nil and jumpButton ~= nil and dashButton ~= nil and shieldButton ~= nil and fireButton ~= nil)
+local sprintButton = touchGui:FindFirstChild("SprintButton")
+check("조이스틱·점프·달리기 토글·대시·실드·공격 버튼 존재", joystickBase ~= nil and jumpButton ~= nil and sprintButton ~= nil and dashButton ~= nil and shieldButton ~= nil and fireButton ~= nil)
 
 applyClientPolicy("Idle")
 check("로비(Idle): 터치 GUI 표시 · 이동 입력 켜짐 · 전투 입력 꺼짐", InputController.isEnabled() == true and InputController.isCombatEnabled() == false and touchGui.Enabled == true and InputController.isVisible() == true)
-check("로비: 조이스틱·점프 버튼 보임", joystickBase.Visible == true and jumpButton.Visible == true)
+check("로비: 조이스틱·점프·달리기 토글 버튼 보임 (달리기 = 로비에서도 켜짐)", joystickBase.Visible == true and jumpButton.Visible == true and sprintButton.Visible == true and InputController.isSprintEnabled() == true and InputController.isCombatEnabled() == false and sprintButton:FindFirstChild("SprintLabel").Text == "달리기")
 local chipsHidden = true
 for _, weaponId in Config.WeaponOrder do
 	local chip = touchGui:FindFirstChild("WeaponChip_" .. weaponId)
@@ -618,6 +808,17 @@ humB.Jump = false
 __fireSignal(jumpButton, "InputBegan", { UserInputType = Enum.UserInputType.Touch, Position = Vector3.new(0, 0, 0) })
 check("로비에서 점프 버튼 → Humanoid.Jump = true", humB.Jump == true)
 
+-- 6.3: 로비 달리기 — 모바일 작은 토글 버튼 (전투 입력은 꺼진 상태에서도 달리기만 전송)
+sendLog = {}
+__fireSignal(sprintButton, "InputBegan", { UserInputType = Enum.UserInputType.Touch, Position = Vector3.new(0, 0, 0) })
+check("로비: 달리기 토글 1회 → Sprint(true) 요청 + 켜짐 강조", #sendLog == 1 and sendLog[1].action == Constants.Actions.Sprint and sendLog[1].payload.sprinting == true and InputController.isSprinting() == true and sprintButton.BackgroundColor3.Hex == Config.UI.LobbySprintActiveColor, #sendLog)
+__fireSignal(sprintButton, "InputBegan", { UserInputType = Enum.UserInputType.Touch, Position = Vector3.new(0, 0, 0) })
+check("로비: 달리기 토글 2회 → Sprint(false) 요청 + 꺼짐 상태 복귀", #sendLog == 2 and sendLog[2].payload.sprinting == false and InputController.isSprinting() == false and sprintButton.BackgroundColor3.Hex == Config.UI.LobbySprintButtonColor)
+__fireSignal(sprintButton, "InputBegan", { UserInputType = Enum.UserInputType.Touch, Position = Vector3.new(0, 0, 0) })
+check("로비: 달리기 토글 3회 → 다시 켜짐", #sendLog == 3 and sendLog[3].payload.sprinting == true and InputController.isSprinting() == true)
+__fireSignal(sprintButton, "InputBegan", { UserInputType = Enum.UserInputType.Touch, Position = Vector3.new(0, 0, 0) })
+check("로비: 달리기 꺼 둔 뒤에도 공격·대시·실드·무기 요청은 계속 차단", InputController.isSprinting() == false and InputController.isCombatEnabled() == false)
+
 sendLog = {}
 InputController.onFirePressed()
 local dashReq = InputController.requestDash()
@@ -629,6 +830,11 @@ ActionService.init()
 ActionService.setParticipantChecker(function(player: any): boolean
 	return MatchService.getPhase() == Constants.MatchPhase.InProgress and MatchService.isParticipant(player)
 end)
+-- 6.3: init.server와 같은 로비 달리기 허용 검사기 — 로비(Idle/Waiting/Returning)에서 Sprint만 허용
+ActionService.setLobbySprintChecker(function(_player: any): boolean
+	local phaseNow = MatchService.getPhase()
+	return phaseNow == Constants.MatchPhase.Idle or phaseNow == Constants.MatchPhase.Waiting or phaseNow == Constants.MatchPhase.Returning
+end)
 check("서버: 로비에서 매치 상태는 Idle · 이동 잠금 없음", MatchService.getPhase() == Constants.MatchPhase.Idle and MatchService.isMovementLocked() == false and MovementService.isMoveLocked() == false)
 local fireResp = ActionService.handle(__localPlayer, { action = Constants.Actions.Fire, payload = { direction = { X = 0, Y = 0, Z = -1 } } })
 local dashResp = ActionService.handle(__localPlayer, { action = Constants.Actions.Dash, payload = { direction = { X = 0, Y = 0, Z = -1 } } })
@@ -638,6 +844,18 @@ check(
 	fireResp.ok == false and fireResp.code == Constants.Errors.NotInMatch and dashResp.ok == false and dashResp.code == Constants.Errors.NotInMatch and shieldResp.ok == false and shieldResp.code == Constants.Errors.NotInMatch,
 	tostring(fireResp.code) .. "/" .. tostring(dashResp.code) .. "/" .. tostring(shieldResp.code)
 )
+
+-- 6.3: 서버 — 로비(Idle)에서 달리기(Sprint)만 허용 (걷기 16 ↔ 달리기 22), 전투 액션은 계속 차단
+MovementService.onCharacterAdded(__localPlayer)
+check("로비 캐릭터 기본 이동 속도 16 · 점프 50", humB.WalkSpeed == Config.Movement.WalkSpeed and humB.JumpPower == Config.Movement.JumpPower and MovementService.isSprinting(__localPlayer) == false)
+local lobbySprintResp = ActionService.handle(__localPlayer, { action = Constants.Actions.Sprint, payload = { sprinting = true } })
+check("서버: 로비(Idle) Sprint(true) 허용 → 달리기 속도 22", lobbySprintResp.ok == true and lobbySprintResp.code == Constants.Errors.Ok and MovementService.isSprinting(__localPlayer) == true and humB.WalkSpeed == Config.Movement.SprintSpeed, tostring(lobbySprintResp.code) .. "/" .. tostring(humB.WalkSpeed))
+local lobbySprintOffResp = ActionService.handle(__localPlayer, { action = Constants.Actions.Sprint, payload = { sprinting = false } })
+check("서버: 로비 Sprint(false) → 걷기 속도 16 복귀", lobbySprintOffResp.ok == true and lobbySprintOffResp.code == Constants.Errors.Ok and MovementService.isSprinting(__localPlayer) == false and humB.WalkSpeed == Config.Movement.WalkSpeed, tostring(humB.WalkSpeed))
+local lobbySwitchResp = ActionService.handle(__localPlayer, { action = Constants.Actions.SwitchWeapon, payload = { weaponId = "RAPID" } })
+local lobbyChargeResp = ActionService.handle(__localPlayer, { action = Constants.Actions.ChargeStart })
+local lobbyDashRespIsolated = ActionService.handle(__localPlayer, { action = Constants.Actions.Dash, payload = { direction = { X = 1, Y = 0, Z = 0 } } })
+check("서버: 로비 Sprint가 허용돼도 대시·무기 교체·충전은 NOT_IN_MATCH로 차단", lobbyDashRespIsolated.ok == false and lobbyDashRespIsolated.code == Constants.Errors.NotInMatch and lobbySwitchResp.ok == false and lobbySwitchResp.code == Constants.Errors.NotInMatch and lobbyChargeResp.ok == false and lobbyChargeResp.code == Constants.Errors.NotInMatch)
 
 -- 1) 로비(Waiting)에서 이동해도 매치가 시작되지 않음
 MatchService.setMode("Duel")
@@ -653,6 +871,10 @@ joystickRelease(press2)
 humB.Jump = false
 __fireSignal(jumpButton, "InputBegan", { UserInputType = Enum.UserInputType.Touch, Position = Vector3.new(0, 0, 0) })
 check("Waiting 로비에서도 점프 유지", humB.Jump == true)
+local waitingSprintResp = ActionService.handle(__localPlayer, { action = Constants.Actions.Sprint, payload = { sprinting = true } })
+check("Waiting 로비에서도 달리기 허용 · 대시는 차단", waitingSprintResp.ok == true and MovementService.isSprinting(__localPlayer) == true and humB.WalkSpeed == Config.Movement.SprintSpeed and ActionService.handle(__localPlayer, { action = Constants.Actions.Dash, payload = { direction = { X = 0, Y = 0, Z = -1 } } }).code == Constants.Errors.NotInMatch)
+ActionService.handle(__localPlayer, { action = Constants.Actions.Sprint, payload = { sprinting = false } })
+check("Waiting 로비에서 달리기 해제 → 걷기 복귀", MovementService.isSprinting(__localPlayer) == false and humB.WalkSpeed == Config.Movement.WalkSpeed)
 MatchService.tick(0.05)
 MatchService.tick(0.05)
 check("로비에서 이동·점프해도 매치가 자동 시작되지 않음(계속 Waiting)", MatchService.getPhase() == Constants.MatchPhase.Waiting)
@@ -663,8 +885,15 @@ local opponent = makePlayer(9001, "Opponent", oppChar)
 local joined2 = MatchService.joinLobby(opponent)
 check("2명 충족 → Countdown 시작", joined2 == true and MatchService.getPhase() == Constants.MatchPhase.Countdown, tostring(MatchService.getPhase()))
 check("Countdown: 서버 이동 고정 · 정책은 입력 잠금", MatchService.isMovementLocked() == true and Config.getPhaseUiPolicy("Countdown").MovementEnabled == false)
+-- 6.3: 카운트다운 동안 서버는 달리기 요청도 거부합니다(로비 Sprint 허용은 로비 단계에서만).
+local countdownSprintResp = ActionService.handle(__localPlayer, { action = Constants.Actions.Sprint, payload = { sprinting = true } })
+check("Countdown(이동 고정)에서 서버 달리기 요청 차단", countdownSprintResp.ok == false and countdownSprintResp.code == Constants.Errors.NotInMatch, tostring(countdownSprintResp.code))
+-- 달리기를 켠 채 카운트다운으로 넘어가는 상황: 정책이 SprintEnabled=false → 클라이언트가 Sprint(false) 전송 후 끔
+__fireSignal(sprintButton, "InputBegan", { UserInputType = Enum.UserInputType.Touch, Position = Vector3.new(0, 0, 0) })
+sendLog = {}
 applyClientPolicy("Countdown")
 check("Countdown 클라이언트: 입력 잠금(조이스틱 비활성) · HUD 표시 · 전투 버튼은 보임", InputController.isEnabled() == false and HudController.getGui() ~= nil and HudController.getGui().Enabled == true and dashButton.Visible == true and fireButton.Visible == true)
+check("Countdown 클라이언트: 달리기 입력 꺼짐 · 토글 버튼 숨김 · Sprint(false) 전송", InputController.isSprintEnabled() == false and InputController.isSprinting() == false and sprintButton.Visible == false and #sendLog >= 1 and sendLog[1].action == Constants.Actions.Sprint and sendLog[1].payload.sprinting == false, #sendLog)
 humB.Jump = false
 humB.lastMove = nil
 __fireSignal(jumpButton, "InputBegan", { UserInputType = Enum.UserInputType.Touch, Position = Vector3.new(0, 0, 0) })
@@ -675,6 +904,7 @@ MatchService.tick(Config.Match.CountdownSeconds + 0.01)
 check("카운트다운 종료 → InProgress · 서버 이동 고정 해제", MatchService.getPhase() == Constants.MatchPhase.InProgress and MatchService.isMovementLocked() == false and MovementService.isMoveLocked() == false)
 applyClientPolicy("InProgress")
 check("InProgress 클라이언트: 이동·전투 입력 모두 켜짐 · 터치 배치 원래 자리", InputController.isEnabled() == true and InputController.isCombatEnabled() == true and InputController.isLobbyLayout() == false and dashButton.Visible == true and shieldButton.Visible == true and fireButton.Visible == true)
+check("InProgress 클라이언트: 달리기 입력 켜짐 · 달리기 토글 버튼 다시 보임", InputController.isSprintEnabled() == true and sprintButton.Visible == true)
 humB.lastMove = nil
 local press3 = joystickPress(-60)
 check("InProgress: 조이스틱 이동 정상", humB.lastMove ~= nil and humB.lastMove.Magnitude > 0.5)
@@ -685,10 +915,16 @@ local dashInMatch = InputController.requestDash()
 check("InProgress: 대시 요청 전송 허용", dashInMatch == true and #sendLog == 1 and sendLog[1].action == Constants.Actions.Dash)
 
 -- 3) 경기 종료 → 결과 화면 입력 차단
+__fireSignal(sprintButton, "InputBegan", { UserInputType = Enum.UserInputType.Touch, Position = Vector3.new(0, 0, 0) })
+check("InProgress: 달리기 토글 → Sprint(true) 전송", InputController.isSprinting() == true)
+sendLog = {}
 local endOk = MatchService.endMatch("Manual")
 check("경기 종료 → Ended · 이동 고정", endOk == true and MatchService.getPhase() == Constants.MatchPhase.Ended and MatchService.isMovementLocked() == true and MovementService.isMoveLocked() == true)
 applyClientPolicy("Ended")
 check("Ended: 입력 꺼짐 · 터치 GUI 숨김", InputController.isEnabled() == false and InputController.isVisible() == false and touchGui.Enabled == false)
+check("Ended: 달리기 꺼짐 · Sprint(false) 전송", InputController.isSprintEnabled() == false and InputController.isSprinting() == false and #sendLog >= 1 and sendLog[1].action == Constants.Actions.Sprint and sendLog[1].payload.sprinting == false, #sendLog)
+local endedSprintResp = ActionService.handle(__localPlayer, { action = Constants.Actions.Sprint, payload = { sprinting = true } })
+check("Ended: 서버도 달리기 요청 차단 (NOT_IN_MATCH)", endedSprintResp.ok == false and endedSprintResp.code == Constants.Errors.NotInMatch)
 MatchService.tick(0.01)
 check("Ended → Result", MatchService.getPhase() == Constants.MatchPhase.Result)
 applyClientPolicy("Result")
@@ -714,6 +950,12 @@ joystickRelease(press4)
 humB.Jump = false
 __fireSignal(jumpButton, "InputBegan", { UserInputType = Enum.UserInputType.Touch, Position = Vector3.new(0, 0, 0) })
 check("로비 복귀 후 점프 가능", humB.Jump == true)
+check("로비 복귀 클라이언트: 달리기 입력 다시 켜짐 · 토글 버튼 표시", InputController.isSprintEnabled() == true and sprintButton.Visible == true)
+sendLog = {}
+__fireSignal(sprintButton, "InputBegan", { UserInputType = Enum.UserInputType.Touch, Position = Vector3.new(0, 0, 0) })
+check("로비 복귀 후 달리기 토글 → Sprint(true) 전송", #sendLog == 1 and sendLog[1].action == Constants.Actions.Sprint and sendLog[1].payload.sprinting == true and InputController.isSprinting() == true)
+__fireSignal(sprintButton, "InputBegan", { UserInputType = Enum.UserInputType.Touch, Position = Vector3.new(0, 0, 0) })
+check("로비 복귀 후 달리기 토글 해제 → Sprint(false) 전송", #sendLog == 2 and sendLog[2].payload.sprinting == false and InputController.isSprinting() == false)
 
 -- ════════════════════════════════════════════════════════════════
 -- [3] 에너지 HUD 하단 중앙 · 겹침 없음
@@ -843,7 +1085,8 @@ do
 	check("1280×720 PC: 에너지 HUD가 화면 아래쪽 안에 있음", block.left >= 0 and block.right <= 1280 and block.bottom <= 720 and block.top > 720 * 0.5, fmtRect(block))
 end
 
--- 3-4) 로비 오버레이(왼쪽 아이콘 열 · 상태 카드 · ▶ 게임 시작) + 로비 터치 조이스틱·점프 : 겹침 0
+-- 3-4) 실내 네온 허브 로비 오버레이(PULSE 로고 배지 · 왼쪽 아이콘 열 · 상태 카드 · PLAY 버튼 · 전적 팝업)
+--        + 로비 터치 조이스틱·점프·달리기 토글 : 5개 해상도에서 겹침 0
 do
 	local sizes = {
 		{ W = 800, H = 420, touch = true },
@@ -859,6 +1102,7 @@ do
 		InputController.destroy()
 		InputController.init({ sendAction = function() end })
 		InputController.setCombatEnabled(false)
+		InputController.setSprintEnabled(true)
 		InputController.setLobbyLayout(true)
 		InputController.setEnabled(true)
 		InputController.setVisible(true)
@@ -884,17 +1128,20 @@ do
 		local lobbyGui = __playerGui:FindFirstChild("PulseLobby")
 		local tGui = __playerGui:FindFirstChild("PulseTouchControls")
 		local s = computeScale(W, H, touch)
+		local logo = screenRect(lobbyGui:FindFirstChild("LogoBadge"), s, W, H)
 		local rail = screenRect(lobbyGui:FindFirstChild("LeftRail"), s, W, H)
 		local card = screenRect(lobbyGui:FindFirstChild("StatusCard"), s, W, H)
 		local play = screenRect(lobbyGui:FindFirstChild("PlayButton"), s, W, H)
 		local boxes = {
+			{ "PULSE 로고 배지", logo },
 			{ "왼쪽 아이콘 열", rail },
 			{ "상태 카드", card },
-			{ "▶ 게임 시작", play },
+			{ "PLAY 버튼", play },
 		}
 		if touch and tGui ~= nil then
 			table.insert(boxes, { "조이스틱", screenRect(tGui:FindFirstChild("JoystickBase"), s, W, H) })
 			table.insert(boxes, { "점프", screenRect(tGui:FindFirstChild("JumpButton"), s, W, H) })
+			table.insert(boxes, { "달리기 토글", screenRect(tGui:FindFirstChild("SprintButton"), s, W, H) })
 		end
 		local clash = ""
 		for i = 1, #boxes do
@@ -912,17 +1159,32 @@ do
 			end
 		end
 		check(
-			string.format("%d×%d%s 로비: 아이콘 열·상태 카드·▶ 게임 시작·조이스틱·점프가 서로 겹치지 않고 화면 안에 있음", W, H, if touch then "(터치)" else "(PC)"),
+			string.format("%d×%d%s 로비: 로고 배지·아이콘 열·상태 카드·PLAY·조이스틱·점프·달리기 토글이 서로 겹치지 않고 화면 안에 있음", W, H, if touch then "(터치)" else "(PC)"),
 			clash == "" and allInside,
-			if clash ~= "" then clash else fmtRect(rail) .. " / " .. fmtRect(card) .. " / " .. fmtRect(play)
+			if clash ~= "" then clash else fmtRect(logo) .. " / " .. fmtRect(rail) .. " / " .. fmtRect(card) .. " / " .. fmtRect(play)
 		)
 		if touch and tGui ~= nil then
 			check(
-				string.format("%d×%d 로비: 조이스틱·점프만 보이고 전투 버튼은 숨김", W, H),
+				string.format("%d×%d 로비: 조이스틱·점프·달리기 토글만 보이고 전투 버튼은 숨김", W, H),
 				tGui:FindFirstChild("JoystickBase").Visible == true
 					and tGui:FindFirstChild("JumpButton").Visible == true
+					and tGui:FindFirstChild("SprintButton").Visible == true
+					and tGui:FindFirstChild("SprintButton").Text == ""
+					and tGui:FindFirstChild("SprintButton"):FindFirstChild("SprintLabel").Text == "달리기"
 					and tGui:FindFirstChild("DashButton").Visible == false
+					and tGui:FindFirstChild("ShieldButton").Visible == false
 					and tGui:FindFirstChild("FireButton").Visible == false
+			)
+			-- 달리기 토글은 로비에서 작은 버튼(72×44 기준)으로 표시됩니다.
+			local sprintRect = screenRect(tGui:FindFirstChild("SprintButton"), s, W, H)
+			check(
+				string.format("%d×%d 로비: 달리기 토글 버튼 크기(%.0f×%.0f px)가 손가락으로 누를 수 있는 크기", W, H, sprintRect.right - sprintRect.left, sprintRect.bottom - sprintRect.top),
+				(sprintRect.right - sprintRect.left) >= Config.UI.LobbySprintButtonWidth * s - 1 and (sprintRect.bottom - sprintRect.top) >= Config.UI.LobbySprintButtonHeight * s - 1
+			)
+		else
+			check(
+				string.format("%d×%d PC: 터치 버튼 없음 · 달리기 키 입력만 사용", W, H),
+				tGui == nil and InputController.getSprintButton() == nil and InputController.isSprintEnabled() == true
 			)
 		end
 
@@ -948,6 +1210,19 @@ do
 		end
 		check(string.format("%d×%d: 왼쪽 슬림 아이콘 3개(연습장·전적·사운드)가 아이콘 열 안에 차례로 있음", W, H), buttonsOk and math.abs(prevBottom - rail.bottom) < 2 and lastTop > rail.top, fmtRect(rail))
 
+		-- PULSE 로고 배지 (상단 왼쪽 · 다크 글래스 + 시안 네온 테두리)
+		local logoBadge = lobbyGui:FindFirstChild("LogoBadge")
+		local logoLabel = logoBadge:FindFirstChild("LogoLabel")
+		local logoStroke = logoBadge:FindFirstChildOfClass("UIStroke")
+		check(
+			string.format("%d×%d: 상단 왼쪽 PULSE 로고 배지(다크 글래스 · 시안 네온 테두리)", W, H),
+			logoLabel ~= nil and logoLabel.Text == "PULSE" and logoLabel.TextColor3.Hex == Config.UI.LobbyLogoColor
+				and logoStroke ~= nil and logoStroke.Color.Hex == Config.UI.LobbyNeonStrokeColor
+				and logoBadge.BackgroundColor3.Hex == Config.UI.LobbyStatusCardColor
+				and logo.top <= H * 0.2 and logo.left <= W * 0.2,
+			fmtRect(logo)
+		)
+
 		-- 전적 팝업: 기본 숨김 → 버튼으로 열고 닫기 버튼으로 닫힘 · 화면 안에 들어옴
 		local panel = lobbyGui:FindFirstChild("RecordsPanel")
 		local panelRect = screenRect(panel, s, W, H)
@@ -962,14 +1237,35 @@ do
 		__fireSignal(panel:FindFirstChild("RecordsClose"), "Activated")
 		check(string.format("%d×%d: 전적 버튼으로 열고 닫기 버튼으로 닫힘", W, H), openedAfter and panel.Visible == false and LobbyController.isRecordsOpen() == false)
 
-		-- ▶ 게임 시작 버튼 문구·색 (노란/앰버)
+		-- PLAY 버튼 (시안→블루 그라데이션 · 참여 중이면 빨간 참여 취소)
 		local playButton = lobbyGui:FindFirstChild("PlayButton")
+		local gradient = playButton:FindFirstChild("PlayGradient")
+		local gradientOk = gradient ~= nil and gradient.Enabled == true and type(gradient.Color) == "table" and gradient.Color.Keypoints ~= nil and #gradient.Color.Keypoints == 2
+		if gradientOk then
+			local first = gradient.Color.Keypoints[1].Value
+			local last = gradient.Color.Keypoints[2].Value
+			gradientOk = first.Hex == Config.UI.LobbyPlayButtonColor and last.Hex == Config.UI.LobbyPlayButtonColor2
+		end
 		check(
-			string.format("%d×%d: ▶ 게임 시작 버튼 문구·앰버 색", W, H),
-			string.find(playButton.Text, "게임 시작", 1, true) ~= nil
+			string.format("%d×%d: 우하단 PLAY 버튼 문구 · 시안→블루 그라데이션 · 네온 테두리", W, H),
+			playButton.Text == "PLAY"
 				and playButton.TextColor3.Hex == Config.UI.LobbyPlayButtonTextColor
-				and playButton.BackgroundColor3.Hex == Config.UI.LobbyPlayButtonColor,
+				and playButton.BackgroundColor3.Hex == Config.UI.LobbyPlayButtonColor
+				and gradientOk
+				and playButton:FindFirstChildOfClass("UIStroke") ~= nil
+				and playButton:FindFirstChildOfClass("UIStroke").Color.Hex == Config.UI.LobbyNeonStrokeSecondaryColor,
 			playButton.Text
+		)
+		-- 상태 카드: 선택 모드 + 설명 + 대기 인원(N / M명)
+		local modeInfo = lobbyGui:FindFirstChild("ModeInfo", true)
+		local modeTagline = lobbyGui:FindFirstChild("ModeTagline", true)
+		local waitingHeader = lobbyGui:FindFirstChild("WaitingHeader", true)
+		check(
+			string.format("%d×%d: 상태 카드에 선택 모드(1대1 · DUEL) · 설명 · '대기 중 0 / 2명' 표시", W, H),
+			modeInfo.Text == "1대1  ·  DUEL" and modeInfo.TextColor3.Hex == "#A78BFA"
+				and modeTagline.Text == "실력으로 승부하세요!"
+				and waitingHeader.Text == "대기 중 0 / 2명",
+			modeInfo.Text .. " / " .. waitingHeader.Text
 		)
 		-- 상단 가운데 큰 패널 없음
 		check(
@@ -1326,9 +1622,130 @@ do
 	DataService.releaseProfile(fakePlayer)
 
 	-- (7) 로비 표시 중에도 카메라는 플레이어 추적 유지 (Custom · Humanoid)
-	check("로비(광장) 표시 중 카메라 추적 유지(Custom · Humanoid)", __workspace.CurrentCamera.CameraType == Enum.CameraType.Custom and __workspace.CurrentCamera.CameraSubject ~= nil)
+	check("실내 허브 로비 표시 중 카메라 추적 유지(Custom · Humanoid · 고정 카메라 없음)", __workspace.CurrentCamera.CameraType == Enum.CameraType.Custom and __workspace.CurrentCamera.CameraSubject ~= nil)
 	LobbyController.destroy()
 end
+-- ════════════════════════════════════════════════════════════════
+-- [6] v0.6.3 실내 허브 — 상점 문구 0 · 상태 카드/PLAY/카운트다운 · 달리기 버튼 5해상도 겹침 0
+-- ════════════════════════════════════════════════════════════════
+print("[6] v0.6.3 실내 허브 — 상점 문구 0 · 상태 카드/PLAY/카운트다운 · 달리기 토글 겹침 0")
+
+check(
+	"소스 스캔: 로비 클라이언트 UI 코드(주석·로그 제외)에 구매·스킨·가격·장착·상점·랭킹 문구 없음",
+	#__SOURCE_SHOP_FINDINGS == 0,
+	table.concat(__SOURCE_SHOP_FINDINGS, ", ")
+)
+
+do
+	-- 6-1) 로비 상태 카드 · PLAY 버튼 · 카운트다운 문구 (실제 GUI 텍스트)
+	__workspace.CurrentCamera.ViewportSize = Vector2.new(800, 420)
+	__userInputService.TouchEnabled = true
+	InputController.destroy()
+	InputController.init({ sendAction = function() end })
+	InputController.setCombatEnabled(false)
+	InputController.setSprintEnabled(true)
+	InputController.setLobbyLayout(true)
+	InputController.setEnabled(true)
+	InputController.setVisible(true)
+	MatchService.setMode("FFA")
+	local requests: { any } = {}
+	local function fakeReq(action: string, payload: any): any
+		table.insert(requests, { action = action, payload = payload })
+		return LobbyService.handle(__localPlayer, { action = action, payload = payload, clientTime = 1.0 })
+	end
+	LobbyController.destroy()
+	LobbyController.init({ sendLobbyRequest = fakeReq, onButtonClick = function() end })
+	LobbyController.setVisible(true)
+	LobbyController.updateState({ Phase = "Idle", ModeId = "FFA", PlayerCount = 0, MinPlayers = 2, MaxPlayers = 8, Participants = {}, Scoreboard = {}, SessionRecords = {} }, __localPlayer.UserId)
+	local gui = __playerGui:FindFirstChild("PulseLobby")
+	local playBtn = gui:FindFirstChild("PlayButton")
+	check("Idle: PLAY 버튼 문구 PLAY · 그라데이션 켜짐", playBtn.Text == "PLAY" and playBtn:FindFirstChild("PlayGradient").Enabled == true)
+	check(
+		"Idle: 상태 카드 FFA — '개인전  ·  FFA' (#38BDF8 · 모드 색) + 설명 + '대기 중 0 / 8명'",
+		gui:FindFirstChild("ModeInfo", true).Text == "개인전  ·  FFA"
+			and gui:FindFirstChild("ModeInfo", true).TextColor3.Hex == "#38BDF8"
+			and gui:FindFirstChild("ModeTagline", true).Text == "빠르게 전투를 시작하세요!"
+			and gui:FindFirstChild("WaitingHeader", true).Text == "대기 중 0 / 8명",
+		gui:FindFirstChild("ModeInfo", true).Text .. " / " .. gui:FindFirstChild("WaitingHeader", true).Text
+	)
+	LobbyController.updateState({ Phase = "Waiting", ModeId = "FFA", PlayerCount = 1, MinPlayers = 2, MaxPlayers = 8, Participants = { __localPlayer.UserId }, Scoreboard = {}, SessionRecords = {} }, __localPlayer.UserId)
+	check(
+		"Waiting: '대기 중 1 / 8명' · 참가자 기다리는 중 · 버튼 참여 취소(빨강 · 그라데이션 끔)",
+		gui:FindFirstChild("WaitingHeader", true).Text == "대기 중 1 / 8명"
+			and gui:FindFirstChild("CountdownLabel", true).Text == "참가자를 기다리는 중"
+			and playBtn.Text == "참여 취소"
+			and playBtn:FindFirstChild("PlayGradient").Enabled == false
+			and playBtn.BackgroundColor3.Hex == Config.UI.LobbyCancelColor,
+		gui:FindFirstChild("WaitingHeader", true).Text .. " / " .. playBtn.Text
+	)
+	LobbyController.setCountdown(3)
+	check("카운트다운 문구: '경기 시작까지 3초'", gui:FindFirstChild("CountdownLabel", true).Text == "경기 시작까지 3초", gui:FindFirstChild("CountdownLabel", true).Text)
+	LobbyController.setCountdown(1.2)
+	check("카운트다운 문구 올림: 1.2초 → '경기 시작까지 2초'", gui:FindFirstChild("CountdownLabel", true).Text == "경기 시작까지 2초", gui:FindFirstChild("CountdownLabel", true).Text)
+	LobbyController.setCountdown(nil)
+	check("카운트다운 해제 → 대기 상태 문구 복귀", gui:FindFirstChild("CountdownLabel", true).Text == "참가자를 기다리는 중")
+	requests = {}
+	__fireSignal(gui:FindFirstChild("PracticeButton", true), "Activated")
+	check(
+		"연습장 빠른 선택 → 상태 카드 '연습장  ·  PRACTICE' (#F59E0B) + '무기·이동 자유 연습'",
+		gui:FindFirstChild("ModeInfo", true).Text == "연습장  ·  PRACTICE"
+			and gui:FindFirstChild("ModeInfo", true).TextColor3.Hex == "#F59E0B"
+			and gui:FindFirstChild("ModeTagline", true).Text == "무기·이동 자유 연습",
+		gui:FindFirstChild("ModeInfo", true).Text
+	)
+	check("연습장 선택은 SelectMode 1건뿐 — 자동 시작 없음(Idle)", #requests == 1 and requests[1].action == Constants.LobbyActions.SelectMode and MatchService.getPhase() == Constants.MatchPhase.Idle)
+	local cardStroke = gui:FindFirstChild("StatusCard"):FindFirstChildOfClass("UIStroke")
+	local railStroke = gui:FindFirstChild("LeftRail"):FindFirstChild("PracticeButton"):FindFirstChildOfClass("UIStroke")
+	local badgeStroke = gui:FindFirstChild("LogoBadge"):FindFirstChildOfClass("UIStroke")
+	check(
+		"다크 글래스 + 파랑/청록 네온 테두리: 상태 카드·로고 배지·아이콘 버튼 UIStroke = #22D3EE",
+		cardStroke ~= nil and cardStroke.Color.Hex == Config.UI.LobbyNeonStrokeColor
+			and railStroke ~= nil and railStroke.Color.Hex == Config.UI.LobbyNeonStrokeColor
+			and badgeStroke ~= nil and badgeStroke.Color.Hex == Config.UI.LobbyNeonStrokeColor
+	)
+	LobbyController.destroy()
+end
+
+do
+	-- 6-2) 매치(전투) 배치에서도 달리기 토글 버튼이 다른 터치 버튼·에너지 HUD와 겹치지 않음 (모바일 4해상도)
+	local sizes = { { W = 800, H = 420 }, { W = 844, H = 390 }, { W = 667, H = 375 }, { W = 390, H = 844 } }
+	for _, size in sizes do
+		local W, H = size.W, size.H
+		__workspace.CurrentCamera.ViewportSize = Vector2.new(W, H)
+		__userInputService.TouchEnabled = true
+		HudController.destroy()
+		InputController.destroy()
+		InputController.init({ sendAction = function() end })
+		HudController.init()
+		InputController.setCombatEnabled(true)
+		InputController.setSprintEnabled(true)
+		InputController.setLobbyLayout(false)
+		InputController.setEnabled(true)
+		InputController.setVisible(true)
+		local tGui = __playerGui:FindFirstChild("PulseTouchControls")
+		local s = computeScale(W, H, true)
+		local sprintRect = screenRect(tGui:FindFirstChild("SprintButton"), s, W, H)
+		local names = { "JoystickBase", "JumpButton", "DashButton", "ShieldButton", "FireButton", "WeaponChip_BLASTER", "WeaponChip_RAPID", "WeaponChip_CHARGER" }
+		local clash = ""
+		for _, name in names do
+			local obj = tGui:FindFirstChild(name)
+			if obj ~= nil and obj.Visible == true and overlaps(sprintRect, screenRect(obj, s, W, H)) then
+				clash ..= name .. " "
+			end
+		end
+		local block = hudBlockRect(W, H, s)
+		if overlaps(sprintRect, block) then
+			clash ..= "에너지HUD "
+		end
+		local inside = sprintRect.left >= -EPS and sprintRect.top >= -EPS and sprintRect.right <= W + EPS and sprintRect.bottom <= H + EPS
+		check(
+			string.format("%d×%d 매치: 달리기 토글 버튼이 다른 터치 버튼·에너지 HUD와 겹치지 않고 화면 안에 있음", W, H),
+			clash == "" and inside and tGui:FindFirstChild("SprintButton").Visible == true,
+			if clash ~= "" then clash else fmtRect(sprintRect)
+		)
+	end
+end
+
 -- ════════════════════════════════════════════════════════════════
 -- 결과 요약
 -- ════════════════════════════════════════════════════════════════

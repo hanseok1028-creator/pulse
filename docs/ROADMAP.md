@@ -227,6 +227,28 @@
 
 ---
 
+## 6단계 수정 3차 — 미래형 실내 3D 에너지 허브 로비 (v0.6.3-phase6) ✅ 완료
+
+한석님이 밝은 야외 광장(v0.6.2) 대신 **RIVALS 방식의 자유 이동형 3D 멀티플레이 허브 로비**를 **PULSE만의 미래형 에너지 디자인**으로 원해(맵·UI 복제 금지) 로비를 실내 허브로 전면 재설계했습니다.
+
+| 항목 | 내용 |
+|---|---|
+| 실내 허브 (`Config.Lobby` · `MapService.buildLobbyStage`) | GRID 북쪽 밖 104×84 다크 슬레이트 홀(천장 프레임 Y 28~30) — Floor 1 · Wall 4 · Tile 6 · Trim 8 · Pillar 4 · Ceiling 8 · LightRib 4 · CoreBase/CoreGlow/Core 2/CoreRing 2/Sign 2 · Portal 12·Glow 4·Pad 4·Sign 4 · Platform 1 · Stage 1·StageFrame 5 · Pedestal 3·PedestalGlow 3·Weapon 11·WeaponSign 3 · Board 3 · Decor 7 = **104파트**(95~120 · 상한 130). 단단한 파트 11개(Floor·Wall·CoreBase·Platform·Stage·Pedestal)만 CanCollide, 93개는 CanCollide/CanQuery/CanTouch=false · CastShadow=false |
+| 중앙 에너지 코어 + PULSE 로고 | 원형 베이스·2중 발광 기둥·기울어진 네온 링 2(Cylinder Rotation 지원)·`CoreLight` PointLight · 코어 위 떠 있는 `PULSE` 로고 SurfaceGui |
+| 4모드 독립 터미널 + 연습장 입구 | FFA #38BDF8 북서(−26,−200) · Duel #A78BFA 북쪽 중앙 단상(0,0.6,−204) · Duo #34D399 북동(26,−200) · Practice #F59E0B 동쪽 벽(42,−170) 아치 · 각 6파트(기둥2+상단보+발광 패널+발판+안내판) · 진입=SelectMode만(자동 시작 금지) · `setLobbyPortalSelected` 강조 |
+| 전시 구역 (구매·스킨 없음) | 무기 3종 페데스탈(BLASTER 시안 3파트 · RAPID 블루-화이트 4 · CHARGER 보라-시안 4)+이름표 SurfaceGui · 캐릭터 전시 스포트라이트 스테이지(올라가 설 수 있는 원형 단+프레임+이름표) · 순수 시각 전시 |
+| 바닥 에너지 라인 | 코어 → FFA·Duel·Duo·연습장·전시·스폰 6줄(Neon · 비충돌) + 스폰 링 |
+| 로비 달리기 | `PhaseUiPolicy.SprintEnabled`(로비·InProgress true · 카운트다운/결과 false) · `ActionService.setLobbySprintChecker` — 로비에서 Sprint만 허용(16↔22), 대시·실드·발사·무기·충전은 `NOT_IN_MATCH` · PC Shift 유지 + 모바일 달리기 토글 버튼(`computeSprintButtonRect`) |
+| 로비 UI | 파랑/청록 네온 테두리 다크 글래스 · 상단 왼쪽 PULSE 로고 배지 · 상태 카드(모드 색 `개인전 · FFA`+설명 · `대기 중 N / M명` · `경기 시작까지 N초`) · 우하단 `PLAY` 시안→블루 그라데이션(참여 중 `참여 취소`) · 연습장·전적·사운드 아이콘 · 3D 현황판 유지 · 조작법/이동 상태 문구 0 · 가짜 상점/랭킹 0 |
+| 실내 조명 | Brightness 2.2 · ClockTime 0 · Ambient {0.28,0.38,0.54} · OutdoorAmbient {0.22,0.32,0.48} · FogColor {0.05,0.12,0.22} · `PulseLobbyAtmosphere`(0.18) ↔ 매치 조명은 기존 유지 |
+| 유지 | 카메라 Custom·Humanoid 추적(고정 카메라 없음)·리스폰 재연결 · 하단 중앙 에너지 HUD · 로비 자유 이동(조이스틱·점프·WASD) |
+
+- 테스트: **2,534 통과 / 0 실패** — 설정 정합성 1,090(+project.json 4) · 이동·대시 177 · 에너지·실드 277 · 전투 281 · 매치 319 · 완성도 129(+3: 로비 Sprint 허용) · 수정 검증 261(+70: 실내 허브 104파트·코어/링/로고·터미널 4종·연습장 입구·무기 3종/캐릭터 전시·구매 문구 0·로비 달리기 클라/서버·5해상도+매치 달리기 버튼 겹침 0 · 버전 기대값 0.6.3-phase6 갱신).
+- 검증: `luau-compile` 31파일 오류 0 · `luau-lsp analyze` strict 진단 0 · `rojo build` → `Pulse.rbxlx` **739,584 bytes** · `PULSE-phase6.zip` 재생성(46파일) · 로컬 커밋 `feat: phase 6.3 futuristic indoor 3D hub lobby`.
+- Studio 미검증: 실내 조명·네온 밸런스, 코어 링 기울기·SurfaceGui가 향하는 면과 글자 크기, 단상(0.6)·페데스탈 충돌 감각, 실기기에서 달리기 토글·터치 크기(가상 좌표로만 검증).
+
+---
+
 ## 8단계 — 배포 · 밸런스 · 실기기 검증 (계획)
 
 - Roblox Studio · 모바일 실기기에서 6단계 연출·사운드·로비 무대 검증 후 수치 조정

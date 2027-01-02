@@ -24,6 +24,12 @@
 	  · 토큰 버킷은 Dash(무빙) · Shield(에너지) · Fire/ChargeStart/ChargeCancel/SwitchWeapon(전투)이
 	    각자의 버킷으로 검사하고, Sprint는 MovementService.checkRateLimit을 씁니다.
 
+	6단계 수정(v0.6.3)에서 바뀐 점 (로비 달리기 허용)
+	  · 로비 자유 이동 단계(Idle/Waiting/Returning)에서도 달리기(Sprint)만 허용합니다.
+	    init.server가 LobbySprintChecker를 연결하면, 참가자 검사에서 거부된 요청 중 Sprint는 로비 단계일 때만 통과합니다.
+	    전투 액션(대시·실드·발사·무기 교체·충전)은 로비에서 계속 NOT_IN_MATCH로 차단합니다.
+	    카운트다운·종료·결과 화면에서는 MovementService 이동 고정이 Sprint까지 막습니다(MOVE_LOCKED).
+
 	원칙
 	  · 클라이언트가 보낸 에너지·피해량·명중 여부를 믿지 않습니다. 여기서는 "의도"만 받고
 	    모든 결과는 EnergyService · MovementService · CombatService가 서버에서 정합니다.
@@ -45,8 +51,12 @@ export type StateNotifier = (player: Player) -> ()
 -- 5단계: 경기 진행 중 참가자만 행동 요청을 허용할지 검사하는 함수(init.server가 MatchService와 연결)
 export type ParticipantChecker = (player: Player) -> boolean
 
+-- 6.3: 로비 자유 이동 단계(Idle/Waiting/Returning)에서 달리기(Sprint)만 허용할지 검사하는 함수(init.server가 연결)
+export type LobbySprintChecker = (player: Player) -> boolean
+
 local stateNotifier: StateNotifier? = nil
 local participantChecker: ParticipantChecker? = nil
+local lobbySprintChecker: LobbySprintChecker? = nil
 
 local KNOWN_ACTIONS: { [string]: boolean } = {
 	[Constants.Actions.Dash] = true,
@@ -111,6 +121,7 @@ end
 function ActionService.init(): ()
 	stateNotifier = nil
 	participantChecker = nil
+	lobbySprintChecker = nil
 	print(
 		"[PulseServer] ActionService 초기화 — ActionRequest 검증·분배 준비(Dash · Sprint · Shield · Fire · SwitchWeapon · ChargeStart · ChargeCancel · RequestState)"
 	)
@@ -123,6 +134,11 @@ end
 -- 5단계: 경기 진행 중이면 참가자만 행동할 수 있게 검사하는 함수를 연결합니다(nil이면 검사 안 함).
 function ActionService.setParticipantChecker(checker: ParticipantChecker?): ()
 	participantChecker = checker
+end
+
+-- 6.3: 로비(Idle/Waiting/Returning)에서 달리기(Sprint) 허용 여부를 검사하는 함수를 연결합니다(nil이면 로비 Sprint도 차단).
+function ActionService.setLobbySprintChecker(checker: LobbySprintChecker?): ()
+	lobbySprintChecker = checker
 end
 
 -- 요청 1건을 처리하고 ActionResponse로 보낼 표를 돌려줍니다.
@@ -172,11 +188,18 @@ function ActionService.handle(player: Player, request: any, atTime: number?): { 
 	end
 
 	-- 4-1) 5단계: 경기 진행 중에는 참가자만 행동 요청을 보낼 수 있습니다(관전자 차단).
+	--      6.3: 로비 자유 이동 단계에서는 달리기(Sprint)만 따로 허용하고, 전투 액션은 계속 NOT_IN_MATCH로 차단합니다.
 	local checker = participantChecker
 	if checker ~= nil then
 		local allowed = checker(player)
 		if not allowed then
-			return { ok = false, code = Constants.Errors.NotInMatch, action = action }
+			local lobbySprintAllowed = false
+			if action == Constants.Actions.Sprint and lobbySprintChecker ~= nil then
+				lobbySprintAllowed = lobbySprintChecker(player) == true
+			end
+			if not lobbySprintAllowed then
+				return { ok = false, code = Constants.Errors.NotInMatch, action = action }
+			end
 		end
 	end
 

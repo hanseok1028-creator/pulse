@@ -1,7 +1,17 @@
 # PULSE
 
 > **3D 멀티플레이 경쟁 게임** — Roblox Studio / Luau / Rojo
-> 현재 버전: **v0.6.2-phase6** · **6단계 완료 + 플레이 피드백 수정 + 로비 광장형 허브 리디자인(밝은 주간 3D 광장 · 포탈 4종 · 3D 현황판)**
+> 현재 버전: **v0.6.3-phase6** · **6단계 완료 + 플레이 피드백 수정 + 실내 3D 에너지 허브 로비(미래형 실내 홀 · 중앙 에너지 코어 · 4모드 터미널 · 무기/캐릭터 전시 · 로비 달리기)**
+
+**6단계 수정 3차(v0.6.3-phase6) 이력 — 로비를 PULSE만의 "미래형 실내 3D 에너지 허브"로 전면 재설계**
+- **실내 홀 (`Config.Lobby` · `MapService.buildLobbyStage`, `Workspace.PulseLobbyStage` 104파트 · `MaxLobbyStageParts = 130`)** — GRID 북쪽 밖 `Center = (0, 0, −170)` 104×84 다크 슬레이트 홀(바닥 윗면 Y=0 · 천장 프레임 Y=28~30). 바닥 패널 격자 6 · 외벽 4면(높이 28) · 벽면 네온 트림 8(파랑 #38BDF8 / 청록 #22D3EE) · 기둥 4 · 천장 들보 4 + 조명 리브 4 · **중앙 거대 에너지 코어**(원형 베이스 + 2중 발광 기둥 + 기울어진 네온 링 2 + `CoreLight`) + 코어 상단에 떠 있는 **`PULSE` 로고**(SurfaceGui) · 바닥 에너지 라인 6(코어 → FFA/1대1/2대2/연습장/전시/스폰) + 스폰 링. **단단한 파트(CanCollide=true)는 Floor · Wall · CoreBase · Platform · Stage · Pedestal 11개뿐**이고 나머지 93파트는 `CanCollide=false · CanQuery=false · CanTouch=false · CastShadow=false`입니다.
+- **4모드 독립 터미널 + 연습장 입구 (모드 색 포인트)** — 각 터미널 = 기둥 2 + 상단보 + 발광 패널(PortalGlow · PointLight) + 발판(PortalPad) + 다크 안내판(SurfaceGui) 6파트. 북서 **개인전 FFA**(#38BDF8, (−26,0,−200)) · 북쪽 중앙 **1대1 Duel**(#A78BFA, 단상 위 (0,0.6,−204)) · 북동 **2대2 Duo**(#34D399, (26,0,−200)) · 동쪽 벽 **연습장 입구**(#F59E0B, (42,0,−170) · 서쪽을 향한 아치, 안내판 `연습장` / `무기·이동 자유 연습`). 발판 진입은 `SelectMode`만 보내고(1초 쿨다운 · **자동 시작 금지**), 선택된 터미널만 `MapService.setLobbyPortalSelected`로 밝게 강조합니다.
+- **전시 구역 (서쪽 · 구매·스킨·가격·장착 절대 없음)** — **무기 3종 페데스탈**: `BLASTER`(시안 #22D3EE · 3파트) · `RAPID`(블루-화이트 #38BDF8/#F8FAFC · 4파트) · `CHARGER`(보라-시안 #A78BFA/#22D3EE · 4파트) 미니멀 3D 조형물 + 이름표 SurfaceGui(큰 글씨 + 한글 설명 + 강조색). **캐릭터 전시 플랫폼**: 발광 원형 단(반지름 4 · 단단함 · 올라가 설 수 있음) + 네온 림 + 스포트라이트 프레임 + `캐릭터 전시` 이름표. 순수 시각 전시만 합니다.
+- **로비 달리기 (Sprint) 허용** — `Config.getPhaseUiPolicy(phase)`에 `SprintEnabled` 추가(로비·InProgress true · 카운트다운/결과 false). 서버 `ActionService.setLobbySprintChecker`(init.server 연결)가 로비(Idle/Waiting/Returning)에서 **Sprint만 허용**(걷기 16 ↔ 달리기 22)하고 **대시·실드·발사·무기 교체·충전은 계속 `NOT_IN_MATCH`**로 차단합니다. 클라이언트 `InputController.setSprintEnabled` + PC Shift 유지 + **모바일 작은 달리기 토글 버튼(`SprintButton`)** — `Config.computeSprintButtonRect`가 배치(로비 가로: 점프 바로 위 · 로비 세로: 왼쪽 아래 · 매치 가로: 실드 위 · 매치 세로: 실드 왼쪽)를 계산해 5개 해상도에서 겹침 0. 로비에서 달려도 매치는 자동 시작되지 않습니다.
+- **로비 UI (`LobbyController`) — 파랑/청록 네온 테두리 다크 글래스** — 상단 왼쪽 **PULSE 로고 배지**(`LogoBadge`) · 왼쪽 슬림 아이콘 열(연습장 · 전적 · 사운드) · 좌하단 상태 카드(**선택 모드** `개인전 · FFA` 모드 색 + 설명 · **`대기 중 N / M명`** · **`경기 시작까지 N초`** · 피드백) · 우하단 **`PLAY` 버튼**(시안 #22D3EE → 블루 #3B82F6 UIGradient · 참여 중엔 빨간 `참여 취소`) · 전적 팝업. 조작법 안내·이동 상태 문구·가짜 상점/보상/젬/랭킹 없음. 3D 현황판(`♛ 대기 현황` · 세션 기록 상위 5명) 유지.
+- **실내 조명 (`Config.Lighting.Lobby`)** — Brightness 2.2 · ClockTime 0 · Ambient {0.28,0.38,0.54} · OutdoorAmbient {0.22,0.32,0.48} · FogColor {0.05,0.12,0.22} · 은은한 실내 안개(`PulseLobbyAtmosphere` Density 0.18). 매치(GRID) 조명은 기존 값 그대로 전환합니다.
+- **유지**: v0.6.1/v0.6.2 수정 전부 — 로비 자유 이동(조이스틱·점프·WASD), `CameraController` Custom·Humanoid 추적(고정 카메라 없음)·리스폰 재연결·로비 복귀, 하단 중앙 에너지 HUD, 3D 현황판·전적·음소거 토글, 조작법/이동 상태 문구 0.
+- 검증: 자동 테스트 7개 실행기 **2,534 통과 / 0 실패** — 설정 정합성 **1,090**(+project.json 4) · 이동·대시 177 · 에너지·실드 277 · 전투 281 · 매치 319 · 완성도 **129** · 수정 검증 **261**. `luau-compile` 31파일 오류 0 · `luau-lsp analyze` strict 진단 0 · `rojo build` → `Pulse.rbxlx` **739,584 bytes** · `PULSE-phase6.zip` 재생성(46파일 · 약 585 KB). Studio 미검증 항목은 아래 6단계 표와 같습니다(실제 조명·배치 감각·실기기 터치).
 
 **6단계 수정 2차(v0.6.2-phase6) 이력 — 로비를 "밝은 주간 3D 광장형 허브"로 리디자인 (참고 사진의 분위기를 PULSE 오리지널로 재해석)**
 - **광장 (`Config.Lobby` · `MapService.buildLobbyStage`, `Workspace.PulseLobbyStage` 84파트 · 예산 80~110)** — GRID 북쪽 밖 `Center = (0, 0, −170)` 96×70 광장. 밝은 회색 콘크리트 바닥 · 안쪽 석재 타일(4) · 가운데 계단 플랫폼(0.4 간격 2단, 윗면 Y=1.2) · 큰 석재 게이트 4(타워 2·상인방·캡) · 게이트 위 떠 있는 **`PULSE` 간판**(SurfaceGui, 시안 볼드 + 보라 외곽선) · 저폴리 나무 6그루(18파트) · 나무 크레이트 7개 · 원경 건물 4 + 안테나 타워 2 · 오른쪽 3D 대형 현황판(2파트) · 낮은 석재 화단 턱 4면(Curb) + 투명 경계 가드 4면(Guard, 높이 10) · 바닥 스폰 링/포탈 안내 스트립 5. **단단한 파트(CanCollide=true)는 Floor·Step·Guard·Curb 12개뿐**이고 장식·원경 72개는 `CanCollide=false · CanQuery=false · CanTouch=false · CastShadow=false`입니다.
@@ -484,15 +494,15 @@ rojo build default.project.json -o Pulse.rbxlx
 |---|---|---|
 | Luau 문법·컴파일 | `luau-compile --null` (Luau CLI) — 소스 24개 + 테스트 7개 | **전부 성공 · 오류 0** (31파일 · 24 KLOC → 749 KB 바이트코드) |
 | 타입·API 정적 검사 | `luau-lsp analyze` + `globalTypes.d.luau` + Rojo sourcemap — `src/` 전체(strict) | **진단 0건** (오류 0 · 경고 0) |
-| Place 파일 빌드 | `rojo build default.project.json -o Pulse.rbxlx` (Rojo 7.8.1) | **성공** — `Pulse.rbxlx` **705,313 bytes** (약 689 KB) · v0.6.2 광장 로비·Lighting 전환 포함 |
-| 설정 정합성 테스트 | `python3 tests/run_config_test.py` | **1,074 통과 / 0 실패** + project.json 4 통과 |
+| Place 파일 빌드 | `rojo build default.project.json -o Pulse.rbxlx` (Rojo 7.8.1) | **성공** — `Pulse.rbxlx` **739,584 bytes** (약 722 KB) · v0.6.3 실내 3D 에너지 허브·달리기 포함 |
+| 설정 정합성 테스트 | `python3 tests/run_config_test.py` | **1,090 통과 / 0 실패** + project.json 4 통과 |
 | 이동·대시 로직 테스트 | `python3 tests/run_movement_test.py` | **177 통과 / 0 실패** |
 | 3단계 에너지·실드·충전 구역 테스트 | `python3 tests/run_energy_shield_test.py` | **277 통과 / 0 실패** |
 | 4단계 무기·전투·점수 테스트 | `python3 tests/run_combat_test.py` | **281 통과 / 0 실패** |
 | 5단계 GRID·매치·로비 테스트 | `python3 tests/run_match_test.py` | **319 통과 / 0 실패** |
-| **6단계 완성도·안정성 테스트** | `python3 tests/run_polish_test.py` | **126 통과 / 0 실패** |
-| **6단계 수정 검증 테스트 (v0.6.2 포함)** | `python3 tests/run_fix_verify_test.py` | **191 통과 / 0 실패** |
-| **테스트 합계** | 7개 실행기 | **2,445 통과 / 0 실패** |
+| **6단계 완성도·안정성 테스트** | `python3 tests/run_polish_test.py` | **129 통과 / 0 실패** |
+| **6단계 수정 검증 테스트 (v0.6.3 실내 허브 포함)** | `python3 tests/run_fix_verify_test.py` | **261 통과 / 0 실패** |
+| **테스트 합계** | 7개 실행기 | **2,534 통과 / 0 실패** |
 | 8명 동시 전투 성능 (측정) | `run_polish_test.py` [7] | 1판 503틱 **6.4 ms**(틱당 12.7 µs) · 벤치 11판 3,464틱 **47.6 ms**(틱당 **13.7 µs**) · 서버 인스턴스 생성 **0개** · 상태 알림 1,929회 |
 | 배포용 압축 파일 | `PULSE-phase6.zip` (python zipfile, `.git`·`sourcemap.json`·zip·`__pycache__`·`_combined_*` 제외) | **재생성 완료(같은 이름)** — **46개 파일** · **약 556 KB** · `pulse/` 아래 경로 |
 | git 저장소 | 로컬 커밋만 (`git push`는 메인 확인 후) | `feat: phase 6.2 bright plaza hub lobby redesign` |

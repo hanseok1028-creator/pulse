@@ -2,26 +2,28 @@
 --[[
 	PULSE · LobbyController (Client / StarterPlayerScripts.PulseClient.LobbyController)
 	────────────────────────────────────────────────────────────────────────
-	6단계 수정(v0.6.2-phase6): 로비를 "밝은 주간 3D 광장형 허브"로 재디자인했습니다.
+	6단계 수정(v0.6.3-phase6): 로비를 "미래형 실내 3D 에너지 허브"에 맞춰 파랑/청록 네온 테두리 다크 글래스 UI로 재디자인했습니다.
 
-	화면 구성 (최대한 가벼운 오버레이 — 가운데 3D 광장을 가리지 않습니다)
-	  · 왼쪽 세로 슬림 아이콘 열 (다크 라운드 버튼 3개): 연습장(Practice 빠른 선택) · 전적(세션 기록 팝업) · 사운드(음소거 토글)
-	  · 좌하단 슬림 상태 카드: PULSE · 대기 인원 · 현재 선택 모드와 설명 · 카운트다운/대기 문구 · 피드백
-	  · 우하단 노란/앰버 "▶ 게임 시작" 버튼 (참여 중이면 빨간 "참여 취소" 버튼으로 전환)
-	  · 전적 팝업(숨김 기본 · 화면 중앙): 현재 서버 세션의 승·패·처치·사망 (닫기 버튼 포함)
-	  · 상단 가운데 큰 패널 없음 — PULSE 로고는 3D 게이트 위 간판(Workspace.PulseLobbyStage)이 보여 줍니다.
-	  · 가짜 상점·보상·젬/재화 바·가짜 랭킹 없음. 모든 값은 서버 스냅샷(MatchStateChanged · GetMatchState)의 실제 데이터입니다.
+	화면 구성 (최대한 가벼운 오버레이 — 가운데 3D 홀과 에너지 코어를 가리지 않습니다)
+	  · 상단 왼쪽 PULSE 로고 배지(LogoBadge — 컴팩트 다크 글래스 + 시안 네온 테두리)
+	  · 왼쪽 세로 슬림 아이콘 열(LeftRail — 다크 글래스 버튼 3개): 연습장(빠른 선택) · 전적(세션 기록 팝업) · 사운드(음소거 토글)
+	  · 좌하단 상태 카드(StatusCard): 선택한 게임 모드(ModeInfo · 모드 색 강조) + 설명(ModeTagline) +
+	    대기 인원(WaitingHeader = "대기 중 N / M명") + 카운트다운/대기 문구(CountdownLabel = "경기 시작까지 N초") + 피드백
+	  · 우하단 PLAY 버튼(PlayButton — 시안→블루 그라데이션 · 참여 중이면 빨간 "참여 취소")
+	  · 전적 팝업(RecordsPanel — 숨김 기본 · 화면 중앙 · 닫기 버튼 포함)
+	  · 가짜 상점·보상·젬/재화·랭킹 없음. 모든 값은 서버 스냅샷(MatchStateChanged · GetMatchState)의 실제 데이터입니다.
+	  · 조작법 설명·이동 상태 문구 없음.
 
-	포탈 진입 동작 (init.client가 0.2초 간격으로 pollPortal 호출)
-	  · 플레이어가 포탈 발판(Config.findLobbyPortal) 안에 들어오면 그 모드만 선택(SelectMode)합니다.
-	    — 매치 자동 시작 없음. 실제 참가는 "▶ 게임 시작" 버튼으로만 합니다.
-	  · 선택이 바뀌면 서버(MatchService.setMode)가 모드를 바꾸고, 3D 포탈 강조(MapService.setLobbyPortalSelected)와
+	터미널 진입 동작 (init.client가 0.2초 간격으로 pollPortal 호출)
+	  · 플레이어가 터미널 발판(Config.findLobbyPortal) 안에 들어오면 그 모드만 선택(SelectMode)합니다.
+	    — 매치 자동 시작 없음. 실제 참가는 PLAY 버튼으로만 합니다.
+	  · 선택이 바뀌면 서버(MatchService.setMode)가 모드를 바꾸고, 3D 터미널 강조(MapService.setLobbyPortalSelected)와
 	    이 화면의 상태 카드·3D 현황판이 함께 갱신됩니다.
 
 	원칙
 	  · 버튼은 LobbyRequest(SelectMode · Play · Leave)로 의도만 보냅니다(서버 LobbyService가 검증).
 	  · 배치는 Config.computeLobbyLayout이 계산하며(800×420 · 844×390 · 667×375 · 390×844 · 1280×720),
-	    로비 터치 조이스틱·점프 버튼(하단 중앙)과 겹치지 않습니다.
+	    로비 터치 조이스틱·점프·달리기 토글 버튼과 겹치지 않습니다.
 ]]--
 
 local Players = game:GetService("Players")
@@ -48,16 +50,19 @@ local onButtonClick: (() -> ())? = nil
 
 local screenGui: ScreenGui? = nil
 local uiScale: UIScale? = nil
+local logoBadge: Frame? = nil
+local logoLabel: TextLabel? = nil
 local leftRail: Frame? = nil
 local statusCard: Frame? = nil
 local recordsPanel: Frame? = nil
-local titleLabel: TextLabel? = nil
-local waitingHeaderLabel: TextLabel? = nil
 local modeInfoLabel: TextLabel? = nil
+local modeTaglineLabel: TextLabel? = nil
+local waitingHeaderLabel: TextLabel? = nil
 local countdownLabel: TextLabel? = nil
 local feedbackLabel: TextLabel? = nil
 local recordsBodyLabel: TextLabel? = nil
 local playButton: TextButton? = nil
+local playGradient: UIGradient? = nil
 local practiceButton: TextButton? = nil
 local recordsButton: TextButton? = nil
 local soundButton: TextButton? = nil
@@ -96,6 +101,19 @@ local function addStroke(parent: Instance, colorHex: string, thickness: number, 
 	stroke.Transparency = transparency
 	stroke.Parent = parent
 	return stroke
+end
+
+-- 6.3 다크 글래스 표면: 어두운 남색 반투명 바탕 + 둥근 모서리 + 네온 테두리(UIStroke)
+local function makeGlass(parent: Instance, name: string, bgHex: string, strokeHex: string, radius: number, strokeTransparency: number): Frame
+	local frame = Instance.new("Frame")
+	frame.Name = name
+	frame.BackgroundColor3 = Color3.fromHex(bgHex)
+	frame.BackgroundTransparency = 0.1
+	frame.BorderSizePixel = 0
+	frame.Parent = parent
+	addCorner(frame, radius)
+	addStroke(frame, strokeHex, 1.4, strokeTransparency)
+	return frame
 end
 
 local function click(): ()
@@ -184,21 +202,34 @@ local function portalDisplayName(modeId: string): string
 	return modeId
 end
 
+-- 선택한 게임 모드 표시: 모드 이름·코드(모드 색 강조) + 짧은 설명
 local function refreshModeDisplay(): ()
 	local info = modeInfoLabel
 	if info == nil then
 		return
 	end
 	local portal = Config.getLobbyPortal(selectedMode)
+	local tagline = modeTaglineLabel
 	if portal ~= nil then
-		info.Text = portal.Title .. " — " .. portal.Tagline
+		info.Text = portal.Title .. "  ·  " .. portal.Code
+		info.TextColor3 = Color3.fromHex(portal.Color)
+		if tagline ~= nil then
+			tagline.Text = portal.Tagline
+		end
 		return
 	end
 	local spec = Config.getMode(selectedMode)
 	if spec ~= nil then
-		info.Text = spec.DisplayName .. " — " .. spec.Description
+		info.Text = spec.DisplayName .. "  ·  " .. string.upper(spec.Id)
+		info.TextColor3 = Color3.fromHex(Config.UI.LobbySelectedColor)
+		if tagline ~= nil then
+			tagline.Text = spec.Description
+		end
 	else
 		info.Text = ""
+		if tagline ~= nil then
+			tagline.Text = ""
+		end
 	end
 end
 
@@ -208,18 +239,24 @@ local function refreshButtons(): ()
 		return
 	end
 	if localParticipant then
-		play.Text = "참여 취소"
+		play.Text = Config.Lobby.CancelButtonText
 		play.BackgroundColor3 = Color3.fromHex(Config.UI.LobbyCancelColor)
 		play.TextColor3 = Color3.fromHex(Config.UI.TextColor)
+		if playGradient ~= nil then
+			playGradient.Enabled = false
+		end
 		if playGlowStroke ~= nil then
 			playGlowStroke.Color = Color3.fromHex(Config.UI.LobbyCancelColor)
 		end
 	else
-		play.Text = "▶ 게임 시작"
+		play.Text = Config.Lobby.PlayButtonText
 		play.BackgroundColor3 = Color3.fromHex(Config.UI.LobbyPlayButtonColor)
 		play.TextColor3 = Color3.fromHex(Config.UI.LobbyPlayButtonTextColor)
+		if playGradient ~= nil then
+			playGradient.Enabled = true
+		end
 		if playGlowStroke ~= nil then
-			playGlowStroke.Color = Color3.fromHex(Config.UI.TextColor)
+			playGlowStroke.Color = Color3.fromHex(Config.UI.LobbyNeonStrokeSecondaryColor)
 		end
 	end
 end
@@ -230,8 +267,8 @@ local function refreshSoundButton(): ()
 	if button ~= nil then
 		button.Text = if muted then "사운드 끔" else "사운드 켬"
 	end
-	if titleLabel ~= nil then
-		titleLabel.Text = Config.Lobby.SignTitle
+	if logoLabel ~= nil then
+		logoLabel.Text = Config.Lobby.SignTitle
 	end
 end
 
@@ -428,6 +465,10 @@ local function refreshScale(): ()
 		scale.Scale = s
 	end
 	local layout = Config.computeLobbyLayout(viewport.X, viewport.Y, touchEnabled, s)
+	local badge = logoBadge
+	if badge ~= nil then
+		applyRect(badge, layout.LogoBadge)
+	end
 	local rail = leftRail
 	if rail ~= nil then
 		applyRect(rail, layout.LeftRail)
@@ -493,7 +534,7 @@ local function startPlayGlow(): ()
 		local tween = TweenService:Create(
 			stroke,
 			TweenInfo.new(1.1, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true),
-			{ Transparency = 0.15 }
+			{ Transparency = 0.1 }
 		)
 		tween:Play()
 		playGlowTween = tween
@@ -513,7 +554,7 @@ local function stopPlayGlow(): ()
 	end
 	local stroke = playGlowStroke
 	if stroke ~= nil then
-		stroke.Transparency = 0.45
+		stroke.Transparency = 0.35
 	end
 end
 
@@ -555,6 +596,7 @@ function LobbyController.init(options: InitOptions?): ()
 		return
 	end
 	local playerGui = playerGuiInstance :: PlayerGui
+	local ui = Config.UI
 
 	local gui = Instance.new("ScreenGui")
 	gui.Name = "PulseLobby"
@@ -570,6 +612,24 @@ function LobbyController.init(options: InitOptions?): ()
 	scale.Parent = gui
 	uiScale = scale
 
+	-- ── 6.3: 상단 왼쪽 PULSE 로고 배지 (다크 글래스 + 시안 네온 테두리) ──
+	local badge = makeGlass(gui, "LogoBadge", ui.LobbyStatusCardColor, ui.LobbyNeonStrokeColor, 12, 0.35)
+	logoBadge = badge
+	local badgeGlow = Instance.new("Frame")
+	badgeGlow.Name = "LogoAccent"
+	badgeGlow.AnchorPoint = Vector2.new(0, 0.5)
+	badgeGlow.Position = UDim2.new(0, 8, 0.5, 0)
+	badgeGlow.Size = UDim2.fromOffset(4, 22)
+	badgeGlow.BackgroundColor3 = Color3.fromHex(ui.LobbyLogoColor)
+	badgeGlow.BorderSizePixel = 0
+	badgeGlow.Parent = badge
+	addCorner(badgeGlow, 2)
+	local logo = makeLabel("LogoLabel", badge, UDim2.fromOffset(18, 4), UDim2.fromOffset(90, 28), 20, ui.LobbyLogoColor)
+	logo.Font = Enum.Font.GothamBlack
+	logo.TextXAlignment = Enum.TextXAlignment.Left
+	logo.Text = Config.Lobby.SignTitle
+	logoLabel = logo
+
 	-- ── 왼쪽 세로 슬림 아이콘 열: 연습장 · 전적 · 사운드 ──
 	local rail = Instance.new("Frame")
 	rail.Name = "LeftRail"
@@ -581,24 +641,24 @@ function LobbyController.init(options: InitOptions?): ()
 	local function makeRailButton(name: string, text: string): TextButton
 		local button = Instance.new("TextButton")
 		button.Name = name
-		button.BackgroundColor3 = Color3.fromHex(Config.UI.LobbyRailColor)
-		button.BackgroundTransparency = 0.08
+		button.BackgroundColor3 = Color3.fromHex(ui.LobbyRailColor)
+		button.BackgroundTransparency = 0.1
 		button.BorderSizePixel = 0
 		button.AutoButtonColor = true
 		button.Font = Enum.Font.GothamBold
 		button.TextSize = 14
 		button.TextScaled = true
-		button.TextColor3 = Color3.fromHex(Config.UI.LobbyRailTextColor)
+		button.TextColor3 = Color3.fromHex(ui.LobbyRailTextColor)
 		button.Text = text
 		button.Parent = rail
 		addCorner(button, 10)
-		addStroke(button, Config.UI.EnergyColor, 1.2, 0.72)
+		addStroke(button, ui.LobbyNeonStrokeColor, 1.2, 0.6)
 		return button
 	end
 
 	local practice = makeRailButton("PracticeButton", "연습장")
 	practice.Activated:Connect(function()
-		local ok = send(Constants.LobbyActions.SelectMode, { modeId = "Practice" }, "연습장 선택됨 — ▶ 게임 시작으로 입장")
+		local ok = send(Constants.LobbyActions.SelectMode, { modeId = "Practice" }, "연습장 선택됨 — PLAY로 입장")
 		if ok then
 			selectedMode = "Practice"
 			refreshModeDisplay()
@@ -622,52 +682,55 @@ function LobbyController.init(options: InitOptions?): ()
 	end)
 	soundButton = sound
 
-	-- ── 좌하단 슬림 상태/알림 카드 ──
-	local card = Instance.new("Frame")
-	card.Name = "StatusCard"
-	card.BackgroundColor3 = Color3.fromHex(Config.UI.LobbyStatusCardColor)
-	card.BackgroundTransparency = 0.12
-	card.BorderSizePixel = 0
-	card.Parent = gui
-	addCorner(card, 12)
-	addStroke(card, Config.UI.EnergyColor, 1.2, 0.55)
+	-- ── 좌하단 상태 카드: 선택한 게임 모드 · 대기 인원 · 카운트다운/대기 문구 · 피드백 ──
+	local card = makeGlass(gui, "StatusCard", ui.LobbyStatusCardColor, ui.LobbyNeonStrokeColor, 14, 0.4)
 	statusCard = card
 
-	titleLabel = makeLabel("TitleLabel", card, UDim2.fromOffset(10, 4), UDim2.fromOffset(52, 12), 10, Config.UI.EnergyColor)
-	titleLabel.Text = Config.Lobby.SignTitle
-	titleLabel.TextXAlignment = Enum.TextXAlignment.Left
-
-	waitingHeaderLabel = makeLabel("WaitingHeader", card, UDim2.fromOffset(66, 4), UDim2.fromOffset(160, 12), 10, Config.UI.TextColor)
-	waitingHeaderLabel.TextXAlignment = Enum.TextXAlignment.Right
-	waitingHeaderLabel.Text = "대기 중 0명 · 최대 0명"
-
-	modeInfoLabel = makeLabel("ModeInfo", card, UDim2.fromOffset(10, 17), UDim2.fromOffset(216, 16), 12, Config.UI.LobbySelectedColor)
+	modeInfoLabel = makeLabel("ModeInfo", card, UDim2.fromOffset(12, 5), UDim2.fromOffset(212, 17), 14, ui.LobbySelectedColor)
+	modeInfoLabel.Font = Enum.Font.GothamBlack
 	modeInfoLabel.TextXAlignment = Enum.TextXAlignment.Left
-	modeInfoLabel.Text = ""
 
-	countdownLabel = makeLabel("CountdownLabel", card, UDim2.fromOffset(10, 34), UDim2.fromOffset(216, 13), 10, Config.UI.LobbyBoardHeaderColor)
+	modeTaglineLabel = makeLabel("ModeTagline", card, UDim2.fromOffset(12, 22), UDim2.fromOffset(212, 12), 9, "#CBD5E1")
+	modeTaglineLabel.TextXAlignment = Enum.TextXAlignment.Left
+
+	waitingHeaderLabel = makeLabel("WaitingHeader", card, UDim2.fromOffset(12, 36), UDim2.fromOffset(212, 12), 11, ui.TextColor)
+	waitingHeaderLabel.TextXAlignment = Enum.TextXAlignment.Left
+	waitingHeaderLabel.Text = "대기 중 0 / 0명"
+
+	countdownLabel = makeLabel("CountdownLabel", card, UDim2.fromOffset(12, 49), UDim2.fromOffset(212, 11), 10, ui.LobbyBoardHeaderColor)
 	countdownLabel.TextXAlignment = Enum.TextXAlignment.Left
 	countdownLabel.Text = ""
 
-	feedbackLabel = makeLabel("FeedbackLabel", card, UDim2.fromOffset(10, 47), UDim2.fromOffset(216, 11), 9, Config.UI.ResultDrawColor)
+	feedbackLabel = makeLabel("FeedbackLabel", card, UDim2.fromOffset(12, 60), UDim2.fromOffset(212, 9), 9, ui.LobbyNeonStrokeColor)
 	feedbackLabel.TextXAlignment = Enum.TextXAlignment.Left
 	feedbackLabel.Text = ""
 
-	-- ── 우하단 노란/앰버 "▶ 게임 시작" 버튼 (참여 중이면 빨간 "참여 취소") ──
+	-- ── 우하단 PLAY 버튼 (시안→블루 그라데이션 · 참여 중이면 빨간 "참여 취소") ──
 	local play = Instance.new("TextButton")
 	play.Name = "PlayButton"
-	play.BackgroundColor3 = Color3.fromHex(Config.UI.LobbyPlayButtonColor)
+	play.BackgroundColor3 = Color3.fromHex(ui.LobbyPlayButtonColor)
 	play.BackgroundTransparency = 0
 	play.BorderSizePixel = 0
 	play.AutoButtonColor = true
 	play.Font = Enum.Font.GothamBlack
-	play.TextSize = 22
+	play.TextSize = 24
 	play.TextScaled = true
-	play.TextColor3 = Color3.fromHex(Config.UI.LobbyPlayButtonTextColor)
-	play.Text = "▶ 게임 시작"
+	play.TextColor3 = Color3.fromHex(ui.LobbyPlayButtonTextColor)
+	play.Text = Config.Lobby.PlayButtonText
 	play.Parent = gui
-	addCorner(play, 14)
-	playGlowStroke = addStroke(play, Config.UI.TextColor, 2, 0.45)
+	addCorner(play, 16)
+	local gradient = Instance.new("UIGradient")
+	gradient.Name = "PlayGradient"
+	gradient.Rotation = 0
+	pcall(function()
+		gradient.Color = ColorSequence.new({
+			ColorSequenceKeypoint.new(0, Color3.fromHex(ui.LobbyPlayButtonColor)),
+			ColorSequenceKeypoint.new(1, Color3.fromHex(ui.LobbyPlayButtonColor2)),
+		})
+	end)
+	gradient.Parent = play
+	playGradient = gradient
+	playGlowStroke = addStroke(play, ui.LobbyNeonStrokeSecondaryColor, 2.2, 0.35)
 	play.Activated:Connect(function()
 		if localParticipant then
 			send(Constants.LobbyActions.Leave, nil, "참여를 취소했습니다.")
@@ -678,15 +741,9 @@ function LobbyController.init(options: InitOptions?): ()
 	playButton = play
 
 	-- ── 전적 팝업 (기본 숨김 · 화면 중앙 · 닫기 버튼 포함) ──
-	local panel = Instance.new("Frame")
-	panel.Name = "RecordsPanel"
-	panel.BackgroundColor3 = Color3.fromHex(Config.UI.LobbyPanelColor)
-	panel.BackgroundTransparency = 0.06
-	panel.BorderSizePixel = 0
+	local panel = makeGlass(gui, "RecordsPanel", ui.LobbyPanelColor, ui.LobbyNeonStrokeSecondaryColor, 16, 0.3)
+	panel.BackgroundTransparency = 0.04
 	panel.Visible = false
-	panel.Parent = gui
-	addCorner(panel, 16)
-	addStroke(panel, Config.UI.LobbySelectedColor, 1.5, 0.4)
 	recordsPanel = panel
 
 	local recordsTitle = makeLabel(
@@ -695,7 +752,7 @@ function LobbyController.init(options: InitOptions?): ()
 		UDim2.fromOffset(16, 10),
 		UDim2.fromOffset(250, 22),
 		15,
-		Config.UI.LobbyBoardHeaderColor
+		ui.LobbyNeonStrokeSecondaryColor
 	)
 	recordsTitle.TextXAlignment = Enum.TextXAlignment.Left
 	recordsTitle.TextScaled = false
@@ -706,22 +763,23 @@ function LobbyController.init(options: InitOptions?): ()
 	close.Name = "RecordsClose"
 	close.Position = UDim2.fromOffset(300, 10)
 	close.Size = UDim2.fromOffset(64, 26)
-	close.BackgroundColor3 = Color3.fromHex(Config.UI.LobbyButtonSecondaryColor)
+	close.BackgroundColor3 = Color3.fromHex(ui.LobbySprintButtonColor)
 	close.BorderSizePixel = 0
 	close.AutoButtonColor = true
 	close.Font = Enum.Font.GothamBold
 	close.TextSize = 12
-	close.TextColor3 = Color3.fromHex(Config.UI.TextColor)
+	close.TextColor3 = Color3.fromHex(ui.TextColor)
 	close.Text = "닫기"
 	close.Parent = panel
 	addCorner(close, 8)
+	addStroke(close, ui.LobbyNeonStrokeColor, 1, 0.6)
 	close.Activated:Connect(function()
 		click()
 		setRecordsOpen(false)
 	end)
 	_recordsCloseButton = close
 
-	local body = makeLabel("RecordsBody", panel, UDim2.fromOffset(16, 42), UDim2.fromOffset(348, 196), 12, Config.UI.TextColor)
+	local body = makeLabel("RecordsBody", panel, UDim2.fromOffset(16, 42), UDim2.fromOffset(348, 196), 12, ui.TextColor)
 	body.TextScaled = false
 	body.TextSize = 12
 	body.TextWrapped = true
@@ -741,7 +799,7 @@ function LobbyController.init(options: InitOptions?): ()
 	if camera ~= nil then
 		viewportConnection = camera:GetPropertyChangedSignal("ViewportSize"):Connect(refreshScale)
 	end
-	print("[PulseClient] LobbyController 초기화 — 광장형 로비 v6.2: 왼쪽 슬림 레일(연습장·전적·사운드) + 상태 카드 + ▶ 게임 시작 + 전적 팝업 + 3D 현황판 갱신")
+	print("[PulseClient] LobbyController 초기화 — 실내 네온 허브 로비 v6.3: PULSE 로고 배지 + 왼쪽 슬림 레일(연습장·전적·사운드) + 상태 카드(모드·대기 인원·카운트다운) + PLAY 그라데이션 버튼 + 전적 팝업 + 3D 현황판 갱신")
 end
 
 -- 서버 스냅샷을 화면에 반영합니다 (표시 전용 — 상태를 바꾸지 않음).
@@ -756,7 +814,7 @@ function LobbyController.updateState(state: Types.MatchState, localUserId: numbe
 
 	local header = waitingHeaderLabel
 	if header ~= nil then
-		header.Text = "대기 중 " .. tostring(state.PlayerCount) .. "명 · 최대 " .. tostring(state.MaxPlayers) .. "명"
+		header.Text = "대기 중 " .. tostring(state.PlayerCount) .. " / " .. tostring(state.MaxPlayers) .. "명"
 	end
 
 	if state.Phase == "Waiting" then
@@ -795,7 +853,7 @@ function LobbyController.setCountdown(seconds: number?): ()
 	refreshStatusLine()
 end
 
--- 포탈 발판 판정(0.2초 간격 호출) — 포탈 안이면 그 모드만 선택 요청합니다(매치 자동 시작 없음).
+-- 터미널 발판 판정(0.2초 간격 호출) — 발판 안이면 그 모드만 선택 요청합니다(매치 자동 시작 없음).
 -- 반환: 이번 호출에서 선택을 보냈거나 이미 그 모드로 선택된 상태면 모드 id, 아니면 nil.
 function LobbyController.pollPortal(position: Vector3?, now: number): string?
 	if not visible or position == nil then
@@ -806,7 +864,7 @@ function LobbyController.pollPortal(position: Vector3?, now: number): string?
 		-- 발판 밖이거나 이미 그 모드가 선택된 상태 — 요청을 보내지 않습니다(자동 시작 없음).
 		return nil
 	end
-	-- 쿨다운: 포탈 사이를 지날 때 요청이 연달아 나가지 않게 합니다.
+	-- 쿨다운: 터미널 사이를 지날 때 요청이 연달아 나가지 않게 합니다.
 	if (now - lastPortalRequestAt) < Config.Lobby.PortalSelectCooldown then
 		return nil
 	end
@@ -822,7 +880,7 @@ function LobbyController.pollPortal(position: Vector3?, now: number): string?
 	if response.ok == true then
 		selectedMode = modeId
 		refreshModeDisplay()
-		setFeedback(portalDisplayName(modeId) .. " 선택 — ▶ 게임 시작으로 참가")
+		setFeedback(portalDisplayName(modeId) .. " 선택 — PLAY로 참가")
 		return modeId
 	end
 	setFeedback(codeToMessage(tostring(response.code)))
@@ -876,16 +934,19 @@ function LobbyController.destroy(): ()
 	end
 	screenGui = nil
 	uiScale = nil
+	logoBadge = nil
+	logoLabel = nil
 	leftRail = nil
 	statusCard = nil
 	recordsPanel = nil
-	titleLabel = nil
-	waitingHeaderLabel = nil
 	modeInfoLabel = nil
+	modeTaglineLabel = nil
+	waitingHeaderLabel = nil
 	countdownLabel = nil
 	feedbackLabel = nil
 	recordsBodyLabel = nil
 	playButton = nil
+	playGradient = nil
 	practiceButton = nil
 	recordsButton = nil
 	soundButton = nil

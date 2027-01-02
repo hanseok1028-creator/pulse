@@ -1054,6 +1054,11 @@ checkApprox("충전 구역 이탈 후 0.5초: 40 → 45 (+5만 · 10/s)", Energy
 ActionService.setParticipantChecker(function(player: any): boolean
 	return MatchService.getPhase() == Constants.MatchPhase.InProgress and MatchService.isParticipant(player)
 end)
+-- 6.3: init.server와 같은 로비 달리기 허용 검사기 — 로비(Idle/Waiting/Returning)에서는 Sprint만 허용합니다.
+ActionService.setLobbySprintChecker(function(_player: any): boolean
+	local phaseNow = MatchService.getPhase()
+	return phaseNow == Constants.MatchPhase.Idle or phaseNow == Constants.MatchPhase.Waiting or phaseNow == Constants.MatchPhase.Returning
+end)
 local inMatchFire = ActionService.handle(w1.player, { action = "SwitchWeapon", payload = { weaponId = "BLASTER" } }, t + 10.0)
 check("경기 중 참가자 요청 허용 (SwitchWeapon 승인)", inMatchFire.ok == true, tostring(inMatchFire.code))
 MatchService.endMatch("Manual")
@@ -1067,7 +1072,13 @@ local lobbyShield = ActionService.handle(w1.player, { action = "Shield", payload
 local lobbySprint = ActionService.handle(w1.player, { action = "Sprint", payload = { sprinting = true } }, t + 11.3)
 local lobbySwitch = ActionService.handle(w1.player, { action = "SwitchWeapon", payload = { weaponId = "RAPID" } }, t + 11.4)
 check("로비 복귀 후 공격 차단 (NOT_IN_MATCH)", lobbyFire.ok == false and lobbyFire.code == Constants.Errors.NotInMatch)
-check("로비 복귀 후 대시·실드·달리기·무기 교체 모두 차단 (NOT_IN_MATCH)", lobbyDash.code == Constants.Errors.NotInMatch and lobbyShield.code == Constants.Errors.NotInMatch and lobbySprint.code == Constants.Errors.NotInMatch and lobbySwitch.code == Constants.Errors.NotInMatch)
+check("로비 복귀 후 대시·실드·무기 교체 차단 (NOT_IN_MATCH)", lobbyDash.code == Constants.Errors.NotInMatch and lobbyShield.code == Constants.Errors.NotInMatch and lobbySwitch.code == Constants.Errors.NotInMatch)
+-- 6.3: 로비 자유 이동에서는 달리기(Sprint)만 허용합니다(걷기 16 ↔ 달리기 22). 전투 액션은 계속 차단.
+check("로비 복귀 후 달리기(Sprint)는 허용 — 로비 자유 이동", lobbySprint.ok == true and lobbySprint.code == Constants.Errors.Ok and MovementService.isSprinting(w1.player) == true, tostring(lobbySprint.code))
+local lobbySprintOff = ActionService.handle(w1.player, { action = "Sprint", payload = { sprinting = false } }, t + 11.35)
+check("로비 달리기 해제(Sprint false)도 허용 · 걷기 상태 복귀", lobbySprintOff.ok == true and MovementService.isSprinting(w1.player) == false)
+local lobbyDashWhileSprint = ActionService.handle(w1.player, { action = "Dash", payload = { direction = { X = 1, Y = 0, Z = 0 } } }, t + 11.4)
+check("로비에서 달리기 뒤에도 대시는 계속 차단 (NOT_IN_MATCH)", lobbyDashWhileSprint.ok == false and lobbyDashWhileSprint.code == Constants.Errors.NotInMatch)
 local lobbyState = ActionService.handle(w1.player, { action = "RequestState" }, t + 11.5)
 check("로비에서도 RequestState 핸드셰이크는 정상 응답", lobbyState.ok == true and lobbyState.code == Constants.Errors.Ok)
 
