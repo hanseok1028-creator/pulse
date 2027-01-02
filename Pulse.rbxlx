@@ -62,6 +62,9 @@
 	연출 설정(Config.Effects — 이펙트 풀·컷오프 거리·대시 잔상·실드 링·피격 플래시),
 	로비 3D 전시 무대(Config.Lobby — 무대 파트·스폰 자리·카메라), GRID 시각 장식과
 	전체 파트 예산(Match.MaxGridTotalParts = 70), 로비/결과/HUD UI 크기·색을 정비했습니다.
+
+	6단계 수정(v0.6.1-phase6): 로비 자유 이동용 바닥(데크)·경계 가드 추가, 화면 단계별 UI/입력 정책
+	(Config.getPhaseUiPolicy)과 하단 중앙 에너지 HUD 배치 계산(Config.computeEnergyHudLayout) 추가.
 ]]
 
 local Config = {}
@@ -84,7 +87,7 @@ local Game: GameInfo = {
 	Platforms = { "Mobile", "PC" },
 }
 
-Config.Version = "0.6.0-phase6"
+Config.Version = "0.6.1-phase6"
 Config.Phase = 6
 Config.Game = Game
 
@@ -1047,6 +1050,13 @@ local Lobby: LobbyConfig = {
 	StageParts = {
 		-- 바닥 원판(단단함 · 캐릭터가 이 위에 섬 · 윗면 Y = 5)
 		{ Name = "LobbyStage_Platform", Role = "Platform", Shape = "Cylinder", Size = { X = 1.2, Y = 24, Z = 24 }, Position = { X = 0, Y = 4.4, Z = -130 }, Color = "#0F172A", Material = "SmoothPlastic" },
+		-- 6단계 수정: 로비 자유 이동용 데크(윗면 Y = 5 · 원판과 같은 높이 · X -20..20, Z -147.5..-111.5)
+		{ Name = "LobbyStage_Deck", Role = "Platform", Shape = "Block", Size = { X = 40, Y = 1.2, Z = 36 }, Position = { X = 0, Y = 4.4, Z = -129.5 }, Color = "#111C33", Material = "SmoothPlastic" },
+		-- 6단계 수정: 데크 경계 가드 4면(단단함 · 높이 10 → 점프로 넘어갈 수 없음 · GRID 쪽 진입 차단)
+		{ Name = "LobbyStage_GuardFront", Role = "Guard", Shape = "Block", Size = { X = 40, Y = 10, Z = 0.8 }, Position = { X = 0, Y = 10, Z = -111.9 }, Color = "#22D3EE", Material = "Neon", Transparency = 0.82 },
+		{ Name = "LobbyStage_GuardBack", Role = "Guard", Shape = "Block", Size = { X = 40, Y = 10, Z = 0.8 }, Position = { X = 0, Y = 10, Z = -147.1 }, Color = "#22D3EE", Material = "Neon", Transparency = 0.82 },
+		{ Name = "LobbyStage_GuardLeft", Role = "Guard", Shape = "Block", Size = { X = 0.8, Y = 10, Z = 36 }, Position = { X = -19.6, Y = 10, Z = -129.5 }, Color = "#22D3EE", Material = "Neon", Transparency = 0.82 },
+		{ Name = "LobbyStage_GuardRight", Role = "Guard", Shape = "Block", Size = { X = 0.8, Y = 10, Z = 36 }, Position = { X = 19.6, Y = 10, Z = -129.5 }, Color = "#22D3EE", Material = "Neon", Transparency = 0.82 },
 		-- 발광 테두리 링(얇은 원판) · 안쪽 원판
 		{ Name = "LobbyStage_GlowRing", Role = "Trim", Shape = "Cylinder", Size = { X = 0.12, Y = 25.4, Z = 25.4 }, Position = { X = 0, Y = 5.02, Z = -130 }, Color = "#22D3EE", Material = "Neon", Transparency = 0.25 },
 		{ Name = "LobbyStage_InnerDisc", Role = "Trim", Shape = "Cylinder", Size = { X = 0.1, Y = 15, Z = 15 }, Position = { X = 0, Y = 5.03, Z = -130 }, Color = "#1E3A8A", Material = "Neon", Transparency = 0.55 },
@@ -1067,7 +1077,7 @@ local Lobby: LobbyConfig = {
 }
 
 Config.Lobby = Lobby
-Config.LobbyStageRoles = { "Platform", "Trim", "Pillar", "Backdrop", "Light" }
+Config.LobbyStageRoles = { "Platform", "Guard", "Trim", "Pillar", "Backdrop", "Light" }
 Config.LobbyStageShapes = { "Block", "Cylinder" }
 
 -- ────────────────────────────────────────────────────────────────
@@ -1197,6 +1207,105 @@ local UI: UIConfig = {
 }
 
 Config.UI = UI
+
+-- ────────────────────────────────────────────────────────────────
+-- 6-1. 6단계 수정(v0.6.1) — 화면 단계 전환 정책 · 하단 중앙 에너지 HUD 배치 (순수 계산)
+-- ────────────────────────────────────────────────────────────────
+
+type PhaseUiPolicy = {
+	LobbyVisible: boolean,
+	HudVisible: boolean,
+	InputVisible: boolean,
+	MovementEnabled: boolean, -- 조이스틱·점프 등 이동 입력 허용
+	CombatEnabled: boolean, -- 대시·실드·공격·무기 교체·달리기 요청 허용
+	CameraFollow: boolean, -- 항상 플레이어 캐릭터 추적
+}
+
+-- 매치 단계(Phase)별로 로비/HUD/입력을 어떻게 전환할지 정하는 순수 함수입니다.
+--   · Idle·Waiting·Returning : 로비 화면 + 자유 이동(전투 입력은 숨김·차단)
+--   · Starting·Countdown     : HUD·터치 컨트롤 표시, 이동·전투 입력 잠금(서버 이동 고정과 함께)
+--   · InProgress              : HUD + 이동·전투 입력 모두 허용
+--   · Ended·Result            : 결과 화면, 입력 차단
+function Config.getPhaseUiPolicy(phase: string): PhaseUiPolicy
+	if phase == "Idle" or phase == "Waiting" or phase == "Returning" then
+		return {
+			LobbyVisible = true,
+			HudVisible = false,
+			InputVisible = true,
+			MovementEnabled = true,
+			CombatEnabled = false,
+			CameraFollow = true,
+		}
+	elseif phase == "Starting" or phase == "Countdown" then
+		return {
+			LobbyVisible = false,
+			HudVisible = true,
+			InputVisible = true,
+			MovementEnabled = false,
+			-- 전투 버튼은 보이게 두되 MovementEnabled=false(입력 잠금)로 어떤 입력도 전달되지 않습니다.
+			CombatEnabled = true,
+			CameraFollow = true,
+		}
+	elseif phase == "InProgress" then
+		return {
+			LobbyVisible = false,
+			HudVisible = true,
+			InputVisible = true,
+			MovementEnabled = true,
+			CombatEnabled = true,
+			CameraFollow = true,
+		}
+	end
+	-- Ended · Result (그 외 알 수 없는 단계도 안전하게 입력 차단)
+	return {
+		LobbyVisible = false,
+		HudVisible = false,
+		InputVisible = false,
+		MovementEnabled = false,
+		CombatEnabled = false,
+		CameraFollow = true,
+	}
+end
+
+type EnergyHudLayout = {
+	Width: number, -- UIScale 적용 전 기준 폭(px) — barHolder가 UIScale 안에 있어 실제 표시는 Width × uiScale
+	BottomOffset: number, -- UIScale 적용 전 기준 화면 아래쪽 여백(px)
+	Placement: string, -- "BottomCenter" | "BottomCenterAboveControls"
+}
+
+-- 하단 중앙 에너지 HUD의 폭과 아래 여백을 화면 크기·터치 UI 배율에 맞춰 계산합니다.
+--   · 터치 버튼(조이스틱 왼쪽 아래 112px · 공격 버튼 3개 오른쪽 아래)과 겹치지 않는 가운데 폭을 우선 사용합니다.
+--   · 가운데 틈이 좁은 세로 화면에서는 하단 버튼 줄 위로 올려 하단 중앙을 유지합니다.
+--   · 아주 좁은 가로 화면에서는 남는 틈에 맞춰 폭만 줄입니다(겹침 0).
+function Config.computeEnergyHudLayout(viewportWidth: number, viewportHeight: number, touchEnabled: boolean, uiScale: number): EnergyHudLayout
+	local ui = UI
+	local scale = if uiScale > 0 and uiScale == uiScale then uiScale else 1
+	local desired = ui.EnergyBarWidth
+	local safe = ui.SafeAreaPadding
+	if not touchEnabled then
+		return { Width = desired, BottomOffset = safe, Placement = "BottomCenter" }
+	end
+	local widthBase = viewportWidth / scale
+	local heightBase = viewportHeight / scale
+	-- 왼쪽 조이스틱이 화면 가장자리에서 차지하는 기준 폭: SafeArea + 16 + 지름(2×JoystickRadius)
+	local joystickReach = safe + 16 + ui.JoystickRadius * 2
+	-- 오른쪽 공격·대시·점프 버튼 3개가 차지하는 기준 폭: SafeArea + 3×버튼 + 2×간격
+	local actionReach = safe + ui.TouchButtonSize * 3 + ui.TouchButtonGap * 2
+	local blockedReach = math.max(joystickReach, actionReach)
+	local margin = 8
+	local gapWidth = widthBase - blockedReach * 2 - margin * 2
+	local minWidth = 150
+	if gapWidth >= minWidth then
+		return { Width = math.min(desired, gapWidth), BottomOffset = safe, Placement = "BottomCenter" }
+	end
+	if widthBase < heightBase then
+		-- 세로 화면: 실드·점프 버튼 위까지 올려 하단 중앙에 둡니다.
+		local lift = safe + ui.TouchButtonSize * 2 + ui.TouchButtonGap + 12
+		local maxWidth = math.max(120, widthBase - safe * 2)
+		return { Width = math.min(desired, maxWidth), BottomOffset = lift, Placement = "BottomCenterAboveControls" }
+	end
+	return { Width = math.max(60, gapWidth), BottomOffset = safe, Placement = "BottomCenter" }
+end
 
 type DesktopInput = {
 	MoveForward: { string },
@@ -1862,6 +1971,7 @@ function Config.validate(): (boolean, { string })
 	check((stageRoleCounts["Platform"] or 0) >= 1, "로비 무대에 Platform 파트가 필요합니다.")
 	check((stageRoleCounts["Trim"] or 0) >= 1, "로비 무대에 발광 장식(Trim)이 필요합니다.")
 	check((stageRoleCounts["Light"] or 0) >= 1, "로비 무대에 조명(Light)이 필요합니다.")
+	check((stageRoleCounts["Guard"] or 0) >= 4, "로비 무대에 경계 가드(Guard) 4면이 필요합니다.")
 
 	check(UI.TouchButtonSize >= 72, "공격 버튼을 포함한 터치 버튼은 72px 안팎이어야 합니다.")
 	check(isPositive(Config.Input.MaxActionsPerSecond), "Input.MaxActionsPerSecond는 양수여야 합니다.")
@@ -1950,7 +2060,7 @@ return Config
 
 local Constants = {}
 
-Constants.Version = "0.6.0-phase6"
+Constants.Version = "0.6.1-phase6"
 
 -- ────────────────────────────────────────────────────────────────
 -- Remote 이름
@@ -3239,6 +3349,8 @@ ActionService.setStateNotifier(sendPlayerState)
 -- ────────────────────────────── 4-1) 5단계 매치 훅 · 로비 · 결과 ──────────────────────────────
 
 local BASE_HEALTH = Config.Character.BaseHealth
+-- 6단계 수정: 로비 단계에서 이 높이 아래로 떨어지면 로비 스폰으로 되돌립니다(경계 가드가 막지만 만약을 위한 보완).
+local LOBBY_FALL_RECOVER_Y = Config.Lobby.Center.Y - 20
 
 local function getHumanoidOf(player: Player): Humanoid?
 	local character = player.Character
@@ -3500,6 +3612,18 @@ RunService.Heartbeat:Connect(function(deltaSeconds: number)
 		local root = if character ~= nil then character:FindFirstChild("HumanoidRootPart") else nil
 		local rootPart: BasePart? = if root ~= nil and root:IsA("BasePart") then root :: BasePart else nil
 		local alive = humanoid ~= nil and humanoid.Health > 0
+
+		-- 6단계 수정: 로비(Idle/Waiting/Returning)에서 데크 밖으로 떨어지면 로비 스폰으로 복구합니다.
+		if alive and rootPart ~= nil and rootPart.Position.Y < LOBBY_FALL_RECOVER_Y then
+			local phaseNow = MatchService.getPhase()
+			local lobbyPhase = phaseNow == Constants.MatchPhase.Idle or phaseNow == Constants.MatchPhase.Waiting or phaseNow == Constants.MatchPhase.Returning
+			if lobbyPhase then
+				local recoverSpawn = lobbySpawnFor(player)
+				if recoverSpawn ~= nil then
+					teleportToSpawn(player, recoverSpawn)
+				end
+			end
+		end
 
 		-- 5단계: 카운트다운·경기 종료·결과 화면 동안 참가자 이동 고정 유지 (재설정이 있어도 매 프레임 다시 0)
 		if alive and humanoid ~= nil and MatchService.isMovementLocked() and MatchService.isParticipant(player) then
@@ -6418,7 +6542,8 @@ end
 -- 6단계: 로비 3D 전시 무대 (Workspace.PulseLobbyStage)
 --   · Config.Lobby.StageParts로 무대 바닥·발광 링·조명 기둥·배경 패널을 만듭니다(GRID 밖 북쪽).
 --   · 로비 상태(Idle/Waiting/Returning)일 때만 보이고, 경기 중에는 투명하게 숨깁니다.
---   · Platform 파트는 카누기 둔탁(CanCollide=true)이라 캐릭터가 이 위에 섭니다.
+	--   · Platform(무대 원판·데크)과 Guard(경계 가드 4면)는 CanCollide=true라 캐릭터가 이 위를 걷고 뛰며,
+	--     데크 밖(GRID 방향 포함)으로 떨어지지 않습니다.
 -- ────────────────────────────────────────────────────────────────
 function MapService.buildLobbyStage(): number
 	local lobby = Config.Lobby
@@ -6439,9 +6564,10 @@ function MapService.buildLobbyStage(): number
 		local part = Instance.new("Part")
 		part.Name = partSpec.Name
 		part.Anchored = true
-		local isPlatform = partSpec.Role == "Platform"
-		part.CanCollide = isPlatform
-		if not isPlatform then
+		-- 6단계 수정: Platform(무대 원판·로비 데크)과 Guard(경계 가드)는 캐릭터가 밟고 부딪히는 단단한 파트입니다.
+		local solid = partSpec.Role == "Platform" or partSpec.Role == "Guard"
+		part.CanCollide = solid
+		if not solid then
 			part.CanTouch = false
 			part.CanQuery = false
 			part.CastShadow = false
@@ -9835,6 +9961,7 @@ local LobbyController = require(script:WaitForChild("LobbyController"))
 local ResultController = require(script:WaitForChild("ResultController"))
 local SoundService = require(script:WaitForChild("SoundService"))
 local AnimationController = require(script:WaitForChild("AnimationController"))
+local CameraController = require(script:WaitForChild("CameraController"))
 
 local function log(message: string): ()
 	print("[PulseClient] " .. message)
@@ -9889,17 +10016,6 @@ local function sendLobbyRequest(action: string, payload: { [string]: any }?): { 
 	return response :: { [string]: any }
 end
 
-local function getLocalHumanoid(): Humanoid?
-	if localPlayer == nil then
-		return nil
-	end
-	local character = localPlayer.Character
-	if character == nil then
-		return nil
-	end
-	return character:FindFirstChildOfClass("Humanoid")
-end
-
 -- 5~6단계: 현재 매치 스냅샷(콜백에서도 읽으므로 컨트롤러 초기화보다 먼저 선언합니다)
 local currentMatchState: any = nil
 local matchStateReceivedAt = 0
@@ -9936,6 +10052,10 @@ InputController.init({ sendAction = sendAction })
 LobbyController.init({ sendLobbyRequest = sendLobbyRequest, onButtonClick = playButtonClick })
 ResultController.init({ sendLobbyRequest = sendLobbyRequest, onButtonClick = playButtonClick })
 
+-- 6단계 수정(v0.6.1): 카메라를 항상 로컬 캐릭터 추적(Custom · CameraSubject = Humanoid)으로 연결하고,
+-- CharacterAdded마다(리스폰·서버 LoadCharacter) 새 캐릭터로 다시 연결합니다. 로비 고정 카메라는 없습니다.
+CameraController.bind(localPlayer)
+
 -- 6단계: 로컬 캐릭터가 새로 생길 때마다(첫 스폰·리스폰) AnimationController를 다시 연결합니다.
 if localPlayer ~= nil then
 	if localPlayer.Character ~= nil then
@@ -9946,17 +10066,20 @@ if localPlayer ~= nil then
 	end)
 end
 
--- 5단계: 시작 상태 — 첫 매치 스냅샷이 오기 전까지 로비를 보여 주고 조작/HUD는 숨깁니다.
-HudController.setVisible(false)
-InputController.setVisible(false)
-InputController.setEnabled(false)
-LobbyController.setVisible(true)
+-- 5단계: 시작 상태 — 첫 매치 스냅샷이 오기 전까지 로비를 보여 줍니다.
+-- 6단계 수정(v0.6.1): 로비에서도 이동(조이스틱·점프)은 허용하고 전투 입력·전투 HUD만 숨깁니다.
+local initialPolicy = Config.getPhaseUiPolicy(Constants.MatchPhase.Idle)
+HudController.setVisible(initialPolicy.HudVisible)
+InputController.setVisible(initialPolicy.InputVisible)
+InputController.setCombatEnabled(initialPolicy.CombatEnabled)
+InputController.setLobbyLayout(initialPolicy.LobbyVisible)
+InputController.setEnabled(initialPolicy.MovementEnabled)
+LobbyController.setVisible(initialPolicy.LobbyVisible)
+CameraController.ensureFollow()
 
 -- ────────────────────────────── 4) 서버 → 클라이언트 반영 ──────────────────────────────
 
 local energyCurrent = Config.Energy.Max
-local serverSprinting = false
-local serverDashing = false
 local wasDashing = false
 local dashCooldownUntil = 0
 
@@ -10070,11 +10193,7 @@ playerStateChanged.OnClientEvent:Connect(function(state: any)
 		end
 		wasShieldActive = state.shieldActive
 	end
-	if type(state.sprinting) == "boolean" then
-		serverSprinting = state.sprinting
-	end
 	if type(state.dashing) == "boolean" then
-		serverDashing = state.dashing
 		if state.dashing and not wasDashing then
 			-- 서버가 대시를 승인해 상태가 "대시 중"으로 바뀐 순간 연출 (PC·모바일 공통)
 			EffectsController.playDash()
@@ -10234,12 +10353,23 @@ local function applyMatchState(matchState: any): ()
 	matchStateReceivedAt = os.clock()
 	local phase = matchState.Phase
 
+	-- 6단계 수정(v0.6.1): 단계별 화면·입력 전환은 Config.getPhaseUiPolicy 한 곳에서 정합니다.
+	--   · Idle/Waiting/Returning(로비): 로비 UI + 자유 이동(전투 입력·전투 HUD 숨김)
+	--   · Starting/Countdown: HUD 표시, 입력 잠금(서버 이동 고정) · InProgress: 이동·전투 입력 허용
+	--   · Ended/Result: 결과 화면, 입력 차단
+	local policy = Config.getPhaseUiPolicy(phase)
+	LobbyController.setVisible(policy.LobbyVisible)
+	HudController.setVisible(policy.HudVisible)
+	InputController.setVisible(policy.InputVisible)
+	InputController.setCombatEnabled(policy.CombatEnabled)
+	InputController.setLobbyLayout(policy.LobbyVisible)
+	InputController.setEnabled(policy.MovementEnabled)
+	if policy.CameraFollow then
+		CameraController.ensureFollow()
+	end
+
 	if phase == "Starting" or phase == "Countdown" or phase == "InProgress" then
-		LobbyController.setVisible(false)
 		ResultController.hide()
-		HudController.setVisible(true)
-		InputController.setVisible(true)
-		InputController.setEnabled(phase == "InProgress")
 		if phase == "Countdown" then
 			local countdown = tonumber(matchState.CountdownRemaining) or 0
 			setHudCountdownText(tostring(math.max(1, math.ceil(countdown))))
@@ -10249,12 +10379,8 @@ local function applyMatchState(matchState: any): ()
 		setHudMatchStatus(true, buildMatchInfoText(matchState, tonumber(matchState.CountdownRemaining), tonumber(matchState.RemainingSeconds)))
 		setLobbyCountdown(nil)
 	elseif phase == "Ended" or phase == "Result" then
-		LobbyController.setVisible(false)
-		HudController.setVisible(false)
 		setHudCountdownText(nil)
 		setHudMatchStatus(false, "")
-		InputController.setVisible(false)
-		InputController.setEnabled(false)
 		setLobbyCountdown(nil)
 		if type(matchState.Result) == "table" then
 			ResultController.show(matchState.Result, localUserId)
@@ -10262,13 +10388,9 @@ local function applyMatchState(matchState: any): ()
 	else
 		-- Idle · Waiting · Returning: 로비 화면
 		ResultController.hide()
-		HudController.setVisible(false)
 		setHudCountdownText(nil)
 		setHudMatchStatus(false, "")
-		InputController.setVisible(false)
-		InputController.setEnabled(false)
 		setLobbyCountdown(nil)
-		LobbyController.setVisible(true)
 	end
 	LobbyController.updateState(matchState, localUserId)
 
@@ -10548,22 +10670,7 @@ RunService.RenderStepped:Connect(function()
 		end
 	end
 
-	-- 이동 상태: 서버가 알려준 대시·달리기 여부 + 로컬 Humanoid의 공중 여부
-	local humanoid = getLocalHumanoid()
-	local airborne = humanoid ~= nil and humanoid.Health > 0 and humanoid.FloorMaterial == Enum.Material.Air
-
-	local modeText: string
-	if serverDashing then
-		modeText = "이동: 대시"
-	elseif airborne then
-		modeText = "이동: 공중"
-	elseif serverSprinting then
-		modeText = "이동: 달리기"
-	else
-		modeText = "이동: 걷기"
-	end
-	HudController.setMovementState(modeText)
-
+	-- 6단계 수정(v0.6.1): 이동 상태 문구는 HUD에서 완전히 제거했습니다.
 	local now = os.clock()
 
 	-- 대시: 서버가 준 쿨다운 남은 시간과 현재 에너지로 가능 여부 판단
@@ -11010,6 +11117,120 @@ return AnimationController
           </Properties>
         </Item>
         <Item class="ModuleScript" referent="24">
+          <Properties>
+            <string name="Name">CameraController</string>
+            <string name="Source"><![CDATA[--!strict
+--[[
+	PULSE · CameraController (Client / StarterPlayerScripts.PulseClient.CameraController)
+	────────────────────────────────────────────────────────────────────────
+	6단계 수정(v0.6.1): 카메라가 항상 로컬 플레이어 캐릭터를 추적하도록 관리합니다.
+
+	이전 문제
+	  · LobbyController가 로비에서 CameraType = Scriptable + CFrame 고정으로 로비 환영 뷰를 비췄고,
+	    로비를 벗어날 때 CameraType만 되돌리고 CameraSubject·캐릭터 재연결을 하지 않았습니다.
+	  · CharacterAutoLoads=false 환경에서 서버가 LoadCharacter로 캐릭터를 새로 만들 때(리스폰·로비 복귀)
+	    CameraSubject가 이전(또는 없는) Humanoid를 가리킨 채 남아 카메라가 엉뚱한 곳을 바라볼 수 있었습니다.
+
+	이 모듈이 하는 일
+	  · followCharacter(character): CameraType = Custom · CameraSubject = 그 캐릭터의 Humanoid
+	  · bind(player): CharacterAdded마다 새 캐릭터로 CameraSubject를 다시 연결(리스폰 대응)
+	  · ensureFollow(): 현재 LocalPlayer.Character 기준으로 다시 연결(단계 전환 때 호출)
+	카메라 연출(흔들림·줌 등)은 하지 않습니다. 로비에서도 같은 3인칭 추적으로 플레이어를 비춥니다.
+]]--
+
+local Players = game:GetService("Players")
+local Workspace = game:GetService("Workspace")
+
+local CameraController = {}
+
+local followConnection: RBXScriptConnection? = nil
+local currentCharacter: Model? = nil
+local currentSubject: Humanoid? = nil
+
+local function getHumanoid(character: Model?): Humanoid?
+	if character == nil then
+		return nil
+	end
+	return character:FindFirstChildOfClass("Humanoid")
+end
+
+-- 지정한 캐릭터의 Humanoid를 카메라 추적 대상으로 연결합니다. 성공 시 true.
+function CameraController.followCharacter(character: Model?): boolean
+	local humanoid = getHumanoid(character)
+	if humanoid == nil then
+		return false
+	end
+	local camera = Workspace.CurrentCamera
+	if camera == nil then
+		return false
+	end
+	currentCharacter = character
+	currentSubject = humanoid
+	-- Custom으로 먼저 되돌린 뒤 대상을 지정해야 Scriptable 상태가 남아 있어도 추적이 시작됩니다.
+	camera.CameraType = Enum.CameraType.Custom
+	camera.CameraSubject = humanoid
+	return true
+end
+
+-- 현재 LocalPlayer.Character를 다시 추적합니다(단계 전환·초기화 때 호출).
+function CameraController.ensureFollow(): boolean
+	local player = Players.LocalPlayer
+	if player == nil then
+		return false
+	end
+	return CameraController.followCharacter(player.Character)
+end
+
+-- LocalPlayer의 CharacterAdded에 연결해 새 캐릭터(리스폰·로비 복귀)마다 카메라를 재연결합니다.
+function CameraController.bind(player: Player?): ()
+	if followConnection ~= nil then
+		followConnection:Disconnect()
+		followConnection = nil
+	end
+	currentCharacter = nil
+	currentSubject = nil
+	if player == nil then
+		return
+	end
+	if player.Character ~= nil then
+		CameraController.followCharacter(player.Character)
+	end
+	followConnection = player.CharacterAdded:Connect(function(character: Model)
+		if not CameraController.followCharacter(character) then
+			-- 아주 드물게 Humanoid가 같은 프레임에 아직 없을 때를 대비해 다음 기회에 한 번 더 시도합니다.
+			task.defer(function()
+				CameraController.followCharacter(character)
+			end)
+		end
+	end)
+end
+
+function CameraController.getSubject(): Humanoid?
+	return currentSubject
+end
+
+function CameraController.getCharacter(): Model?
+	return currentCharacter
+end
+
+function CameraController.isBound(): boolean
+	return followConnection ~= nil
+end
+
+function CameraController.destroy(): ()
+	if followConnection ~= nil then
+		followConnection:Disconnect()
+		followConnection = nil
+	end
+	currentCharacter = nil
+	currentSubject = nil
+end
+
+return CameraController
+]]></string>
+          </Properties>
+        </Item>
+        <Item class="ModuleScript" referent="25">
           <Properties>
             <string name="Name">EffectsController</string>
             <string name="Source"><![CDATA[--!strict
@@ -12126,7 +12347,7 @@ return EffectsController
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="25">
+        <Item class="ModuleScript" referent="26">
           <Properties>
             <string name="Name">HudController</string>
             <string name="Source"><![CDATA[--!strict
@@ -12134,17 +12355,16 @@ return EffectsController
 	PULSE · HudController (Client / StarterPlayerScripts.PulseClient.HudController)
 	────────────────────────────────────────────────────────────────────────
 	"단순하고 깔끔한" HUD입니다. 모바일 우선(가로 화면 · 노치 여백 · 큰 글자)으로
-	펄스 에너지 바, 현재 무기, 이동 상태(걷기/달리기/대시/공중), 대시 상태,
+	펄스 에너지 바(6단계 수정: 화면 하단 중앙), 현재 무기, 대시 상태,
 	실드 상태(가능/활성 N.N초/쿨다운/부족), 실드 지속시간 게이지,
-	충전 구역 안내("충전 중 (A +30/s)"), 매치·버전 안내 문구를 화면 위에 표시합니다.
+	충전 구역 안내("충전 중 (A +30/s)"), 매치 정보(왼쪽 위)·버전 문구(위쪽 중앙)를 표시합니다.
 
 	2단계에서 붙인 것
 	  · 실시간 에너지 바 — 서버가 보낸 에너지 값(energyTarget)을 향해 표시 값을 매 프레임
 	    부드럽게 보간(lerp)해서 바 폭·숫자가 천천히 따라갑니다. 0~100 숫자와 바 폭 모두 표시 전용.
 	  · 대시 상태 문구 — 쿨다운 남은 초 / 에너지 부족(<25, 필요량 표시) / 가능.
-	  · 현재 이동 상태 문구 — 걷기 / 달리기 / 대시 / 공중 (init.client가 서버 상태 + 로컬 Humanoid로 판정).
 	  · 화면 크기(ViewportSize)가 바뀌면 UIScale을 다시 계산해 반응형으로 조정합니다.
-	  · PC에서는 키 안내(WASD·Shift·Q·E·Space)를 왼쪽 아래에 표시하고, 모바일에서는 숨깁니다.
+	  · 6단계 수정(v0.6.1): 이동 상태 문구·PC 키 안내·조작법 안내 문구는 표시하지 않습니다.
 
 	3단계에서 붙인 것
 	  · 실드 상태 문구 — "실드: 가능" / "실드: 활성 N.N초" / "실드: 쿨다운 N.N초" / "실드: 부족 (필요 40)".
@@ -12180,12 +12400,12 @@ local HudController = {}
 
 local screenGui: ScreenGui? = nil
 local uiScale: UIScale? = nil
+local energyBarHolder: Frame? = nil
 local energyBarFill: Frame? = nil
 local energyLabel: TextLabel? = nil
 local shieldBarHolder: Frame? = nil
 local shieldBarFill: Frame? = nil
 local weaponLabel: TextLabel? = nil
-local movementLabel: TextLabel? = nil
 local dashStatusLabel: TextLabel? = nil
 local shieldStatusLabel: TextLabel? = nil
 local chargeLabel: TextLabel? = nil
@@ -12213,7 +12433,6 @@ local lastEnergyShieldSuffix = false
 local energyChargingGlow = false
 local shieldActive = false
 local weaponId: string = Config.DefaultWeapon
-local movementText = "이동: 걷기"
 local dashText = "대시: 가능"
 local dashColorHex = Config.UI.EnergyColor
 local shieldText = "실드: 가능"
@@ -12285,11 +12504,27 @@ local function computeResponsiveScale(): number
 	return base * factor
 end
 
+-- 6단계 수정(v0.6.1): 하단 중앙 에너지 HUD 배치 — 화면 크기·터치 여부에 맞춰 폭과 아래 여백을 정합니다.
+local function refreshEnergyLayout(): ()
+	local holder = energyBarHolder
+	if holder == nil then
+		return
+	end
+	local scale = computeResponsiveScale()
+	local camera = Workspace.CurrentCamera
+	local viewport = if camera ~= nil then camera.ViewportSize else Vector2.new(1280, 720)
+	local layout = Config.computeEnergyHudLayout(viewport.X, viewport.Y, UserInputService.TouchEnabled, scale)
+	holder.AnchorPoint = Vector2.new(0.5, 1)
+	holder.Position = UDim2.new(0.5, 0, 1, -layout.BottomOffset)
+	holder.Size = UDim2.fromOffset(layout.Width, Config.UI.EnergyBarHeight + 6)
+end
+
 local function refreshScale(): ()
 	local scale = uiScale
 	if scale ~= nil then
 		scale.Scale = computeResponsiveScale()
 	end
+	refreshEnergyLayout()
 end
 
 local function refreshEnergy(force: boolean?): ()
@@ -12473,11 +12708,7 @@ local function refreshKillFeed(): ()
 	end
 end
 
-local function refreshMovement(): ()
-	local movement = movementLabel
-	if movement ~= nil then
-		movement.Text = movementText
-	end
+local function refreshDash(): ()
 	local dash = dashStatusLabel
 	if dash ~= nil then
 		dash.Text = dashText
@@ -12589,14 +12820,15 @@ function HudController.init(): ()
 	scale.Parent = gui
 	uiScale = scale
 
-	-- 상단 중앙: 펄스 에너지 바
+	-- 6단계 수정(v0.6.1): 하단 중앙: 펄스 에너지 바 (AnchorPoint 하단 중앙 · 폭·여백은 refreshEnergyLayout이 계산)
 	local barHolder = Instance.new("Frame")
 	barHolder.Name = "EnergyBarHolder"
-	barHolder.AnchorPoint = Vector2.new(0.5, 0)
-	barHolder.Position = UDim2.new(0.5, 0, 0, Config.UI.SafeAreaPadding)
+	barHolder.AnchorPoint = Vector2.new(0.5, 1)
+	barHolder.Position = UDim2.new(0.5, 0, 1, -Config.UI.SafeAreaPadding)
 	barHolder.Size = UDim2.fromOffset(Config.UI.EnergyBarWidth, Config.UI.EnergyBarHeight + 6)
 	barHolder.BackgroundTransparency = 1
 	barHolder.Parent = gui
+	energyBarHolder = barHolder
 
 	local barBackground = Instance.new("Frame")
 	barBackground.Name = "EnergyBarBackground"
@@ -12625,6 +12857,7 @@ function HudController.init(): ()
 		16
 	)
 	energyText.TextXAlignment = Enum.TextXAlignment.Center
+	energyText.TextScaled = true
 	energyLabel = energyText
 
 	-- 에너지 바 바로 아래: 실드 지속시간 게이지 (활성 중에만 보임)
@@ -12651,10 +12884,11 @@ function HudController.init(): ()
 	shieldBarFill = shieldFill
 
 	-- 4단계: CHARGER 충전 게이지 (충전 중에만 표시) — 실드 게이지 바로 아래
+	local chargeGaugeWidthRatio = Config.UI.ChargeGaugeWidth / Config.UI.EnergyBarWidth
 	local chargeGaugeText = makeTextLabel(
 		"ChargeGaugeLabel",
 		barHolder,
-		UDim2.fromOffset(Config.UI.ChargeGaugeWidth, 16),
+		UDim2.new(chargeGaugeWidthRatio, 0, 0, 16),
 		UDim2.new(0.5, 0, 1, 12),
 		Vector2.new(0.5, 0),
 		13
@@ -12668,7 +12902,7 @@ function HudController.init(): ()
 	chargeGauge.Name = "ChargeGaugeBackground"
 	chargeGauge.AnchorPoint = Vector2.new(0.5, 0)
 	chargeGauge.Position = UDim2.new(0.5, 0, 1, 30)
-	chargeGauge.Size = UDim2.fromOffset(Config.UI.ChargeGaugeWidth, Config.UI.ChargeGaugeHeight)
+	chargeGauge.Size = UDim2.new(chargeGaugeWidthRatio, 0, 0, Config.UI.ChargeGaugeHeight)
 	chargeGauge.BackgroundColor3 = Color3.fromHex(Config.UI.PanelColor)
 	chargeGauge.BackgroundTransparency = 0.3
 	chargeGauge.BorderSizePixel = 0
@@ -12686,11 +12920,11 @@ function HudController.init(): ()
 	addCorner(chargeGaugeInner, Config.UI.ChargeGaugeHeight)
 	chargeGaugeFill = chargeGaugeInner
 
-	-- 그 아래: 무기 이름 → 이동 상태 → 대시 상태 → 실드 상태 → 충전 구역 표시
+	-- 그 아래: 무기 이름 → 대시 상태 → 실드 상태 → 충전 구역 표시 (6단계 수정: 이동 상태 줄 삭제로 한 칸씩 위로)
 	local weapon = makeTextLabel(
 		"WeaponLabel",
 		barHolder,
-		UDim2.fromOffset(Config.UI.EnergyBarWidth, 22),
+		UDim2.new(1, 0, 0, 22),
 		UDim2.new(0.5, 0, 1, 42),
 		Vector2.new(0.5, 0),
 		15
@@ -12698,23 +12932,11 @@ function HudController.init(): ()
 	weapon.TextScaled = true
 	weaponLabel = weapon
 
-	local movement = makeTextLabel(
-		"MovementLabel",
-		barHolder,
-		UDim2.fromOffset(Config.UI.EnergyBarWidth, 20),
-		UDim2.new(0.5, 0, 1, 64),
-		Vector2.new(0.5, 0),
-		14
-	)
-	movement.TextColor3 = Color3.fromHex(Config.UI.EnergyColor)
-	movement.TextScaled = true
-	movementLabel = movement
-
 	local dashStatus = makeTextLabel(
 		"DashStatusLabel",
 		barHolder,
-		UDim2.fromOffset(Config.UI.EnergyBarWidth, 20),
-		UDim2.new(0.5, 0, 1, 84),
+		UDim2.new(1, 0, 0, 20),
+		UDim2.new(0.5, 0, 1, 64),
 		Vector2.new(0.5, 0),
 		14
 	)
@@ -12724,8 +12946,8 @@ function HudController.init(): ()
 	local shieldStatus = makeTextLabel(
 		"ShieldStatusLabel",
 		barHolder,
-		UDim2.fromOffset(Config.UI.EnergyBarWidth, 20),
-		UDim2.new(0.5, 0, 1, 104),
+		UDim2.new(1, 0, 0, 20),
+		UDim2.new(0.5, 0, 1, 84),
 		Vector2.new(0.5, 0),
 		14
 	)
@@ -12735,8 +12957,8 @@ function HudController.init(): ()
 	local charge = makeTextLabel(
 		"ChargeLabel",
 		barHolder,
-		UDim2.fromOffset(Config.UI.EnergyBarWidth, 22),
-		UDim2.new(0.5, 0, 1, 126),
+		UDim2.new(1, 0, 0, 22),
+		UDim2.new(0.5, 0, 1, 104),
 		Vector2.new(0.5, 0),
 		15
 	)
@@ -12847,31 +13069,20 @@ function HudController.init(): ()
 	countdown.Visible = false
 	countdownLabel = countdown
 
-	-- 하단 중앙: 상태/매치 안내 문구 (6단계: 모바일 공격 버튼과 겹치지 않게 폭 축소)
+	-- 6단계 수정(v0.6.1): 버전·상태 문구는 에너지 HUD가 쓰던 위쪽 중앙으로 이동합니다.
 	local status = makeTextLabel(
 		"StatusLabel",
 		gui,
-		UDim2.fromOffset(Config.UI.StatusWidth, 22),
-		UDim2.new(0.5, 0, 1, -Config.UI.SafeAreaPadding),
-		Vector2.new(0.5, 1),
+		UDim2.fromOffset(Config.UI.StatusWidth, 20),
+		UDim2.new(0.5, 0, 0, Config.UI.SafeAreaPadding),
+		Vector2.new(0.5, 0),
 		14
 	)
 	status.TextColor3 = Color3.fromHex(Config.UI.EnergyColor)
+	status.TextScaled = true
 	statusLabel = status
 
-	-- PC 키 안내 (모바일에서는 숨김)
-	local keyHint = makeTextLabel(
-		"KeyHintLabel",
-		gui,
-		UDim2.fromOffset(420, 20),
-		UDim2.new(0, Config.UI.SafeAreaPadding, 1, -Config.UI.SafeAreaPadding),
-		Vector2.new(0, 1),
-		13
-	)
-	keyHint.Text = "WASD 이동 · Shift 달리기 · Q 대시 · E 실드 · 좌클릭 공격 · 1/2/3 무기 · Space 점프"
-	keyHint.TextXAlignment = Enum.TextXAlignment.Left
-	keyHint.TextScaled = true
-	keyHint.Visible = not UserInputService.TouchEnabled
+	-- 6단계 수정(v0.6.1): PC 키 안내·조작법 문구는 HUD에서 완전히 제거했습니다(입력 기능은 그대로 유지).
 
 	screenGui = gui
 	energyBarFill = fill
@@ -12886,10 +13097,9 @@ function HudController.init(): ()
 	energyChargingGlow = false
 	shieldActive = false
 	weaponId = Config.DefaultWeapon
-	movementText = "이동: 걷기"
-	dashText = "대시: 가능 (Q / 대시 버튼)"
+	dashText = "대시: 가능"
 	dashColorHex = Config.UI.EnergyColor
-	shieldText = "실드: 가능 (E / 실드 버튼)"
+	shieldText = "실드: 가능"
 	shieldColorHex = Config.UI.ShieldColor
 	shieldRemainingSeconds = 0
 	chargingZoneLabel = nil
@@ -12911,7 +13121,7 @@ function HudController.init(): ()
 	refreshScale()
 	refreshEnergy(true)
 	refreshWeapon()
-	refreshMovement()
+	refreshDash()
 	refreshShieldStatus()
 	refreshCharge()
 	refreshScore()
@@ -12960,7 +13170,7 @@ end
 
 -- 3단계: 실드 상태 문구 + 지속시간 게이지.
 --   활성 중 → "실드: 활성 N.N초" + 게이지 / 쿨다운 → "실드: 쿨다운 N.N초" /
---   에너지 부족(<40) → "실드: 부족 (필요 40)" / 그 외 → "실드: 가능 (E / 실드 버튼)"
+--   에너지 부족(<40) → "실드: 부족 (필요 40)" / 그 외 → "실드: 가능"
 function HudController.setShieldStatus(active: boolean, remaining: number, cooldownRemaining: number, energyEnough: boolean): ()
 	local previousActive = shieldActive
 	shieldActive = active
@@ -12978,7 +13188,7 @@ function HudController.setShieldStatus(active: boolean, remaining: number, coold
 		text = "실드: 부족 (필요 " .. tostring(Config.Energy.ShieldCost) .. ")"
 		colorHex = Config.UI.EnergyLowColor
 	else
-		text = "실드: 가능 (E / 실드 버튼)"
+		text = "실드: 가능"
 		colorHex = Config.UI.ShieldColor
 	end
 	if shieldText ~= text or shieldColorHex ~= colorHex then
@@ -13133,15 +13343,6 @@ function HudController.setMatchInfo(text: string): ()
 	end
 end
 
--- 현재 이동 상태 문구 (예: "이동: 걷기" / "이동: 달리기" / "이동: 대시" / "이동: 공중")
-function HudController.setMovementState(text: string): ()
-	if movementText == text then
-		return
-	end
-	movementText = text
-	refreshMovement()
-end
-
 -- 대시 상태 문구: 쿨다운 남은 초 / 에너지 부족(<25) / 가능
 function HudController.setDashStatus(cooldownRemaining: number, energyEnough: boolean): ()
 	local text: string
@@ -13153,7 +13354,7 @@ function HudController.setDashStatus(cooldownRemaining: number, energyEnough: bo
 		text = "대시: 쿨다운 " .. string.format("%.1f", cooldownRemaining) .. "초"
 		colorHex = Config.UI.TextColor
 	else
-		text = "대시: 가능 (Q / 대시 버튼)"
+		text = "대시: 가능"
 		colorHex = Config.UI.EnergyColor
 	end
 	if dashText == text and dashColorHex == colorHex then
@@ -13161,7 +13362,7 @@ function HudController.setDashStatus(cooldownRemaining: number, energyEnough: bo
 	end
 	dashText = text
 	dashColorHex = colorHex
-	refreshMovement()
+	refreshDash()
 end
 
 function HudController.setVisible(visible: boolean): ()
@@ -13200,12 +13401,12 @@ function HudController.destroy(): ()
 	end
 	screenGui = nil
 	uiScale = nil
+	energyBarHolder = nil
 	energyBarFill = nil
 	energyLabel = nil
 	shieldBarHolder = nil
 	shieldBarFill = nil
 	weaponLabel = nil
-	movementLabel = nil
 	dashStatusLabel = nil
 	shieldStatusLabel = nil
 	chargeLabel = nil
@@ -13225,7 +13426,7 @@ return HudController
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="26">
+        <Item class="ModuleScript" referent="27">
           <Properties>
             <string name="Name">InputController</string>
             <string name="Source"><![CDATA[--!strict
@@ -13293,6 +13494,10 @@ local sendAction: SendActionFn? = nil
 
 local enabled = false
 local touchVisible = true
+-- 6단계 수정(v0.6.1): 로비에서는 이동(조이스틱·점프)만 허용하고 전투 입력(대시·실드·공격·무기·달리기)은 끕니다.
+local combatEnabled = true
+-- 6단계 수정(v0.6.1): 로비에서는 조이스틱·점프를 로비 패널 사이 가운데 아래 여백에 배치합니다.
+local lobbyLayout = false
 local platform: Platform = "Desktop"
 local moveVector: Vector3 = Vector3.zero
 local aimDirection: Vector3 = Vector3.zero
@@ -13490,6 +13695,9 @@ end
 local resetJoystick: () -> ()
 
 local function setSprint(active: boolean): ()
+	if not combatEnabled then
+		return
+	end
 	if sprintHeld == active then
 		return
 	end
@@ -13513,7 +13721,7 @@ end
 
 -- 4단계: Fire 요청 1회 전송 — 방향은 카메라가 보는 3D 단위 벡터(서버가 판정·피해를 계산)
 local function sendFireRequest(): ()
-	if not enabled then
+	if not enabled or not combatEnabled then
 		return
 	end
 	local send = sendAction
@@ -13636,6 +13844,7 @@ local function buildTouchControls(): ()
 	base.BackgroundTransparency = 0.5
 	base.BorderSizePixel = 0
 	base.Active = true
+	base.Visible = true
 	base.Parent = gui
 	makeCorner(base, baseDiameter)
 
@@ -13648,6 +13857,7 @@ local function buildTouchControls(): ()
 	knob.BackgroundColor3 = Color3.fromHex(ui.EnergyColor)
 	knob.BackgroundTransparency = 0.15
 	knob.BorderSizePixel = 0
+	knob.Visible = true
 	knob.Parent = base
 	makeCorner(knob, knobSize / 2)
 
@@ -13668,6 +13878,7 @@ local function buildTouchControls(): ()
 	jump.TextSize = 18
 	jump.TextColor3 = Color3.fromHex(ui.PanelColor)
 	jump.Text = "점프"
+	jump.Visible = true
 	jump.Parent = gui
 	makeCorner(jump, buttonSize / 2)
 	jumpButton = jump
@@ -13683,6 +13894,7 @@ local function buildTouchControls(): ()
 	dash.BorderSizePixel = 0
 	dash.AutoButtonColor = true
 	dash.Text = ""
+	dash.Visible = true
 	dash.Parent = gui
 	makeCorner(dash, buttonSize / 2)
 	dashButton = dash
@@ -13723,6 +13935,7 @@ local function buildTouchControls(): ()
 	shield.BorderSizePixel = 0
 	shield.AutoButtonColor = true
 	shield.Text = ""
+	shield.Visible = true
 	shield.Parent = gui
 	makeCorner(shield, buttonSize / 2)
 	shieldButton = shield
@@ -13772,6 +13985,7 @@ local function buildTouchControls(): ()
 	fire.BorderSizePixel = 0
 	fire.AutoButtonColor = true
 	fire.Text = ""
+	fire.Visible = true
 	fire.Parent = gui
 	makeCorner(fire, buttonSize / 2)
 	fireButton = fire
@@ -13820,6 +14034,7 @@ local function buildTouchControls(): ()
 		chip.TextColor3 = Color3.fromHex(ui.TextColor)
 		local spec = Config.getWeapon(weaponId)
 		chip.Text = if spec ~= nil then spec.DisplayName else weaponId
+		chip.Visible = true
 		chip.Parent = gui
 		makeCorner(chip, 8)
 		weaponChips[weaponId] = chip
@@ -13984,7 +14199,7 @@ local function onFrame(_deltaSeconds: number): ()
 	end
 	-- 4단계: 조준 방향 갱신 + RAPID 누르고 있는 동안 연속 발사(쿨다운마다 Fire 요청)
 	aimDirection = computeAimDirection()
-	if fireHeld and currentWeaponId == "RAPID" then
+	if combatEnabled and fireHeld and currentWeaponId == "RAPID" then
 		local rapidSpec = Config.getWeapon("RAPID")
 		if rapidSpec ~= nil then
 			local now = os.clock()
@@ -14033,12 +14248,46 @@ local function onFrame(_deltaSeconds: number): ()
 	end
 end
 
+-- 6단계 수정(v0.6.1): 터치 버튼 배치 — 일반(전투)은 원래 자리, 로비는 로비 패널(760×380) 사이 가운데 아래 여백.
+local function applyTouchLayout(): ()
+	local ui = Config.UI
+	local safe = ui.SafeAreaPadding
+	local base = joystickBase
+	local jump = jumpButton
+	if lobbyLayout then
+		local camera = Workspace.CurrentCamera
+		local viewport = if camera ~= nil then camera.ViewportSize else Vector2.new(800, 420)
+		local scale = math.max(0.1, currentTouchScale)
+		local baseHeight = viewport.Y / scale
+		-- 로비 루트(760×380)가 화면 중앙일 때 그 아래쪽과 같은 높이로 맞춥니다(800×420에서 20px).
+		local bottomInset = math.max(safe + 4, (baseHeight - 380) / 2)
+		if base ~= nil then
+			base.AnchorPoint = Vector2.new(0, 1)
+			base.Position = UDim2.new(0.5, -6, 1, -bottomInset)
+		end
+		if jump ~= nil then
+			jump.AnchorPoint = Vector2.new(0, 1)
+			jump.Position = UDim2.new(0.5, 118, 1, -bottomInset)
+		end
+	else
+		if base ~= nil then
+			base.AnchorPoint = Vector2.new(0, 1)
+			base.Position = UDim2.new(0, safe + 16, 1, -(safe + 16))
+		end
+		if jump ~= nil then
+			jump.AnchorPoint = Vector2.new(1, 1)
+			jump.Position = UDim2.new(1, -safe, 1, -safe)
+		end
+	end
+end
+
 local function refreshTouchScale(): ()
 	currentTouchScale = computeResponsiveScale()
 	local scale = touchScale
 	if scale ~= nil then
 		scale.Scale = currentTouchScale
 	end
+	applyTouchLayout()
 end
 
 -- ────────────────────────────────────────────────────────────────
@@ -14078,6 +14327,8 @@ function InputController.init(options: InitOptions?): ()
 	platform = InputController.detectPlatform()
 	enabled = true
 	touchVisible = true
+	combatEnabled = true
+	lobbyLayout = false
 	moveVector = Vector3.zero
 	aimDirection = Vector3.zero
 	sprintHeld = false
@@ -14149,6 +14400,52 @@ function InputController.isVisible(): boolean
 	return touchVisible
 end
 
+-- 6단계 수정(v0.6.1): 전투 입력(대시·실드·공격·무기 교체·달리기)과 전투 터치 버튼을 한 번에 켜고 끕니다.
+--   로비에서는 false → 조이스틱·점프만 보이고 작동합니다. 꺼질 때 진행 중인 충전·연사 상태를 정리합니다.
+function InputController.setCombatEnabled(value: boolean): ()
+	combatEnabled = value
+	local dash = dashButton
+	if dash ~= nil then
+		dash.Visible = value
+	end
+	local shield = shieldButton
+	if shield ~= nil then
+		shield.Visible = value
+	end
+	local fire = fireButton
+	if fire ~= nil then
+		fire.Visible = value
+	end
+	for _, chip in weaponChips do
+		chip.Visible = value
+	end
+	if not value then
+		fireHeld = false
+		sprintHeld = false
+		if localCharging then
+			localCharging = false
+			local send = sendAction
+			if send ~= nil then
+				send(Constants.Actions.ChargeCancel, nil)
+			end
+		end
+	end
+end
+
+function InputController.isCombatEnabled(): boolean
+	return combatEnabled
+end
+
+-- 6단계 수정(v0.6.1): 로비 레이아웃 — 조이스틱·점프 버튼을 로비 패널과 겹치지 않는 가운데 아래로 옮깁니다.
+function InputController.setLobbyLayout(lobby: boolean): ()
+	lobbyLayout = lobby
+	applyTouchLayout()
+end
+
+function InputController.isLobbyLayout(): boolean
+	return lobbyLayout
+end
+
 function InputController.setEnabled(value: boolean): ()
 	enabled = value
 	if not enabled then
@@ -14205,7 +14502,7 @@ end
 -- 대시 요청을 서버로 보냅니다. (PC Q / 모바일 대시 버튼 공용)
 -- 반환: 실제로 요청을 보냈으면 true (짧은 연속 탭은 0.15초 디바운스로 무시)
 function InputController.requestDash(): boolean
-	if not enabled then
+	if not enabled or not combatEnabled then
 		return false
 	end
 	local send = sendAction
@@ -14258,7 +14555,7 @@ end
 -- 3단계: 실드 요청을 서버로 보냅니다. (PC E / 모바일 실드 버튼 공용 · payload 없음)
 -- 반환: 실제로 요청을 보냈으면 true (짧은 연속 탭은 0.15초 디바운스로 무시)
 function InputController.requestShield(): boolean
-	if not enabled then
+	if not enabled or not combatEnabled then
 		return false
 	end
 	local send = sendAction
@@ -14347,7 +14644,7 @@ end
 -- 4단계: 공격 버튼 누름 (PC 마우스 좌클릭 · 모바일 공격 버튼 공용)
 --   BLASTER → 1발 발사 / RAPID → 누르고 있는 동안 연속 발사 시작 / CHARGER → ChargeStart
 function InputController.onFirePressed(): ()
-	if not enabled then
+	if not enabled or not combatEnabled then
 		return
 	end
 	local send = sendAction
@@ -14391,7 +14688,7 @@ end
 
 -- 4단계: 무기 교체 요청 (PC 1/2/3 · 모바일 무기 칩 공용)
 function InputController.requestSwitchWeapon(weaponId: string): boolean
-	if not enabled then
+	if not enabled or not combatEnabled then
 		return false
 	end
 	local send = sendAction
@@ -14489,6 +14786,8 @@ function InputController.destroy(): ()
 	fireLabel = nil
 	weaponChips = {}
 	enabled = false
+	combatEnabled = true
+	lobbyLayout = false
 	moveVector = Vector3.zero
 	aimDirection = Vector3.zero
 	joystickInput = Vector2.zero
@@ -14502,7 +14801,7 @@ return InputController
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="27">
+        <Item class="ModuleScript" referent="28">
           <Properties>
             <string name="Name">LobbyController</string>
             <string name="Source"><![CDATA[--!strict
@@ -14515,8 +14814,8 @@ return InputController
 	  · 왼쪽 패널(348×380) : PULSE 로고(UIStroke + 펄스 라인 장식) · 모드 2×2 선택 · 선택 모드 설명 ·
 	    피드백 · 강조된 PLAY 버튼(펄스 링 모션) · 연습장 · 참여 취소
 	  · 오른쪽 열(164×380): 대기 중 인원 수·이름 목록(최대 8명) · 카운트다운 · 안내
-	  · 가운데 빈 영역     : 로비 3D 전시 무대(발광 플랫폼 위 캐릭터)가 보이는 자리
-	    — 로비 상태일 때만 카메라를 고정 환영 뷰(Config.Lobby.Camera*)로 바꿉니다.
+	  · 가운데 빈 영역     : 로비 3D 전시 무대(발광 플랫폼·데크 위를 자유롭게 걷는 캐릭터)가 보이는 자리
+	    — 로비 카메라는 CameraController가 플레이어를 3인칭으로 추적합니다(고정 카메라 없음).
 
 	원칙
 	  · 화면의 모든 값은 서버 스냅샷(MatchStateChanged · GetMatchState)만 표시합니다.
@@ -14560,7 +14859,6 @@ local modeInfoLabel: TextLabel? = nil
 local playButton: TextButton? = nil
 local _practiceButton: TextButton? = nil
 local cancelButton: TextButton? = nil
-local hintLabel: TextLabel? = nil
 local pulseRing: Frame? = nil
 local pulseStroke: UIStroke? = nil
 local _pulseDot: Frame? = nil
@@ -14574,10 +14872,6 @@ local selectedMode: string = Config.DefaultMode
 local localParticipant = false
 local visible = false
 local waitingStatusText = ""
-
--- 로비 카메라
-local cameraApplied = false
-local savedCameraType: Enum.CameraType? = nil
 
 -- ────────────────────────────────────────────────────────────────
 -- 내부 도우미
@@ -14615,45 +14909,10 @@ local function computeResponsiveScale(): number
 	return base * factor
 end
 
-local function applyLobbyCamera(): ()
-	local camera = Workspace.CurrentCamera
-	if camera == nil then
-		return
-	end
-	local lobby = Config.Lobby
-	local camPos = Vector3.new(lobby.CameraPosition.X, lobby.CameraPosition.Y, lobby.CameraPosition.Z)
-	local lookAt = Vector3.new(lobby.CameraLookAt.X, lobby.CameraLookAt.Y, lobby.CameraLookAt.Z)
-	pcall(function()
-		if not cameraApplied then
-			savedCameraType = camera.CameraType
-			cameraApplied = true
-		end
-		camera.CameraType = Enum.CameraType.Scriptable
-		camera.CFrame = CFrame.lookAt(camPos, lookAt)
-	end)
-end
-
-local function restoreCamera(): ()
-	if not cameraApplied then
-		return
-	end
-	local camera = Workspace.CurrentCamera
-	if camera ~= nil then
-		pcall(function()
-			camera.CameraType = if savedCameraType ~= nil then savedCameraType :: Enum.CameraType else Enum.CameraType.Custom
-		end)
-	end
-	cameraApplied = false
-	savedCameraType = nil
-end
-
 local function refreshScale(): ()
 	local scale = uiScale
 	if scale ~= nil then
 		scale.Scale = computeResponsiveScale()
-	end
-	if visible then
-		applyLobbyCamera()
 	end
 end
 
@@ -14895,7 +15154,6 @@ function LobbyController.init(options: InitOptions?): ()
 		viewportConnection = nil
 	end
 	stopPulseRing()
-	restoreCamera()
 	if screenGui ~= nil then
 		screenGui:Destroy()
 		screenGui = nil
@@ -15129,10 +15387,6 @@ function LobbyController.init(options: InitOptions?): ()
 	end)
 	cancelButton = cancel
 
-	hintLabel = makeLabel("HintLabel", left, UDim2.fromOffset(18, 361), UDim2.fromOffset(314, 14), 11, Config.UI.EnergyColor)
-	hintLabel.TextXAlignment = Enum.TextXAlignment.Left
-	hintLabel.Text = "인원이 모이면 자동으로 3초 카운트다운 후 경기가 시작됩니다"
-
 	-- ── 오른쪽 열 (164×380) : 대기 인원·이름·카운트다운·안내 ──
 	local right = Instance.new("Frame")
 	right.Name = "LobbyRightColumn"
@@ -15175,14 +15429,8 @@ function LobbyController.init(options: InitOptions?): ()
 	addCorner(infoCard, 16)
 	addStroke(infoCard, Config.UI.LobbySelectedColor, 1.2, 0.7)
 
-	local infoHint = makeLabel("LobbyHint", infoCard, UDim2.fromOffset(12, 10), UDim2.fromOffset(140, 92), 12, Config.UI.TextColor)
-	infoHint.TextScaled = false
-	infoHint.TextWrapped = true
-	infoHint.TextXAlignment = Enum.TextXAlignment.Left
-	infoHint.TextYAlignment = Enum.TextYAlignment.Top
-	infoHint.Text = "가운데 무대에서 캐릭터가 기다립니다.\n모드를 바꾸면 참여가 초기화됩니다.\nPLAY로 참가하면 인원이 찰 때 자동 시작합니다."
-
-	modeInfoLabel = makeLabel("ModeInfo", infoCard, UDim2.fromOffset(12, 112), UDim2.fromOffset(140, 36), 11, Config.UI.LobbySelectedColor)
+	-- 6단계 수정(v0.6.1): 로비 힌트 문구를 모두 제거하고 모드 설명만 카드 전체에 표시합니다.
+	modeInfoLabel = makeLabel("ModeInfo", infoCard, UDim2.fromOffset(12, 10), UDim2.fromOffset(140, 138), 12, Config.UI.LobbySelectedColor)
 	modeInfoLabel.TextScaled = false
 	modeInfoLabel.TextWrapped = true
 	modeInfoLabel.TextXAlignment = Enum.TextXAlignment.Left
@@ -15268,9 +15516,6 @@ function LobbyController.setVisible(value: boolean): ()
 		if guiExisting ~= nil then
 			guiExisting.Enabled = value
 		end
-		if value then
-			applyLobbyCamera()
-		end
 		return
 	end
 	visible = value
@@ -15279,13 +15524,11 @@ function LobbyController.setVisible(value: boolean): ()
 		gui.Enabled = value
 	end
 	if value then
-		applyLobbyCamera()
 		if not localParticipant then
 			startPulseRing()
 		end
 	else
 		stopPulseRing()
-		restoreCamera()
 	end
 end
 
@@ -15297,10 +15540,6 @@ function LobbyController.getSelectedMode(): string
 	return selectedMode
 end
 
-function LobbyController.isLobbyCameraActive(): boolean
-	return cameraApplied
-end
-
 function LobbyController.destroy(): ()
 	stopPulseRing()
 	if pulseDotTween ~= nil then
@@ -15310,7 +15549,6 @@ function LobbyController.destroy(): ()
 		end)
 		pulseDotTween = nil
 	end
-	restoreCamera()
 	if viewportConnection ~= nil then
 		viewportConnection:Disconnect()
 		viewportConnection = nil
@@ -15332,7 +15570,6 @@ function LobbyController.destroy(): ()
 	playButton = nil
 	_practiceButton = nil
 	cancelButton = nil
-	hintLabel = nil
 	pulseRing = nil
 	pulseStroke = nil
 	_pulseDot = nil
@@ -15345,7 +15582,7 @@ return LobbyController
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="28">
+        <Item class="ModuleScript" referent="29">
           <Properties>
             <string name="Name">ResultController</string>
             <string name="Source"><![CDATA[--!strict
@@ -15809,7 +16046,7 @@ return ResultController
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="29">
+        <Item class="ModuleScript" referent="30">
           <Properties>
             <string name="Name">SoundService</string>
             <string name="Source"><![CDATA[--!strict
@@ -16295,7 +16532,7 @@ return SoundService
       </Item>
     </Item>
   </Item>
-  <Item class="Workspace" referent="30">
+  <Item class="Workspace" referent="31">
     <Properties>
       <string name="Name">Workspace</string>
       <float name="Gravity">196.2</float>

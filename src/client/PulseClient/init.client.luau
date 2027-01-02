@@ -49,6 +49,7 @@ local LobbyController = require(script:WaitForChild("LobbyController"))
 local ResultController = require(script:WaitForChild("ResultController"))
 local SoundService = require(script:WaitForChild("SoundService"))
 local AnimationController = require(script:WaitForChild("AnimationController"))
+local CameraController = require(script:WaitForChild("CameraController"))
 
 local function log(message: string): ()
 	print("[PulseClient] " .. message)
@@ -103,17 +104,6 @@ local function sendLobbyRequest(action: string, payload: { [string]: any }?): { 
 	return response :: { [string]: any }
 end
 
-local function getLocalHumanoid(): Humanoid?
-	if localPlayer == nil then
-		return nil
-	end
-	local character = localPlayer.Character
-	if character == nil then
-		return nil
-	end
-	return character:FindFirstChildOfClass("Humanoid")
-end
-
 -- 5~6단계: 현재 매치 스냅샷(콜백에서도 읽으므로 컨트롤러 초기화보다 먼저 선언합니다)
 local currentMatchState: any = nil
 local matchStateReceivedAt = 0
@@ -150,6 +140,10 @@ InputController.init({ sendAction = sendAction })
 LobbyController.init({ sendLobbyRequest = sendLobbyRequest, onButtonClick = playButtonClick })
 ResultController.init({ sendLobbyRequest = sendLobbyRequest, onButtonClick = playButtonClick })
 
+-- 6단계 수정(v0.6.1): 카메라를 항상 로컬 캐릭터 추적(Custom · CameraSubject = Humanoid)으로 연결하고,
+-- CharacterAdded마다(리스폰·서버 LoadCharacter) 새 캐릭터로 다시 연결합니다. 로비 고정 카메라는 없습니다.
+CameraController.bind(localPlayer)
+
 -- 6단계: 로컬 캐릭터가 새로 생길 때마다(첫 스폰·리스폰) AnimationController를 다시 연결합니다.
 if localPlayer ~= nil then
 	if localPlayer.Character ~= nil then
@@ -160,17 +154,20 @@ if localPlayer ~= nil then
 	end)
 end
 
--- 5단계: 시작 상태 — 첫 매치 스냅샷이 오기 전까지 로비를 보여 주고 조작/HUD는 숨깁니다.
-HudController.setVisible(false)
-InputController.setVisible(false)
-InputController.setEnabled(false)
-LobbyController.setVisible(true)
+-- 5단계: 시작 상태 — 첫 매치 스냅샷이 오기 전까지 로비를 보여 줍니다.
+-- 6단계 수정(v0.6.1): 로비에서도 이동(조이스틱·점프)은 허용하고 전투 입력·전투 HUD만 숨깁니다.
+local initialPolicy = Config.getPhaseUiPolicy(Constants.MatchPhase.Idle)
+HudController.setVisible(initialPolicy.HudVisible)
+InputController.setVisible(initialPolicy.InputVisible)
+InputController.setCombatEnabled(initialPolicy.CombatEnabled)
+InputController.setLobbyLayout(initialPolicy.LobbyVisible)
+InputController.setEnabled(initialPolicy.MovementEnabled)
+LobbyController.setVisible(initialPolicy.LobbyVisible)
+CameraController.ensureFollow()
 
 -- ────────────────────────────── 4) 서버 → 클라이언트 반영 ──────────────────────────────
 
 local energyCurrent = Config.Energy.Max
-local serverSprinting = false
-local serverDashing = false
 local wasDashing = false
 local dashCooldownUntil = 0
 
@@ -284,11 +281,7 @@ playerStateChanged.OnClientEvent:Connect(function(state: any)
 		end
 		wasShieldActive = state.shieldActive
 	end
-	if type(state.sprinting) == "boolean" then
-		serverSprinting = state.sprinting
-	end
 	if type(state.dashing) == "boolean" then
-		serverDashing = state.dashing
 		if state.dashing and not wasDashing then
 			-- 서버가 대시를 승인해 상태가 "대시 중"으로 바뀐 순간 연출 (PC·모바일 공통)
 			EffectsController.playDash()
@@ -448,12 +441,23 @@ local function applyMatchState(matchState: any): ()
 	matchStateReceivedAt = os.clock()
 	local phase = matchState.Phase
 
+	-- 6단계 수정(v0.6.1): 단계별 화면·입력 전환은 Config.getPhaseUiPolicy 한 곳에서 정합니다.
+	--   · Idle/Waiting/Returning(로비): 로비 UI + 자유 이동(전투 입력·전투 HUD 숨김)
+	--   · Starting/Countdown: HUD 표시, 입력 잠금(서버 이동 고정) · InProgress: 이동·전투 입력 허용
+	--   · Ended/Result: 결과 화면, 입력 차단
+	local policy = Config.getPhaseUiPolicy(phase)
+	LobbyController.setVisible(policy.LobbyVisible)
+	HudController.setVisible(policy.HudVisible)
+	InputController.setVisible(policy.InputVisible)
+	InputController.setCombatEnabled(policy.CombatEnabled)
+	InputController.setLobbyLayout(policy.LobbyVisible)
+	InputController.setEnabled(policy.MovementEnabled)
+	if policy.CameraFollow then
+		CameraController.ensureFollow()
+	end
+
 	if phase == "Starting" or phase == "Countdown" or phase == "InProgress" then
-		LobbyController.setVisible(false)
 		ResultController.hide()
-		HudController.setVisible(true)
-		InputController.setVisible(true)
-		InputController.setEnabled(phase == "InProgress")
 		if phase == "Countdown" then
 			local countdown = tonumber(matchState.CountdownRemaining) or 0
 			setHudCountdownText(tostring(math.max(1, math.ceil(countdown))))
@@ -463,12 +467,8 @@ local function applyMatchState(matchState: any): ()
 		setHudMatchStatus(true, buildMatchInfoText(matchState, tonumber(matchState.CountdownRemaining), tonumber(matchState.RemainingSeconds)))
 		setLobbyCountdown(nil)
 	elseif phase == "Ended" or phase == "Result" then
-		LobbyController.setVisible(false)
-		HudController.setVisible(false)
 		setHudCountdownText(nil)
 		setHudMatchStatus(false, "")
-		InputController.setVisible(false)
-		InputController.setEnabled(false)
 		setLobbyCountdown(nil)
 		if type(matchState.Result) == "table" then
 			ResultController.show(matchState.Result, localUserId)
@@ -476,13 +476,9 @@ local function applyMatchState(matchState: any): ()
 	else
 		-- Idle · Waiting · Returning: 로비 화면
 		ResultController.hide()
-		HudController.setVisible(false)
 		setHudCountdownText(nil)
 		setHudMatchStatus(false, "")
-		InputController.setVisible(false)
-		InputController.setEnabled(false)
 		setLobbyCountdown(nil)
-		LobbyController.setVisible(true)
 	end
 	LobbyController.updateState(matchState, localUserId)
 
@@ -762,22 +758,7 @@ RunService.RenderStepped:Connect(function()
 		end
 	end
 
-	-- 이동 상태: 서버가 알려준 대시·달리기 여부 + 로컬 Humanoid의 공중 여부
-	local humanoid = getLocalHumanoid()
-	local airborne = humanoid ~= nil and humanoid.Health > 0 and humanoid.FloorMaterial == Enum.Material.Air
-
-	local modeText: string
-	if serverDashing then
-		modeText = "이동: 대시"
-	elseif airborne then
-		modeText = "이동: 공중"
-	elseif serverSprinting then
-		modeText = "이동: 달리기"
-	else
-		modeText = "이동: 걷기"
-	end
-	HudController.setMovementState(modeText)
-
+	-- 6단계 수정(v0.6.1): 이동 상태 문구는 HUD에서 완전히 제거했습니다.
 	local now = os.clock()
 
 	-- 대시: 서버가 준 쿨다운 남은 시간과 현재 에너지로 가능 여부 판단

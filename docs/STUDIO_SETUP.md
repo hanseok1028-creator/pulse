@@ -169,8 +169,8 @@ rojo build default.project.json -o Pulse.rbxlx
 
 5단계 로비→매치→결과 흐름은 그대로이고, 다음을 새로 확인합니다.
 
-1. **Output 로그** — `[PulseServer] MapService: GRID 3D 맵 생성 — 구성 파트 59개(... 장식 20) + 스폰 표시 8곳 (전체 67파트 ...)` · `[PulseServer] MapService: 로비 3D 전시 무대 생성 — 파트 13개 + 조명 5개` · `[PulseServer] 6단계 초기화 완료 — PULSE v0.6.0-phase6 ...` · `[PulseClient] SoundService 초기화 — 사운드 키 17개 ...` · `[PulseClient] AnimationController 초기화 ...` · `[PulseClient] EffectsController 초기화 ... (파트 풀 상한 40 · 컷오프 240 studs ...)` · `[PulseClient] LobbyController 초기화 — 로비 v6 ...`
-2. **로비 3D 전시 무대**: Play 직후 로비 카메라가 고정 환영 뷰로 바뀌어 발광 원판 위의 내 캐릭터가 왼쪽 패널과 오른쪽 열 사이에 보입니다. Explorer → `Workspace.PulseLobbyStage` (Platform·GlowRing·InnerDisc·Accent 2·Backdrop+Line 3·Light 기둥 4). 경기가 시작되면 무대와 조명이 숨고 카메라가 캐릭터 시점으로 돌아옵니다.
+1. **Output 로그** — `[PulseServer] MapService: GRID 3D 맵 생성 — 구성 파트 59개(... 장식 20) + 스폰 표시 8곳 (전체 67파트 ...)` · `[PulseServer] MapService: 로비 3D 전시 무대 생성 — 파트 18개 + 조명 5개` · `[PulseServer] 6단계 초기화 완료 — PULSE v0.6.1-phase6 ...` · `[PulseClient] SoundService 초기화 — 사운드 키 17개 ...` · `[PulseClient] AnimationController 초기화 ...` · `[PulseClient] EffectsController 초기화 ... (파트 풀 상한 40 · 컷오프 240 studs ...)` · `[PulseClient] LobbyController 초기화 — 로비 v6 ...`
+2. **로비 3D 전시 무대**: Play 직후 카메라가 내 캐릭터를 3인칭으로 따라가며, 발광 원판 위의 내 캐릭터가 왼쪽 패널과 오른쪽 열 사이에 보입니다. 로비에서 WASD·조이스틱·점프로 원판과 데크(40×36)를 자유롭게 다닐 수 있고 경계 가드에 막히며, PLAY로 매치가 시작되면 무대와 조명이 숨고 GRID로 이동합니다. Explorer → `Workspace.PulseLobbyStage` (Platform·GlowRing·InnerDisc·Accent 2·Backdrop+Line 3·Light 기둥 4). 경기가 시작되면 무대와 조명이 숨고 카메라가 캐릭터 시점으로 돌아옵니다.
 3. **로비 UI v6**: 왼쪽 — PULSE 로고(외곽선) · 펄스 라인 장식(움직이는 점) · 모드 2×2 · 선택 모드 설명 · PLAY(펄스 링 모션) · 연습장 · 참여 취소 / 오른쪽 — `대기 중 N명 · 최소/최대` · **참가자 이름 목록(최대 8명, 내 이름 ▶ 강조, 팀 표시)** · 카운트다운 · 모드 요약. 버튼을 누르면 클릭음(사운드 ID를 넣은 경우)이 납니다.
 4. **GRID 시각**: 중앙 광장 네온 테두리·엠블럼, 좌우 통로 색 코딩(좌 보라·우 주황 — 배리어·램프 가이드·경계 패널·네온 스트립), 2층 바닥 색 구분과 가장자리 스트립, 램프 입구 가이드, 경계 에너지 배리어, 스폰 원판 색상 + `S1..S8` 라벨. 구조·충돌·스폰·충전 구역·레이캐스트 판정은 5단계와 동일합니다.
 5. **연출·조작감**: 대시 잔상(파트 3개 + Trail) · 착지 먼지 링 · 실드 발동/종료/차단 링(서버 구체 옆 테두리 링 `PulseShieldRing` 포함) · 피격 화면 붉은 플래시 · CHARGER 충전 중 총구 발광(단계별 크기·색·완충 반짝임) · 충전 구역 발밑 펄스 링 · 처치·리스폰 링. RAPID 연사 중 카메라는 흔들리지 않습니다.
@@ -212,6 +212,17 @@ LobbyBGM = { SoundId = "rbxassetid://0987654321", Volume = 0.35, Cooldown = 0.5,
 ### 예전 방법(Command Bar)에 대해
 
 4단계까지는 매치 시작 UI가 없어 Studio Command Bar에서 `MatchService.registerPlayer`/`startMatch`를 직접 호출해야 했습니다. **5단계부터는 로비 UI의 PLAY로 매치가 시작되므로 Command Bar 호출이 필요 없습니다.** (테스트용으로 `MatchService.startMatch()`를 직접 부르는 것은 여전히 가능하지만, 로비 queue를 건너뛰므로 PLAY 흐름 확인에는 로비 UI를 쓰세요.)
+
+---
+
+## 5-C. 6단계 수정(v0.6.1-phase6) 동작 확인하기
+
+1. **로비 자유 이동**: ▶ Play 직후(GUI 없이 또는 모바일 에뮬레이터 가로) 로비에서 WASD·Space(PC) 또는 가운데 아래로 옮겨진 조이스틱·점프(모바일)로 캐릭터가 원판·데크 위를 걷고 뜁니다. 데크 4면의 반투명 시안 가드에 막혀 GRID 방향·맵 밖으로 나가지 않습니다. 로비에서 대시·실드·공격 버튼은 보이지 않고(PC 키를 눌러도 서버 응답이 `NOT_IN_MATCH`), 이동만으로 매치가 시작되지 않습니다.
+2. **카메라**: 로비에서는 캐릭터를 3인칭으로 추적하고, PLAY→카운트다운→경기 시작 때도 카메라가 GRID의 내 캐릭터를 계속 추적합니다(로비 환영 뷰 위치로 남지 않음). 상대에게 처치되어 리스폰하면 새 캐릭터를 다시 추적합니다. 결과 화면에서도 엉뚱한 곳을 보지 않으며, 로비 복귀 후에도 정상입니다. PC·모바일 에뮬레이터 모두 확인합니다.
+3. **에너지 HUD**: 경기 중 펄스 에너지 수치·게이지·실드 게이지·무기·대시/실드/충전 상태가 화면 맨 아래 중앙에 있고, 조이스틱·점프·대시·실드·공격 버튼·무기 칩과 겹치지 않습니다(800×420 가로 · 더 좁은 기기 · 세로 화면은 버튼 줄 위로 올라감). 버전 문구는 위쪽 중앙에 있습니다.
+4. **문구 정리**: 화면 어디에도 `WASD`·`Shift`·`Q 대시`·`E 실드`·`좌클릭`·`Space`·`(Q / 대시 버튼)` 같은 조작법 안내와 `이동: 걷기/달리기/대시/공중` 문구가 없습니다. `대시: 가능`·`실드: 가능`·`충전 중 (A +30/s)`·모드 설명·PLAY/연습장 버튼·킬 피드는 그대로 보입니다.
+5. **회귀**: 로비에서 PLAY → 3초 카운트다운 동안 이동·점프 잠김 → 경기 진행 중 이동·대시·실드·공격 정상 → 결과 화면 입력 차단 → 로비 복귀 후 다시 자유 이동.
+
 
 ## 6. 자주 나는 오류와 해결 방법
 
@@ -271,12 +282,12 @@ rojo serve
 
 - [ ] Explorer에 `ReplicatedStorage.PulseShared`의 모듈 4개(Config, Types, Constants, Net)가 있다
 - [ ] `ServerScriptService.PulseServer`가 Script이고 자식 모듈 **11개**(DataService, MapService, EnergyService, MovementService, MatchService, ScoreService, CombatService, ShieldVisualService, ActionService, LobbyService)가 있다
-- [ ] `StarterPlayer.StarterPlayerScripts.PulseClient`가 LocalScript이고 자식 모듈 **7개**(InputController, HudController, EffectsController, LobbyController, ResultController, **SoundService**, **AnimationController**)가 있다
-- [ ] ▶ Play 시 `[PulseServer] MapService: GRID 3D 맵 생성 — 구성 파트 59개 ... 장식 20 ... (전체 67파트)` · `로비 3D 전시 무대 생성 — 파트 13개 + 조명 5개` 로그와 Explorer의 `Workspace.PulseGridMap`(구성 58 + 바닥 1 + SpawnPad_1..8) · `Workspace.PulseLobbyStage`가 있다
-- [ ] ▶ Play 시 `[PulseServer] 6단계 초기화 완료 — PULSE v0.6.0-phase6 ...` · `[PulseServer] MatchService 초기화(5단계) ...` · `[PulseServer] LobbyService 초기화 ...` 로그가 나온다
+- [ ] `StarterPlayer.StarterPlayerScripts.PulseClient`가 LocalScript이고 자식 모듈 **8개**(InputController, HudController, EffectsController, LobbyController, ResultController, SoundService, AnimationController, **CameraController**)가 있다
+- [ ] ▶ Play 시 `[PulseServer] MapService: GRID 3D 맵 생성 — 구성 파트 59개 ... 장식 20 ... (전체 67파트)` · `로비 3D 전시 무대 생성 — 파트 18개 + 조명 5개` 로그와 Explorer의 `Workspace.PulseGridMap`(구성 58 + 바닥 1 + SpawnPad_1..8) · `Workspace.PulseLobbyStage`가 있다
+- [ ] ▶ Play 시 `[PulseServer] 6단계 초기화 완료 — PULSE v0.6.1-phase6 ...` · `[PulseServer] MatchService 초기화(5단계) ...` · `[PulseServer] LobbyService 초기화 ...` 로그가 나온다
 - [ ] ▶ Play 시 `[PulseClient] SoundService 초기화 ...` · `AnimationController 초기화 ...` · `LobbyController 초기화 — 로비 v6 ...` · `ResultController 초기화 ...` · `6단계 초기화 완료 ...` 로그가 나온다
-- [ ] Play 직후 **로비 v6**: 왼쪽 패널(로고·펄스 라인·모드 2×2·PLAY 펄스 링) + 가운데 발광 무대 위 내 캐릭터 + 오른쪽 대기 인원/이름 목록. 카메라가 로비 환영 뷰입니다
-- [ ] 모드 선택·PLAY → 무대·조명이 숨고 카메라 복원 → 3초 카운트다운(숫자마다 카운트다운 소리) → HUD 등장
+- [ ] Play 직후 **로비 v6**: 왼쪽 패널(로고·펄스 라인·모드 2×2·PLAY 펄스 링) + 가운데 발광 무대 위 내 캐릭터 + 오른쪽 대기 인원/이름 목록. 카메라가 캐릭터를 3인칭 추적하고 로비에서 자유 이동·점프가 됩니다(5-C 확인)
+- [ ] 모드 선택·PLAY → 무대·조명이 숨고 GRID로 배치 → 3초 카운트다운 → HUD 등장 · 카메라가 내 캐릭터를 추적
 - [ ] 경기 중 대시 잔상·실드 링(발동/종료/차단)·CHARGER 총구 발광·피격 화면 플래시·착지 먼지 링·충전 구역 펄스 링이 보인다
 - [ ] 1대1 또는 2대2에서 한 클라이언트가 나가면 남은 플레이어/팀이 `승리!` 결과를 받고 결과 부제에 `상대 이탈로 종료`가 붙는다(이탈자는 점수표에 없음)
 - [ ] 결과 화면 뒤 **로비 복귀/다음 경기** 정상 · 로비 복귀 후 전투 입력(공격·대시·실드)이 서버에서 차단된다

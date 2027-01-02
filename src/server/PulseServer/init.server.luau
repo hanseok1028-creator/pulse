@@ -346,6 +346,8 @@ ActionService.setStateNotifier(sendPlayerState)
 -- ────────────────────────────── 4-1) 5단계 매치 훅 · 로비 · 결과 ──────────────────────────────
 
 local BASE_HEALTH = Config.Character.BaseHealth
+-- 6단계 수정: 로비 단계에서 이 높이 아래로 떨어지면 로비 스폰으로 되돌립니다(경계 가드가 막지만 만약을 위한 보완).
+local LOBBY_FALL_RECOVER_Y = Config.Lobby.Center.Y - 20
 
 local function getHumanoidOf(player: Player): Humanoid?
 	local character = player.Character
@@ -607,6 +609,18 @@ RunService.Heartbeat:Connect(function(deltaSeconds: number)
 		local root = if character ~= nil then character:FindFirstChild("HumanoidRootPart") else nil
 		local rootPart: BasePart? = if root ~= nil and root:IsA("BasePart") then root :: BasePart else nil
 		local alive = humanoid ~= nil and humanoid.Health > 0
+
+		-- 6단계 수정: 로비(Idle/Waiting/Returning)에서 데크 밖으로 떨어지면 로비 스폰으로 복구합니다.
+		if alive and rootPart ~= nil and rootPart.Position.Y < LOBBY_FALL_RECOVER_Y then
+			local phaseNow = MatchService.getPhase()
+			local lobbyPhase = phaseNow == Constants.MatchPhase.Idle or phaseNow == Constants.MatchPhase.Waiting or phaseNow == Constants.MatchPhase.Returning
+			if lobbyPhase then
+				local recoverSpawn = lobbySpawnFor(player)
+				if recoverSpawn ~= nil then
+					teleportToSpawn(player, recoverSpawn)
+				end
+			end
+		end
 
 		-- 5단계: 카운트다운·경기 종료·결과 화면 동안 참가자 이동 고정 유지 (재설정이 있어도 매 프레임 다시 0)
 		if alive and humanoid ~= nil and MatchService.isMovementLocked() and MatchService.isParticipant(player) then

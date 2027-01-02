@@ -370,7 +370,7 @@ check(Constants.Limits.ActionBurstCapacity == Config.Input.MaxActionsPerSecond, 
 -- ────────────────────────────── 9) 2단계 이동 · 대시 ──────────────────────────────
 print("[9] 2단계 이동(Movement) · 펄스 대시(Dash)")
 checkEqual(Config.Phase, 6, "Config.Phase")
-checkEqual(Config.Version, "0.6.0-phase6", "Config.Version")
+checkEqual(Config.Version, "0.6.1-phase6", "Config.Version")
 checkEqual(Constants.Version, Config.Version, "Constants.Version = Config.Version")
 
 local movement = Config.Movement
@@ -536,7 +536,7 @@ check(Constants.Attributes.ShieldRemaining == "Pulse_ShieldRemaining" and Consta
 check(Constants.Attributes.ShieldVisual == "Pulse_ShieldVisual" and Constants.Tags.ShieldVisual == "Pulse_ShieldVisual", "실드 3D 구체 속성·태그 키")
 check(Constants.Attributes.PulseColor == "Pulse_PulseColor", "플레이어 펄스 색 속성 키")
 check(Constants.Tags.EnergyZone == "Pulse_EnergyZone", "충전 구역 태그 키")
-checkEqual(Constants.Version, "0.6.0-phase6", "Constants.Version (6단계)")
+checkEqual(Constants.Version, "0.6.1-phase6", "Constants.Version (6단계)")
 
 -- ──────────── 12) 4단계 무기 3종 · 전투 · 점수 · 조작/UI ────────────
 print("[12] 4단계 무기 3종 · 전투 규칙 · 점수 · 조작/UI")
@@ -691,7 +691,7 @@ check(Constants.Tags.GridMap == "Pulse_GridMap" and Constants.Tags.MapPart == "P
 -- ──────────── 14) 6단계 완성도 · 플레이 경험 설정 (사운드 · 애니메이션 · 연출 · 로비 무대) ────────────
 print("[14] 6단계 사운드 · 애니메이션 · 연출 · 로비 3D 무대")
 check(Config.Phase == 6, "Config.Phase = 6")
-checkEqual(Config.Version, "0.6.0-phase6", "6단계 Config.Version")
+checkEqual(Config.Version, "0.6.1-phase6", "6단계 Config.Version")
 checkEqual(Constants.Version, Config.Version, "Constants.Version = Config.Version (6단계)")
 check(#Config.SoundKeys >= 15, "Config.SoundKeys 15개 이상 (" .. tostring(#Config.SoundKeys) .. ")")
 local emptySoundIds = true

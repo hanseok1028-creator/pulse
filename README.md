@@ -1,13 +1,21 @@
 # PULSE
 
 > **3D 멀티플레이 경쟁 게임** — Roblox Studio / Luau / Rojo
-> 현재 버전: **v0.6.0-phase6** · **6단계(완성도·플레이 경험 개선 — 로비 3D 전시 무대·GRID 시각 개선·절차적 애니메이션·무기/실드 연출·사운드 시스템·HUD/UI·멀티플레이 안정성·모바일 최적화) 완료**
+> 현재 버전: **v0.6.1-phase6** · **6단계 완료 + 플레이 피드백 수정(로비 자유 이동·카메라 추적·하단 에너지 HUD·문구 정리)**
+
+**6단계 수정(v0.6.1-phase6) 이력 — 한석님이 Studio에서 플레이해 보고 짚은 5가지**
+- **로비 자유 이동**: 로비(Idle/Waiting/Returning)에서 WASD·모바일 조이스틱·점프로 무대(반지름 12)와 넓은 데크(40×36) 위를 자유롭게 걷고 뜁니다. 데크 4면 경계 가드(높이 10, 점프로 넘어갈 수 없음)로 GRID 방향·맵 밖 이탈을 막고, 만약 떨어지면 서버 Heartbeat가 로비 스폰으로 복구합니다. 로비에서는 이동만 허용하고 대시·실드·공격·무기 교체·달리기 요청은 클라이언트에서 숨김/차단, 서버 `setParticipantChecker`도 계속 `NOT_IN_MATCH`로 거부합니다. 모바일은 로비 패널 사이 가운데 아래에 조이스틱·점프만 표시합니다. 매치 시작(Starting/Countdown) 입력 잠금·InProgress 해제·결과 화면 입력 차단·로비 복귀 후 재이동은 `Config.getPhaseUiPolicy(phase)` 한 곳에서 정합니다.
+- **카메라 오류 수정**: 로비의 `Scriptable` 고정 환영 카메라를 제거하고 `CameraController`(신규)가 항상 `CameraType = Custom · CameraSubject = 현재 캐릭터 Humanoid`로 추적합니다. `CharacterAdded`마다 새 캐릭터로 재연결(리스폰·서버 `LoadCharacter` 대응), 단계 전환마다 `ensureFollow()`로 다시 연결합니다.
+- **에너지 HUD 하단 중앙**: `EnergyBarHolder`를 `AnchorPoint (0.5, 1)` · `Position (0.5, 0, 1, -여백)`로 하단 중앙에 배치합니다. `Config.computeEnergyHudLayout(화면 폭·높이·터치 여부·배율)`이 조이스틱과 공격 버튼 사이 안전 폭을 계산합니다(800×420 폭 272 · 844×390 폭 300 · 667×375 폭 213 · 세로 390×844는 버튼 줄 위로 올림). 버전·상태 문구(`StatusLabel`)는 위쪽 중앙으로 옮겼습니다.
+- **이동 상태 문구 삭제**: HUD의 `이동: 걷기 / 달리기 / 대시 / 공중` 라벨(`MovementLabel`)과 `HudController.setMovementState`를 제거했습니다(이동·속도·대시·달리기 기능은 그대로).
+- **조작법 안내 전부 삭제**: PC 키 안내(`KeyHintLabel`), `대시: 가능 (Q / 대시 버튼)`·`실드: 가능 (E / 실드 버튼)`의 키 안내 문구, 로비 힌트 2종(`HintLabel`·`LobbyHint`)을 제거했습니다. 기능 상태 표시(`대시: 가능`·`충전 중 (A +30/s)` 등)·모드 설명·버튼 라벨·킬 피드·에너지 수치/게이지는 유지합니다.
+- 검증: 새 `tests/fix_verify_test.luau` + `run_fix_verify_test.py` **102항목** 추가, 기존 6개 실행기 2,245항목 유지(버전 기대 문자열만 `0.6.1-phase6`으로 갱신) = **2,347항목 통과**. Luau 컴파일 오류 0 · `luau-lsp analyze` 진단 0 · `Pulse.rbxlx` 재빌드 · `PULSE-phase6.zip` 재생성.
 
 PULSE는 펄스 에너지(최대 100)로 **대시(25)** 와 **실드(40)** 를 쓰고, 성격이 다른 **무기 3종(BLASTER · RAPID · CHARGER)** 으로 싸우는 Roblox 3D 멀티플레이 경쟁 게임입니다. 모바일을 우선 설계하고 PC도 함께 지원합니다.
 
 **6단계에서 새로 동작하는 것**
 
-- **로비 3D 전시 무대 (`Config.Lobby` · `MapService.buildLobbyStage` · `LobbyController`)** — GRID 북쪽 밖 `Workspace.PulseLobbyStage`(파트 13 + 앵커 1 · 발광 원판 24 지름 · 네온 링 · 내부 원판 · 배경 패널+펄스 라인 3 · 조명 기둥 4 + 중심 조명). 로비 상태(Idle/Waiting/Returning)일 때만 보이고, 서버가 캐릭터를 무대 8자리(`MapService.getLobbySpawnPoint`)에 세우며, 클라이언트는 로비일 때만 카메라를 고정 환영 뷰로 바꿉니다. **로비 UI v6**: 왼쪽 패널(348×380)에 PULSE 로고(UIStroke)+펄스 라인 장식(움직이는 점) · 모드 2×2(150×50) · 선택 모드 설명 · **PLAY(190×58) 펄스 링 모션** · 연습장(114×58) · 참여 취소(312×42), 오른쪽 열(164)에 대기 인원·**이름 목록(최대 8명 · 내 이름 ▶ 강조 · 팀 표시)**·카운트다운·모드 요약. 가운데는 3D 캐릭터가 보이는 투명 영역.
+- **로비 3D 전시 무대 (`Config.Lobby` · `MapService.buildLobbyStage` · `LobbyController`)** — GRID 북쪽 밖 `Workspace.PulseLobbyStage`(파트 18 + 앵커 1 · 발광 원판 24 지름 · 네온 링 · 내부 원판 · 배경 패널+펄스 라인 3 · 조명 기둥 4 + 중심 조명). 로비 상태(Idle/Waiting/Returning)일 때만 보이고, 서버가 캐릭터를 무대 8자리(`MapService.getLobbySpawnPoint`)에 세우고, 6단계 수정부터는 로비에서도 자유 이동하며 `CameraController`가 플레이어를 3인칭 추적합니다. **로비 UI v6**: 왼쪽 패널(348×380)에 PULSE 로고(UIStroke)+펄스 라인 장식(움직이는 점) · 모드 2×2(150×50) · 선택 모드 설명 · **PLAY(190×58) 펄스 링 모션** · 연습장(114×58) · 참여 취소(312×42), 오른쪽 열(164)에 대기 인원·**이름 목록(최대 8명 · 내 이름 ▶ 강조 · 팀 표시)**·카운트다운·모드 요약. 가운데는 3D 캐릭터가 보이는 투명 영역.
 - **GRID 시각 개선 (`Config.Maps.GRID.Parts`, 구성 58 · 전체 70파트)** — 구조·치수·콜리전·스폰·충전 구역·레이캐스트 판정은 그대로. 추가 장식 16개(전부 `Solid=false` → CanCollide/CanQuery/CastShadow 없음): 경계 에너지 배리어 패널 4(남북 시안 · 서 보라 · 동 주황) · 중앙 광장 테두리 네온 4 + 엠블럼 2 · 2층 가장자리 스트립 2 · 램프 입구 가이드 4(좌 보라/우 주황). 2층 바닥 색 구분(#1D4E73) · 램프/기둥 Metal · 크레이트 #155E75 · 좌우 네온 좌 보라/우 주황 · 스폰 원판 색 순환 + `S1..S8` 라벨 · 충전 구역 라벨 UIStroke 통일. `Config.Match.MaxGridTotalParts = 70`으로 전체 파트 예산을 `validate()`가 검사합니다.
 - **캐릭터 애니메이션 (`AnimationController` 신규)** — Roblox 기본 `Animate`는 그대로 두고, `Humanoid.StateChanged`로 착지·점프·낙하를 읽어 절차적 연출(착지 먼지 링 등)로 연결. `Config.Animations` 11키는 **기본 전부 빈 문자열**이며, 권한 확인된 `rbxassetid://숫자`를 넣으면 pcall로 로드·재생합니다(없거나 실패해도 게임 계속). 리스폰 시 이전 연결을 정리하고 재바인딩합니다.
 - **무기·충전 연출 (`EffectsController` 확장·파트 풀)** — 빔·구·링·잔상 파트를 재사용하는 풀(활성 상한 40 · 총량 56 · 한도 초과 시 생략) · 카메라 기준 240 studs 넘는 이펙트 생략. BLASTER 빔+총구 섬광 · RAPID 짧고 가는 연속 빔(카메라 흔들림 없음) · CHARGER 강한 빔+총구 링/코어 · **충전 중 총구 발광**(`setChargeVisual`: 비율 0→1 크기 0.35→1.4 · 게이지 색→완충 색 · 완충 반짝임, 취소/발사 시 즉시 제거). 히트 스파크(피해 40 이상은 링) · 처치 폭발 3단 · 피격 화면 플래시 · 충전 구역 발밑 펄스 링 · 리스폰 링. 모두 서버 판정 피드백 이후에만 표시.
@@ -303,7 +311,8 @@ pulse/
 │       ├── init.client.luau        # 부팅 · 상태/피드백 수신 → HUD/연출/사운드 · 캐릭터 연결 · 충전 발광
 │       ├── InputController.luau    # PC·모바일 입력 (터치 버튼 라벨 TextScaled)
 │       ├── HudController.luau      # HUD (중복 생성 가드 · 폭 조정 · 구역 충전 맥동 · 값 변경 시만 갱신)
-│       ├── LobbyController.luau    # (6단계 개편) 로비 v6 UI · 펄스 링 · 대기 이름 목록 · 로비 카메라 환영 뷰
+│       ├── LobbyController.luau    # (6단계 개편) 로비 v6 UI · 펄스 링 · 대기 이름 목록 (로비 자유 이동 · 고정 카메라 없음)
+│       ├── CameraController.luau   # (6단계 수정 신규) 항상 플레이어 Humanoid 추적 · 리스폰(CharacterAdded) 재연결
 │       ├── ResultController.luau   # 결과 화면 (제목 UIStroke · 상대 이탈 문구 · 클릭음)
 │       ├── EffectsController.luau  # (6단계 확장) 파트 풀·컷오프·빔/링/잔상·충전 발광·실드/착지/리스폰/피격 플래시
 │       ├── SoundService.luau       # (6단계 신규) 2D 사운드 매니저 (쿨다운·풀·볼륨 클램프·빈 ID 건너뜀)
@@ -320,14 +329,16 @@ pulse/
     ├── match_grid_test.luau         # 5단계 GRID·매치·로비 (319 — 6단계 이탈 승리 규칙 반영)
     ├── run_match_test.py
     ├── polish_stability_test.luau   # (6단계 신규) 이탈 승리·중복 방지·HUD·사운드·8명 동시 전투·성능 (126)
-    └── run_polish_test.py
+    ├── run_polish_test.py
+    ├── fix_verify_test.luau         # (6단계 수정 신규) 로비 이동·카메라·하단 HUD·겹침·문구 제거 (102)
+    └── run_fix_verify_test.py
 ```
 
 ### 파일별 역할 한 줄 요약 (5단계 기준 — 4단계 항목은 그대로 유지)
 
 | 파일 | 역할 | 4단계에서 실제로 하는 일 |
 |---|---|---|
-| `Config.luau` | 모든 수치·설정 | (6단계) `Version 0.6.0-phase6` · `Phase 6` · `Config.Sounds` 17키(기본 `SoundId=""`) · `SoundSettings` · `Animations` 11키(기본 빈 문자열 · `UseDefaultAnimate`) · `Effects`(파트 상한 40 · 풀 56 · 컷오프 240 · 대시 잔상 3 · `RapidCameraShake=false` · `HitFlash*` · `ChargeGlow*` · `ShieldRingDiameter` 등) · `Lobby`(무대 중심 (0,5,-130) · 반지름 12 · 8자리 · 카메라 (-4,9.6,-116.5)→(-4,8.2,-130) · StageParts 13 · MaxStageParts 24) · GRID `Parts` 58개(장식 20) · `Match.MaxGridTotalParts 70` · `SpawnPadColors` · UI 폭 조정(KillFeedWidth 220 · StatusWidth 260 · MatchInfoWidth 228 · NoticeWidth 420) · `validate()` 확장. (5단계 유지) 모드 4종(목표 15 · 180초 · 리스폰 3/1초) · 로비/결과 UI 색. (4단계 유지) 무기 3종 수치·`Combat`·`Scoring` |
+| `Config.luau` | 모든 수치·설정 | (6단계) `Version 0.6.1-phase6` · `Phase 6` · `Config.Sounds` 17키(기본 `SoundId=""`) · `SoundSettings` · `Animations` 11키(기본 빈 문자열 · `UseDefaultAnimate`) · `Effects`(파트 상한 40 · 풀 56 · 컷오프 240 · 대시 잔상 3 · `RapidCameraShake=false` · `HitFlash*` · `ChargeGlow*` · `ShieldRingDiameter` 등) · `Lobby`(무대 중심 (0,5,-130) · 반지름 12 · 8자리 · StageParts 18 = 기존 13 + 데크 1 + 가드 4면 · MaxStageParts 24 · `getPhaseUiPolicy`/`computeEnergyHudLayout` 추가) · GRID `Parts` 58개(장식 20) · `Match.MaxGridTotalParts 70` · `SpawnPadColors` · UI 폭 조정(KillFeedWidth 220 · StatusWidth 260 · MatchInfoWidth 228 · NoticeWidth 420) · `validate()` 확장. (5단계 유지) 모드 4종(목표 15 · 180초 · 리스폰 3/1초) · 로비/결과 UI 색. (4단계 유지) 무기 3종 수치·`Combat`·`Scoring` |
 | `Types.luau` | 공용 타입 | `WeaponSpec` 확장, `ActionName`(+ChargeStart·ChargeCancel), `PlayerStateUpdate`(+weaponId·charging·chargeRatio·chargeStage·attackState·attackCooldownRemaining·kills·deaths·score·streak·maxStreak), `CombatFeedback`(+role·blocked·streak·killerName·victimName·message), `ScoreStats`, `KillFeedEntry`, `ActionResponse`(+weaponId·hit·killed·targetUserId·chargeRatio·chargeStage·charging·direction·cooldownRemaining) |
 | `Constants.luau` | 이름 모음 | `Version` 동기화, `Remotes.Events.KillFeed`(+1 → Event 7 + Function 2 = 9), `Actions`(+ChargeStart·ChargeCancel → 8종), `Attributes`(+Charging·Kills·Deaths·Score·Streak) |
 | `init.server.luau` | 서버 시작점 | 서비스 9개 초기화(Match → Score → Combat), `CombatFeedback`/`KillFeed` RemoteEvent, CombatService 피드백·방송·알림 배선, ScoreService 킬 피드 배선, `sendPlayerState`에 무기·공격 상태·충전·점수 추가 + 속성, Heartbeat 대시·사망 시 충전 취소, 캐릭터 스폰 시 `CombatService.onCharacterAdded`·`ScoreService.resetForRespawn`, 퇴장 시 Combat→Movement→Energy→Score 정리 |
@@ -348,8 +359,8 @@ pulse/
 | `ResultController.luau` | **결과 UI(5단계)** | 패널 760×392 — 승리/패배/무승부/연습 완료/경기 중단 · 최종 점수 · 점수표 8행(이름·팀·처치·사망·연속(최고)·점수 · 내 행 강조) · 로비 복귀(210×54) · 다음 경기(210×54) |
 | `DataService.luau` | 저장 뼈대 + 5단계 | `recordMatchResult(player, won, kills, deaths)` — 유효 경기만 메모리 프로필 전적 갱신(연습장·중단 제외). DataStore 실연동 없음 |
 | `MovementService.luau` | 이동·대시 | 2단계 + 4단계 이동 배율 + **5단계 `setMoveLocked`**(카운트다운·종료·결과 동안 대시/달리기 거부 `MOVE_LOCKED` · 진행 중 대시 취소) |
-| `InputController.luau` | 입력 | 4단계 + **5단계 `setVisible`**(로비·결과 화면에서 터치 버튼 숨김) |
-| `tests/*` | 검증 | 설정 정합성 **1,065항목** + project.json 4 / 이동·대시 **177항목** / 에너지·실드·충전 구역 **277항목** / 4단계 무기·전투·점수 **281항목** / 5단계 GRID·매치·로비 **319항목** / **6단계 완성도·안정성 126항목** — 합계 **2,245항목** |
+| `InputController.luau` | 입력 | 4단계 + 5단계 `setVisible` + **6단계 수정** `setCombatEnabled`(로비에서 전투 버튼 숨김·요청 차단) · `setLobbyLayout`(로비 패널 사이 가운데 아래 조이스틱·점프) |
+| `tests/*` | 검증 | 설정 정합성 **1,065항목** + project.json 4 / 이동·대시 **177항목** / 에너지·실드·충전 구역 **277항목** / 4단계 무기·전투·점수 **281항목** / 5단계 GRID·매치·로비 **319항목** / 6단계 완성도·안정성 **126항목** / **6단계 수정 검증 102항목** — 합계 **2,347항목** |
 
 ---
 
@@ -370,7 +381,7 @@ pulse/
    - `[PulseServer] MapService: GRID 3D 맵 생성 — 구성 파트 43개(경계벽 4 · 2층 2 · 램프 4 · 난간 10 · 엄폐물 14... ) + 스폰 표시 8곳 (Workspace.PulseGridMap)`
    - `[PulseServer] MatchService 초기화(5단계) — 기본 모드 개인전, 기본 맵 GRID, 모드 4종 · 카운트다운 3초 · 목표 점수 15점 · 경기 시간 180초 · 결과 표시 10초`
    - `[PulseServer] LobbyService 초기화 — 로비 요청 검증 준비(SelectMode · Play · Leave · ReturnToLobby · NextMatch · 허용 모드 4종)`
-   - `[PulseServer] 6단계 초기화 완료 — PULSE v0.6.0-phase6 / ... / 6단계(사운드 17키 · 절차적 애니메이션 · 이펙트 풀 · 로비 3D 전시 무대)`
+   - `[PulseServer] 6단계 초기화 완료 — PULSE v0.6.1-phase6 / ... / 6단계(사운드 17키 · 절차적 애니메이션 · 이펙트 풀 · 로비 3D 전시 무대)`
    - `[PulseClient] 6단계 초기화 완료 — ... · 로비 v6 · SoundService(사운드 키 17개) · AnimationController(선택 애니메이션 11키) · EffectsController(파트 풀 상한 40 · 컷오프 240 studs)`
    - `[PulseServer] 캐릭터 스폰 준비 — <이름> ...` (입장 시 서버가 `LoadCharacter` → 로비 스폰으로 이동)
    - `[PulseClient] LobbyController 초기화 — 로비 패널 760×380 ...` · `[PulseClient] ResultController 초기화 — 결과 패널 760×392 ...`
@@ -415,16 +426,17 @@ python tests\run_energy_shield_test.py      # 3단계 에너지·실드·충전 
 python tests\run_combat_test.py             # 4단계 무기·전투·실드 연동·점수 로직 (Roblox 스텁)
 python tests\run_match_test.py              # 5단계 GRID 3D 맵·매치·팀·리스폰·승패·로비 검증 (Roblox 스텁)
 python tests\run_polish_test.py             # 6단계 이탈 승리·중복 방지·HUD·사운드·8명 동시 전투·성능 (Roblox 스텁 · 신규)
+python tests\run_fix_verify_test.py         # 6단계 수정 — 로비 이동·카메라·하단 HUD·겹침·문구 제거 (Roblox 스텁 · 신규)
 ```
 
 - `run_config_test.py` → Luau 검사 **1,065 통과 / 0 실패** + `default.project.json` 검사 4 통과 (`ALL PASS`)
-  - 1~13장: 5단계까지의 Config·Constants 검사 유지(6단계 변경 반영: Version 0.6.0-phase6 · Phase 6 · GRID 파트 58개·장식 20개 · UI 폭 조정)
+  - 1~13장: 5단계까지의 Config·Constants 검사 유지(6단계 변경 반영: Version 0.6.1-phase6 · Phase 6 · GRID 파트 58개·장식 20개 · UI 폭 조정)
   - **14장 (6단계 신규, 99항목)**: Config.SoundKeys 15종 이상 · 모든 SoundId 기본 빈 문자열(지어낸 외부 음원 없음) · Volume 0~1 · Cooldown≥0 · 무기별 `Fire_<무기>` 키 · LobbyBGM Looped · `SoundSettings` · `Animations` 11키 전부 빈 문자열 + `UseDefaultAnimate` · `Effects.RapidCameraShake=false` · 활성 상한·컷오프·잔상·피격 플래시 색 · 로비 무대 8자리·StageParts≤24·경기장 밖·카메라 무대 응시 · 오류 코드 `OPPONENT_LEFT` · `MatchEndReasons` · 로비 태그/속성 · HUD 폭
 - `run_movement_test.py` → **177 통과 / 0 실패** (`ALL PASS`) — 2단계 177항목 그대로 통과
 - `run_energy_shield_test.py` → **277 통과 / 0 실패** (`ALL PASS`) — 3단계 277항목 그대로 통과(6단계 Version 확인만 갱신 · 구체/링/충전 표시 수치 유지)
 - `run_combat_test.py` → **281 통과 / 0 실패** (`ALL PASS`) — 4단계 281항목 그대로 통과(6단계 Version 확인만 갱신)
 - `run_match_test.py` → **319 통과 / 0 실패** (`ALL PASS`) — Types·Config·Constants·MapService·EnergyService·MovementService·MatchService·ScoreService·CombatService·ActionService·LobbyService·DataService 원문 + Roblox 스텁
-  - 6단계 갱신 부분: GRID 구성 파트 58개·전체 70개 예산 · 네온 장식 20개 · Version 0.6.0-phase6 · **[14] Duo Countdown 이탈 → 남은 팀(TeamA) 승리(OpponentLeft · ranked · 남은 3명 전적 1회) · [S] Duo 진행 중 Leave → 상대 팀(TeamB) 승리·이탈자 제외** (5단계의 NotEnoughPlayers 중단 기대값을 6단계 규칙에 맞게 바꾸고 사유 기록 · FFA 인원 미달 중단은 유지)
+  - 6단계 갱신 부분: GRID 구성 파트 58개·전체 70개 예산 · 네온 장식 20개 · Version 0.6.1-phase6 · **[14] Duo Countdown 이탈 → 남은 팀(TeamA) 승리(OpponentLeft · ranked · 남은 3명 전적 1회) · [S] Duo 진행 중 Leave → 상대 팀(TeamB) 승리·이탈자 제외** (5단계의 NotEnoughPlayers 중단 기대값을 6단계 규칙에 맞게 바꾸고 사유 기록 · FFA 인원 미달 중단은 유지)
 - `run_polish_test.py` → **126 통과 / 0 실패** (`ALL PASS`) — Types·Config·Constants·MapService·EnergyService·MovementService·MatchService·ScoreService·CombatService·ActionService·LobbyService·DataService·ShieldVisualService + 클라이언트 SoundService·AnimationController·HudController 원문 + Roblox 스텁(Sound Play/Stop · SoundService 서비스 · RunService · UserInputService · PlayerGui · 카메라 · Vector2 · task)
   - **[1]** 1대1 이탈 승리: InProgress 이탈 → Ended·OpponentLeft·ranked·남은 플레이어(1명 팀) 승리·이탈자 제외·전적 1회 · 중복 endMatch NotRunning · Result 알림 1회 · 로비 복귀 / Countdown 이탈 → 남은 플레이어 승리
   - **[2]** 2대2 이탈 승리: InProgress 이탈 → 남은 팀(TeamA 2명) 승리·점수 보존·남은 3명 정상 전적(승 2·패 1)·이탈자 0회 / Countdown 이탈 → 남은 팀 승리
@@ -460,16 +472,17 @@ rojo build default.project.json -o Pulse.rbxlx
 |---|---|---|
 | Luau 문법·컴파일 | `luau-compile --null` (Luau CLI) — 소스 24개 + 테스트 6개 | **전부 성공 · 오류 0** (30파일 · 21 KLOC → 648 KB 바이트코드) |
 | 타입·API 정적 검사 | `luau-lsp analyze` + `globalTypes.d.luau` + Rojo sourcemap — `src/` 전체(strict) | **진단 0건** (오류 0 · 경고 0) |
-| Place 파일 빌드 | `rojo build default.project.json -o Pulse.rbxlx` (Rojo 7.8.1) | **성공** — `Pulse.rbxlx` **630,650 bytes** (약 616 KB) · SoundService·AnimationController·로비 무대 포함 |
+| Place 파일 빌드 | `rojo build default.project.json -o Pulse.rbxlx` (Rojo 7.8.1) | **성공** — `Pulse.rbxlx` **643,754 bytes** (약 629 KB) · 6단계 수정 CameraController 포함 |
 | 설정 정합성 테스트 | `python3 tests/run_config_test.py` | **1,065 통과 / 0 실패** + project.json 4 통과 |
 | 이동·대시 로직 테스트 | `python3 tests/run_movement_test.py` | **177 통과 / 0 실패** |
 | 3단계 에너지·실드·충전 구역 테스트 | `python3 tests/run_energy_shield_test.py` | **277 통과 / 0 실패** |
 | 4단계 무기·전투·점수 테스트 | `python3 tests/run_combat_test.py` | **281 통과 / 0 실패** |
 | 5단계 GRID·매치·로비 테스트 | `python3 tests/run_match_test.py` | **319 통과 / 0 실패** |
 | **6단계 완성도·안정성 테스트** | `python3 tests/run_polish_test.py` | **126 통과 / 0 실패** |
-| **테스트 합계** | 6개 실행기 | **2,245 통과 / 0 실패** |
+| **6단계 수정 검증 테스트** | `python3 tests/run_fix_verify_test.py` | **102 통과 / 0 실패** |
+| **테스트 합계** | 7개 실행기 | **2,347 통과 / 0 실패** |
 | 8명 동시 전투 성능 (측정) | `run_polish_test.py` [7] | 1판 503틱 **6.4 ms**(틱당 12.7 µs) · 벤치 11판 3,464틱 **47.6 ms**(틱당 **13.7 µs**) · 서버 인스턴스 생성 **0개** · 상태 알림 1,929회 |
-| 배포용 압축 파일 | `PULSE-phase6.zip` (python zipfile, `.git`·`sourcemap.json`·zip·`__pycache__`·`_combined_*` 제외) | **생성 완료** — **43개 파일** · 약 **485 KB** · `pulse/` 아래 경로 |
+| 배포용 압축 파일 | `PULSE-phase6.zip` (python zipfile, `.git`·`sourcemap.json`·zip·`__pycache__`·`_combined_*` 제외) | **재생성 완료(같은 이름)** — **46개 파일** · 약 **512 KB** · `pulse/` 아래 경로 (CameraController·fix_verify 테스트 포함) |
 | git 저장소 | 로컬 커밋만 (`git push`는 메인 확인 후) | `feat: phase 6 polish — lobby/grid visuals, animation, effects, sound, stability` |
 
 ### Studio가 없어서 못 한 것 (직접 플레이로 확인 필요)
@@ -530,4 +543,5 @@ git push -u origin main
 | 2027-01-02 | v0.3.0-phase3 | **3단계 완료** — 실드(40 · 3.5초 유지 + 2.5초 재사용 대기 · 공격 차단 판정 `SHIELD_BLOCKED`), 서버 3D 실드 구체(`ShieldVisualService`), 충전 구역 A/B/C 파트·매 프레임 판정·점유 표시, PC E 실드 + 모바일 실드 버튼, HUD 실드 상태·게이지·충전 표시, `ActionService` 요청 검증, `tests/energy_shield_test.luau` 275항목 + 설정 테스트 481항목, `PULSE-phase3.zip`, 문서 4종 갱신 |
 | 2027-01-02 | **v0.4.0-phase4** | **4단계 완료** — 무기 3종(BLASTER 25 · RAPID 8/10·s · CHARGER 20~60/1.2초, 쿨다운·확산·충전 곡선·이동 배율·발사 빔), 서버 권위 `CombatService.requestFire`(토큰·무기별 쿨다운·방향 검증·벡터 레이캐스트 벽 차단·대상 탐색 2.4 studs·`TakeDamage`), CHARGER 서버 충전(`ChargeStart`/`ChargeCancel`), 실드 연동(공격자 `실드에 막힘!` · 방어자 `공격 방어!` 피드백), `ScoreService`(처치·사망·점수 100·연속/최고 연속·피해량·명중·실드 방어·킬 피드·경기 종료 통계 스냅샷), `ActionService` Fire/SwitchWeapon/ChargeStart/ChargeCancel + 조작 payload 즉시 거부, PC 좌클릭·1/2/3 + 모바일 공격 버튼·무기 칩, HUD 무기/공격 상태·충전 게이지·점수 기록·킬 피드·알림·히트마커, `EffectsController` 발사 빔·히트 스파크·제거 폭발·실드 차단 호출, `tests/combat_weapons_test.luau` 279항목 + 설정 테스트 556항목 + 에너지·실드 277항목, `Pulse.rbxlx`·`PULSE-phase4.zip`, 문서 4종 갱신 |
 | 2027-01-02 | **v0.5.0-phase5** | **5단계 완료** — GRID 3D 맵(`MapService.buildGridMap` · 42 구성 파트: 경계벽 4·2층 2·램프 4·난간 10·엄폐물 18·장식 4 + 스폰 원판 8 · `Config.Maps.GRID.Parts` · `Config.Map`), 게임 모드 4종(FFA 2~8 · Duel 2 · Duo 4 · Practice 1) + 목표 15점·180초·처치 1점·리스폰 3/1초, `MatchService` 8단계 상태 머신(Starting·Countdown·Ended·Result·Returning 추가 · 자동 카운트다운 3초 · 이동 고정 · 목표 점수 즉시 종료 · 시간 종료 승패 · 무승부 · 자동/버튼 로비 복귀), 자동 팀 배정 2:2와 팀킬 방지(`findTarget` 제외 · `FRIENDLY_FIRE` 차단 · `validateHit`), 리스폰 시스템(3초/1초 · 적과 먼 스폰 · 상태 초기화 · 종료 후 중단), `LobbyService`(`LobbyRequest` RemoteFunction 검증 · 모드 화이트리스트 · 조작 필드 거부) · `ActionService` 참가자 검사, `LobbyController` · `ResultController` 로비/결과 UI + HUD 매치 정보 줄·카운트다운, `CharacterAutoLoads=false` 서버 스폰/부활, `DataService.recordMatchResult`(연습장 제외), `tests/match_grid_test.luau` 315항목(16항목 + GRID + 보안) · 설정 테스트 860항목 · 4단계 테스트 281항목, `Pulse.rbxlx` · `PULSE-phase5.zip`, 문서 4종 갱신 |
-| 2027-01-02 | **v0.6.0-phase6** | **6단계 완료** — 로비 v6(3D 전시 무대 `Workspace.PulseLobbyStage` 13파트+앵커·`Config.Lobby`·로비 카메라 환영 뷰·로그인·펄스 라인·모드 2×2·PLAY 펄스 링·이름 목록 8명), GRID 시각 개선(장식 16개 추가 · 구성 58·전체 70파트 · `MaxGridTotalParts 70` · 스폰 원판 색+`S1..S8`), `AnimationController`(Humanoid 상태 콜백·`Config.Animations` 11키 빈 값 건너뜀·pcall 방어·리스폰 재바인딩), `EffectsController` 확장(파트 풀 40/56·컷오프 240·무기별 빔·CHARGER 충전 발광·실드/착지/리스폰/피격 플래시·대시 잔상), `ShieldVisualService` 테두리 링(`PulseShieldRing`), `SoundService`(2D·SoundGroup·쿨다운·풀 2·볼륨 클램프·빈 ID 건너뜀·`Config.Sounds` 17키), HUD 중복 생성 방지·폭 조정·모바일 TextScaled, 멀티플레이 안정성(1대1·2대2 이탈 승리 `OpponentLeft`·멱등 종료·결과/전적 1회·리스폰 토큰·동시 처치 원자성·로비/결과 입력 차단·상태 변경분만 전송), 모바일 성능 실측(8명 틱당 13.7µs·서버 파트 생성 0), `tests/polish_stability_test.luau` 126항목 + 설정 1,065항목(6단계 99항목 추가) + 매치 319항목 갱신, `Pulse.rbxlx`·`PULSE-phase6.zip`, 문서 4종 갱신 |
+| 2027-01-02 | **v0.6.1-phase6** | **6단계 완료** — 로비 v6(3D 전시 무대 `Workspace.PulseLobbyStage` 13파트+앵커·`Config.Lobby`·로비 카메라 환영 뷰·로그인·펄스 라인·모드 2×2·PLAY 펄스 링·이름 목록 8명), GRID 시각 개선(장식 16개 추가 · 구성 58·전체 70파트 · `MaxGridTotalParts 70` · 스폰 원판 색+`S1..S8`), `AnimationController`(Humanoid 상태 콜백·`Config.Animations` 11키 빈 값 건너뜀·pcall 방어·리스폰 재바인딩), `EffectsController` 확장(파트 풀 40/56·컷오프 240·무기별 빔·CHARGER 충전 발광·실드/착지/리스폰/피격 플래시·대시 잔상), `ShieldVisualService` 테두리 링(`PulseShieldRing`), `SoundService`(2D·SoundGroup·쿨다운·풀 2·볼륨 클램프·빈 ID 건너뜀·`Config.Sounds` 17키), HUD 중복 생성 방지·폭 조정·모바일 TextScaled, 멀티플레이 안정성(1대1·2대2 이탈 승리 `OpponentLeft`·멱등 종료·결과/전적 1회·리스폰 토큰·동시 처치 원자성·로비/결과 입력 차단·상태 변경분만 전송), 모바일 성능 실측(8명 틱당 13.7µs·서버 파트 생성 0), `tests/polish_stability_test.luau` 126항목 + 설정 1,065항목(6단계 99항목 추가) + 매치 319항목 갱신, `Pulse.rbxlx`·`PULSE-phase6.zip`, 문서 4종 갱신 |
+| 2027-01-02 | **v0.6.1-phase6** | **6단계 수정(플레이 피드백 5가지)** — 로비 자유 이동(데크 40×36 + 경계 가드 4면 + 낙하 복구, 모바일 로비 전용 조이스틱·점프 배치), `CameraController` 신규(항상 Custom·CameraSubject=Humanoid · `CharacterAdded` 리스폰 재연결 · 로비 Scriptable 카메라 제거), `Config.getPhaseUiPolicy` 단계별 화면·입력 정책, 에너지 HUD 하단 중앙(`Config.computeEnergyHudLayout` · 800×420 폭 272 · 좁은 화면 자동 조정 · 겹침 0), 이동 상태 문구(`MovementLabel`·`setMovementState`) 삭제, 조작법 안내 전부 삭제(`KeyHintLabel`·키 안내 괄호·로비 힌트 2종), `tests/fix_verify_test.luau` 102항목 + 기존 2,245항목 유지, `Pulse.rbxlx` 643,754 bytes · `PULSE-phase6.zip` 재생성 |

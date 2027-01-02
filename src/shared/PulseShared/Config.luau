@@ -30,6 +30,9 @@
 	연출 설정(Config.Effects — 이펙트 풀·컷오프 거리·대시 잔상·실드 링·피격 플래시),
 	로비 3D 전시 무대(Config.Lobby — 무대 파트·스폰 자리·카메라), GRID 시각 장식과
 	전체 파트 예산(Match.MaxGridTotalParts = 70), 로비/결과/HUD UI 크기·색을 정비했습니다.
+
+	6단계 수정(v0.6.1-phase6): 로비 자유 이동용 바닥(데크)·경계 가드 추가, 화면 단계별 UI/입력 정책
+	(Config.getPhaseUiPolicy)과 하단 중앙 에너지 HUD 배치 계산(Config.computeEnergyHudLayout) 추가.
 ]]
 
 local Config = {}
@@ -52,7 +55,7 @@ local Game: GameInfo = {
 	Platforms = { "Mobile", "PC" },
 }
 
-Config.Version = "0.6.0-phase6"
+Config.Version = "0.6.1-phase6"
 Config.Phase = 6
 Config.Game = Game
 
@@ -1015,6 +1018,13 @@ local Lobby: LobbyConfig = {
 	StageParts = {
 		-- 바닥 원판(단단함 · 캐릭터가 이 위에 섬 · 윗면 Y = 5)
 		{ Name = "LobbyStage_Platform", Role = "Platform", Shape = "Cylinder", Size = { X = 1.2, Y = 24, Z = 24 }, Position = { X = 0, Y = 4.4, Z = -130 }, Color = "#0F172A", Material = "SmoothPlastic" },
+		-- 6단계 수정: 로비 자유 이동용 데크(윗면 Y = 5 · 원판과 같은 높이 · X -20..20, Z -147.5..-111.5)
+		{ Name = "LobbyStage_Deck", Role = "Platform", Shape = "Block", Size = { X = 40, Y = 1.2, Z = 36 }, Position = { X = 0, Y = 4.4, Z = -129.5 }, Color = "#111C33", Material = "SmoothPlastic" },
+		-- 6단계 수정: 데크 경계 가드 4면(단단함 · 높이 10 → 점프로 넘어갈 수 없음 · GRID 쪽 진입 차단)
+		{ Name = "LobbyStage_GuardFront", Role = "Guard", Shape = "Block", Size = { X = 40, Y = 10, Z = 0.8 }, Position = { X = 0, Y = 10, Z = -111.9 }, Color = "#22D3EE", Material = "Neon", Transparency = 0.82 },
+		{ Name = "LobbyStage_GuardBack", Role = "Guard", Shape = "Block", Size = { X = 40, Y = 10, Z = 0.8 }, Position = { X = 0, Y = 10, Z = -147.1 }, Color = "#22D3EE", Material = "Neon", Transparency = 0.82 },
+		{ Name = "LobbyStage_GuardLeft", Role = "Guard", Shape = "Block", Size = { X = 0.8, Y = 10, Z = 36 }, Position = { X = -19.6, Y = 10, Z = -129.5 }, Color = "#22D3EE", Material = "Neon", Transparency = 0.82 },
+		{ Name = "LobbyStage_GuardRight", Role = "Guard", Shape = "Block", Size = { X = 0.8, Y = 10, Z = 36 }, Position = { X = 19.6, Y = 10, Z = -129.5 }, Color = "#22D3EE", Material = "Neon", Transparency = 0.82 },
 		-- 발광 테두리 링(얇은 원판) · 안쪽 원판
 		{ Name = "LobbyStage_GlowRing", Role = "Trim", Shape = "Cylinder", Size = { X = 0.12, Y = 25.4, Z = 25.4 }, Position = { X = 0, Y = 5.02, Z = -130 }, Color = "#22D3EE", Material = "Neon", Transparency = 0.25 },
 		{ Name = "LobbyStage_InnerDisc", Role = "Trim", Shape = "Cylinder", Size = { X = 0.1, Y = 15, Z = 15 }, Position = { X = 0, Y = 5.03, Z = -130 }, Color = "#1E3A8A", Material = "Neon", Transparency = 0.55 },
@@ -1035,7 +1045,7 @@ local Lobby: LobbyConfig = {
 }
 
 Config.Lobby = Lobby
-Config.LobbyStageRoles = { "Platform", "Trim", "Pillar", "Backdrop", "Light" }
+Config.LobbyStageRoles = { "Platform", "Guard", "Trim", "Pillar", "Backdrop", "Light" }
 Config.LobbyStageShapes = { "Block", "Cylinder" }
 
 -- ────────────────────────────────────────────────────────────────
@@ -1165,6 +1175,105 @@ local UI: UIConfig = {
 }
 
 Config.UI = UI
+
+-- ────────────────────────────────────────────────────────────────
+-- 6-1. 6단계 수정(v0.6.1) — 화면 단계 전환 정책 · 하단 중앙 에너지 HUD 배치 (순수 계산)
+-- ────────────────────────────────────────────────────────────────
+
+type PhaseUiPolicy = {
+	LobbyVisible: boolean,
+	HudVisible: boolean,
+	InputVisible: boolean,
+	MovementEnabled: boolean, -- 조이스틱·점프 등 이동 입력 허용
+	CombatEnabled: boolean, -- 대시·실드·공격·무기 교체·달리기 요청 허용
+	CameraFollow: boolean, -- 항상 플레이어 캐릭터 추적
+}
+
+-- 매치 단계(Phase)별로 로비/HUD/입력을 어떻게 전환할지 정하는 순수 함수입니다.
+--   · Idle·Waiting·Returning : 로비 화면 + 자유 이동(전투 입력은 숨김·차단)
+--   · Starting·Countdown     : HUD·터치 컨트롤 표시, 이동·전투 입력 잠금(서버 이동 고정과 함께)
+--   · InProgress              : HUD + 이동·전투 입력 모두 허용
+--   · Ended·Result            : 결과 화면, 입력 차단
+function Config.getPhaseUiPolicy(phase: string): PhaseUiPolicy
+	if phase == "Idle" or phase == "Waiting" or phase == "Returning" then
+		return {
+			LobbyVisible = true,
+			HudVisible = false,
+			InputVisible = true,
+			MovementEnabled = true,
+			CombatEnabled = false,
+			CameraFollow = true,
+		}
+	elseif phase == "Starting" or phase == "Countdown" then
+		return {
+			LobbyVisible = false,
+			HudVisible = true,
+			InputVisible = true,
+			MovementEnabled = false,
+			-- 전투 버튼은 보이게 두되 MovementEnabled=false(입력 잠금)로 어떤 입력도 전달되지 않습니다.
+			CombatEnabled = true,
+			CameraFollow = true,
+		}
+	elseif phase == "InProgress" then
+		return {
+			LobbyVisible = false,
+			HudVisible = true,
+			InputVisible = true,
+			MovementEnabled = true,
+			CombatEnabled = true,
+			CameraFollow = true,
+		}
+	end
+	-- Ended · Result (그 외 알 수 없는 단계도 안전하게 입력 차단)
+	return {
+		LobbyVisible = false,
+		HudVisible = false,
+		InputVisible = false,
+		MovementEnabled = false,
+		CombatEnabled = false,
+		CameraFollow = true,
+	}
+end
+
+type EnergyHudLayout = {
+	Width: number, -- UIScale 적용 전 기준 폭(px) — barHolder가 UIScale 안에 있어 실제 표시는 Width × uiScale
+	BottomOffset: number, -- UIScale 적용 전 기준 화면 아래쪽 여백(px)
+	Placement: string, -- "BottomCenter" | "BottomCenterAboveControls"
+}
+
+-- 하단 중앙 에너지 HUD의 폭과 아래 여백을 화면 크기·터치 UI 배율에 맞춰 계산합니다.
+--   · 터치 버튼(조이스틱 왼쪽 아래 112px · 공격 버튼 3개 오른쪽 아래)과 겹치지 않는 가운데 폭을 우선 사용합니다.
+--   · 가운데 틈이 좁은 세로 화면에서는 하단 버튼 줄 위로 올려 하단 중앙을 유지합니다.
+--   · 아주 좁은 가로 화면에서는 남는 틈에 맞춰 폭만 줄입니다(겹침 0).
+function Config.computeEnergyHudLayout(viewportWidth: number, viewportHeight: number, touchEnabled: boolean, uiScale: number): EnergyHudLayout
+	local ui = UI
+	local scale = if uiScale > 0 and uiScale == uiScale then uiScale else 1
+	local desired = ui.EnergyBarWidth
+	local safe = ui.SafeAreaPadding
+	if not touchEnabled then
+		return { Width = desired, BottomOffset = safe, Placement = "BottomCenter" }
+	end
+	local widthBase = viewportWidth / scale
+	local heightBase = viewportHeight / scale
+	-- 왼쪽 조이스틱이 화면 가장자리에서 차지하는 기준 폭: SafeArea + 16 + 지름(2×JoystickRadius)
+	local joystickReach = safe + 16 + ui.JoystickRadius * 2
+	-- 오른쪽 공격·대시·점프 버튼 3개가 차지하는 기준 폭: SafeArea + 3×버튼 + 2×간격
+	local actionReach = safe + ui.TouchButtonSize * 3 + ui.TouchButtonGap * 2
+	local blockedReach = math.max(joystickReach, actionReach)
+	local margin = 8
+	local gapWidth = widthBase - blockedReach * 2 - margin * 2
+	local minWidth = 150
+	if gapWidth >= minWidth then
+		return { Width = math.min(desired, gapWidth), BottomOffset = safe, Placement = "BottomCenter" }
+	end
+	if widthBase < heightBase then
+		-- 세로 화면: 실드·점프 버튼 위까지 올려 하단 중앙에 둡니다.
+		local lift = safe + ui.TouchButtonSize * 2 + ui.TouchButtonGap + 12
+		local maxWidth = math.max(120, widthBase - safe * 2)
+		return { Width = math.min(desired, maxWidth), BottomOffset = lift, Placement = "BottomCenterAboveControls" }
+	end
+	return { Width = math.max(60, gapWidth), BottomOffset = safe, Placement = "BottomCenter" }
+end
 
 type DesktopInput = {
 	MoveForward: { string },
@@ -1830,6 +1939,7 @@ function Config.validate(): (boolean, { string })
 	check((stageRoleCounts["Platform"] or 0) >= 1, "로비 무대에 Platform 파트가 필요합니다.")
 	check((stageRoleCounts["Trim"] or 0) >= 1, "로비 무대에 발광 장식(Trim)이 필요합니다.")
 	check((stageRoleCounts["Light"] or 0) >= 1, "로비 무대에 조명(Light)이 필요합니다.")
+	check((stageRoleCounts["Guard"] or 0) >= 4, "로비 무대에 경계 가드(Guard) 4면이 필요합니다.")
 
 	check(UI.TouchButtonSize >= 72, "공격 버튼을 포함한 터치 버튼은 72px 안팎이어야 합니다.")
 	check(isPositive(Config.Input.MaxActionsPerSecond), "Input.MaxActionsPerSecond는 양수여야 합니다.")

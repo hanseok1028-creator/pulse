@@ -3,17 +3,16 @@
 	PULSE · HudController (Client / StarterPlayerScripts.PulseClient.HudController)
 	────────────────────────────────────────────────────────────────────────
 	"단순하고 깔끔한" HUD입니다. 모바일 우선(가로 화면 · 노치 여백 · 큰 글자)으로
-	펄스 에너지 바, 현재 무기, 이동 상태(걷기/달리기/대시/공중), 대시 상태,
+	펄스 에너지 바(6단계 수정: 화면 하단 중앙), 현재 무기, 대시 상태,
 	실드 상태(가능/활성 N.N초/쿨다운/부족), 실드 지속시간 게이지,
-	충전 구역 안내("충전 중 (A +30/s)"), 매치·버전 안내 문구를 화면 위에 표시합니다.
+	충전 구역 안내("충전 중 (A +30/s)"), 매치 정보(왼쪽 위)·버전 문구(위쪽 중앙)를 표시합니다.
 
 	2단계에서 붙인 것
 	  · 실시간 에너지 바 — 서버가 보낸 에너지 값(energyTarget)을 향해 표시 값을 매 프레임
 	    부드럽게 보간(lerp)해서 바 폭·숫자가 천천히 따라갑니다. 0~100 숫자와 바 폭 모두 표시 전용.
 	  · 대시 상태 문구 — 쿨다운 남은 초 / 에너지 부족(<25, 필요량 표시) / 가능.
-	  · 현재 이동 상태 문구 — 걷기 / 달리기 / 대시 / 공중 (init.client가 서버 상태 + 로컬 Humanoid로 판정).
 	  · 화면 크기(ViewportSize)가 바뀌면 UIScale을 다시 계산해 반응형으로 조정합니다.
-	  · PC에서는 키 안내(WASD·Shift·Q·E·Space)를 왼쪽 아래에 표시하고, 모바일에서는 숨깁니다.
+	  · 6단계 수정(v0.6.1): 이동 상태 문구·PC 키 안내·조작법 안내 문구는 표시하지 않습니다.
 
 	3단계에서 붙인 것
 	  · 실드 상태 문구 — "실드: 가능" / "실드: 활성 N.N초" / "실드: 쿨다운 N.N초" / "실드: 부족 (필요 40)".
@@ -49,12 +48,12 @@ local HudController = {}
 
 local screenGui: ScreenGui? = nil
 local uiScale: UIScale? = nil
+local energyBarHolder: Frame? = nil
 local energyBarFill: Frame? = nil
 local energyLabel: TextLabel? = nil
 local shieldBarHolder: Frame? = nil
 local shieldBarFill: Frame? = nil
 local weaponLabel: TextLabel? = nil
-local movementLabel: TextLabel? = nil
 local dashStatusLabel: TextLabel? = nil
 local shieldStatusLabel: TextLabel? = nil
 local chargeLabel: TextLabel? = nil
@@ -82,7 +81,6 @@ local lastEnergyShieldSuffix = false
 local energyChargingGlow = false
 local shieldActive = false
 local weaponId: string = Config.DefaultWeapon
-local movementText = "이동: 걷기"
 local dashText = "대시: 가능"
 local dashColorHex = Config.UI.EnergyColor
 local shieldText = "실드: 가능"
@@ -154,11 +152,27 @@ local function computeResponsiveScale(): number
 	return base * factor
 end
 
+-- 6단계 수정(v0.6.1): 하단 중앙 에너지 HUD 배치 — 화면 크기·터치 여부에 맞춰 폭과 아래 여백을 정합니다.
+local function refreshEnergyLayout(): ()
+	local holder = energyBarHolder
+	if holder == nil then
+		return
+	end
+	local scale = computeResponsiveScale()
+	local camera = Workspace.CurrentCamera
+	local viewport = if camera ~= nil then camera.ViewportSize else Vector2.new(1280, 720)
+	local layout = Config.computeEnergyHudLayout(viewport.X, viewport.Y, UserInputService.TouchEnabled, scale)
+	holder.AnchorPoint = Vector2.new(0.5, 1)
+	holder.Position = UDim2.new(0.5, 0, 1, -layout.BottomOffset)
+	holder.Size = UDim2.fromOffset(layout.Width, Config.UI.EnergyBarHeight + 6)
+end
+
 local function refreshScale(): ()
 	local scale = uiScale
 	if scale ~= nil then
 		scale.Scale = computeResponsiveScale()
 	end
+	refreshEnergyLayout()
 end
 
 local function refreshEnergy(force: boolean?): ()
@@ -342,11 +356,7 @@ local function refreshKillFeed(): ()
 	end
 end
 
-local function refreshMovement(): ()
-	local movement = movementLabel
-	if movement ~= nil then
-		movement.Text = movementText
-	end
+local function refreshDash(): ()
 	local dash = dashStatusLabel
 	if dash ~= nil then
 		dash.Text = dashText
@@ -458,14 +468,15 @@ function HudController.init(): ()
 	scale.Parent = gui
 	uiScale = scale
 
-	-- 상단 중앙: 펄스 에너지 바
+	-- 6단계 수정(v0.6.1): 하단 중앙: 펄스 에너지 바 (AnchorPoint 하단 중앙 · 폭·여백은 refreshEnergyLayout이 계산)
 	local barHolder = Instance.new("Frame")
 	barHolder.Name = "EnergyBarHolder"
-	barHolder.AnchorPoint = Vector2.new(0.5, 0)
-	barHolder.Position = UDim2.new(0.5, 0, 0, Config.UI.SafeAreaPadding)
+	barHolder.AnchorPoint = Vector2.new(0.5, 1)
+	barHolder.Position = UDim2.new(0.5, 0, 1, -Config.UI.SafeAreaPadding)
 	barHolder.Size = UDim2.fromOffset(Config.UI.EnergyBarWidth, Config.UI.EnergyBarHeight + 6)
 	barHolder.BackgroundTransparency = 1
 	barHolder.Parent = gui
+	energyBarHolder = barHolder
 
 	local barBackground = Instance.new("Frame")
 	barBackground.Name = "EnergyBarBackground"
@@ -494,6 +505,7 @@ function HudController.init(): ()
 		16
 	)
 	energyText.TextXAlignment = Enum.TextXAlignment.Center
+	energyText.TextScaled = true
 	energyLabel = energyText
 
 	-- 에너지 바 바로 아래: 실드 지속시간 게이지 (활성 중에만 보임)
@@ -520,10 +532,11 @@ function HudController.init(): ()
 	shieldBarFill = shieldFill
 
 	-- 4단계: CHARGER 충전 게이지 (충전 중에만 표시) — 실드 게이지 바로 아래
+	local chargeGaugeWidthRatio = Config.UI.ChargeGaugeWidth / Config.UI.EnergyBarWidth
 	local chargeGaugeText = makeTextLabel(
 		"ChargeGaugeLabel",
 		barHolder,
-		UDim2.fromOffset(Config.UI.ChargeGaugeWidth, 16),
+		UDim2.new(chargeGaugeWidthRatio, 0, 0, 16),
 		UDim2.new(0.5, 0, 1, 12),
 		Vector2.new(0.5, 0),
 		13
@@ -537,7 +550,7 @@ function HudController.init(): ()
 	chargeGauge.Name = "ChargeGaugeBackground"
 	chargeGauge.AnchorPoint = Vector2.new(0.5, 0)
 	chargeGauge.Position = UDim2.new(0.5, 0, 1, 30)
-	chargeGauge.Size = UDim2.fromOffset(Config.UI.ChargeGaugeWidth, Config.UI.ChargeGaugeHeight)
+	chargeGauge.Size = UDim2.new(chargeGaugeWidthRatio, 0, 0, Config.UI.ChargeGaugeHeight)
 	chargeGauge.BackgroundColor3 = Color3.fromHex(Config.UI.PanelColor)
 	chargeGauge.BackgroundTransparency = 0.3
 	chargeGauge.BorderSizePixel = 0
@@ -555,11 +568,11 @@ function HudController.init(): ()
 	addCorner(chargeGaugeInner, Config.UI.ChargeGaugeHeight)
 	chargeGaugeFill = chargeGaugeInner
 
-	-- 그 아래: 무기 이름 → 이동 상태 → 대시 상태 → 실드 상태 → 충전 구역 표시
+	-- 그 아래: 무기 이름 → 대시 상태 → 실드 상태 → 충전 구역 표시 (6단계 수정: 이동 상태 줄 삭제로 한 칸씩 위로)
 	local weapon = makeTextLabel(
 		"WeaponLabel",
 		barHolder,
-		UDim2.fromOffset(Config.UI.EnergyBarWidth, 22),
+		UDim2.new(1, 0, 0, 22),
 		UDim2.new(0.5, 0, 1, 42),
 		Vector2.new(0.5, 0),
 		15
@@ -567,23 +580,11 @@ function HudController.init(): ()
 	weapon.TextScaled = true
 	weaponLabel = weapon
 
-	local movement = makeTextLabel(
-		"MovementLabel",
-		barHolder,
-		UDim2.fromOffset(Config.UI.EnergyBarWidth, 20),
-		UDim2.new(0.5, 0, 1, 64),
-		Vector2.new(0.5, 0),
-		14
-	)
-	movement.TextColor3 = Color3.fromHex(Config.UI.EnergyColor)
-	movement.TextScaled = true
-	movementLabel = movement
-
 	local dashStatus = makeTextLabel(
 		"DashStatusLabel",
 		barHolder,
-		UDim2.fromOffset(Config.UI.EnergyBarWidth, 20),
-		UDim2.new(0.5, 0, 1, 84),
+		UDim2.new(1, 0, 0, 20),
+		UDim2.new(0.5, 0, 1, 64),
 		Vector2.new(0.5, 0),
 		14
 	)
@@ -593,8 +594,8 @@ function HudController.init(): ()
 	local shieldStatus = makeTextLabel(
 		"ShieldStatusLabel",
 		barHolder,
-		UDim2.fromOffset(Config.UI.EnergyBarWidth, 20),
-		UDim2.new(0.5, 0, 1, 104),
+		UDim2.new(1, 0, 0, 20),
+		UDim2.new(0.5, 0, 1, 84),
 		Vector2.new(0.5, 0),
 		14
 	)
@@ -604,8 +605,8 @@ function HudController.init(): ()
 	local charge = makeTextLabel(
 		"ChargeLabel",
 		barHolder,
-		UDim2.fromOffset(Config.UI.EnergyBarWidth, 22),
-		UDim2.new(0.5, 0, 1, 126),
+		UDim2.new(1, 0, 0, 22),
+		UDim2.new(0.5, 0, 1, 104),
 		Vector2.new(0.5, 0),
 		15
 	)
@@ -716,31 +717,20 @@ function HudController.init(): ()
 	countdown.Visible = false
 	countdownLabel = countdown
 
-	-- 하단 중앙: 상태/매치 안내 문구 (6단계: 모바일 공격 버튼과 겹치지 않게 폭 축소)
+	-- 6단계 수정(v0.6.1): 버전·상태 문구는 에너지 HUD가 쓰던 위쪽 중앙으로 이동합니다.
 	local status = makeTextLabel(
 		"StatusLabel",
 		gui,
-		UDim2.fromOffset(Config.UI.StatusWidth, 22),
-		UDim2.new(0.5, 0, 1, -Config.UI.SafeAreaPadding),
-		Vector2.new(0.5, 1),
+		UDim2.fromOffset(Config.UI.StatusWidth, 20),
+		UDim2.new(0.5, 0, 0, Config.UI.SafeAreaPadding),
+		Vector2.new(0.5, 0),
 		14
 	)
 	status.TextColor3 = Color3.fromHex(Config.UI.EnergyColor)
+	status.TextScaled = true
 	statusLabel = status
 
-	-- PC 키 안내 (모바일에서는 숨김)
-	local keyHint = makeTextLabel(
-		"KeyHintLabel",
-		gui,
-		UDim2.fromOffset(420, 20),
-		UDim2.new(0, Config.UI.SafeAreaPadding, 1, -Config.UI.SafeAreaPadding),
-		Vector2.new(0, 1),
-		13
-	)
-	keyHint.Text = "WASD 이동 · Shift 달리기 · Q 대시 · E 실드 · 좌클릭 공격 · 1/2/3 무기 · Space 점프"
-	keyHint.TextXAlignment = Enum.TextXAlignment.Left
-	keyHint.TextScaled = true
-	keyHint.Visible = not UserInputService.TouchEnabled
+	-- 6단계 수정(v0.6.1): PC 키 안내·조작법 문구는 HUD에서 완전히 제거했습니다(입력 기능은 그대로 유지).
 
 	screenGui = gui
 	energyBarFill = fill
@@ -755,10 +745,9 @@ function HudController.init(): ()
 	energyChargingGlow = false
 	shieldActive = false
 	weaponId = Config.DefaultWeapon
-	movementText = "이동: 걷기"
-	dashText = "대시: 가능 (Q / 대시 버튼)"
+	dashText = "대시: 가능"
 	dashColorHex = Config.UI.EnergyColor
-	shieldText = "실드: 가능 (E / 실드 버튼)"
+	shieldText = "실드: 가능"
 	shieldColorHex = Config.UI.ShieldColor
 	shieldRemainingSeconds = 0
 	chargingZoneLabel = nil
@@ -780,7 +769,7 @@ function HudController.init(): ()
 	refreshScale()
 	refreshEnergy(true)
 	refreshWeapon()
-	refreshMovement()
+	refreshDash()
 	refreshShieldStatus()
 	refreshCharge()
 	refreshScore()
@@ -829,7 +818,7 @@ end
 
 -- 3단계: 실드 상태 문구 + 지속시간 게이지.
 --   활성 중 → "실드: 활성 N.N초" + 게이지 / 쿨다운 → "실드: 쿨다운 N.N초" /
---   에너지 부족(<40) → "실드: 부족 (필요 40)" / 그 외 → "실드: 가능 (E / 실드 버튼)"
+--   에너지 부족(<40) → "실드: 부족 (필요 40)" / 그 외 → "실드: 가능"
 function HudController.setShieldStatus(active: boolean, remaining: number, cooldownRemaining: number, energyEnough: boolean): ()
 	local previousActive = shieldActive
 	shieldActive = active
@@ -847,7 +836,7 @@ function HudController.setShieldStatus(active: boolean, remaining: number, coold
 		text = "실드: 부족 (필요 " .. tostring(Config.Energy.ShieldCost) .. ")"
 		colorHex = Config.UI.EnergyLowColor
 	else
-		text = "실드: 가능 (E / 실드 버튼)"
+		text = "실드: 가능"
 		colorHex = Config.UI.ShieldColor
 	end
 	if shieldText ~= text or shieldColorHex ~= colorHex then
@@ -1002,15 +991,6 @@ function HudController.setMatchInfo(text: string): ()
 	end
 end
 
--- 현재 이동 상태 문구 (예: "이동: 걷기" / "이동: 달리기" / "이동: 대시" / "이동: 공중")
-function HudController.setMovementState(text: string): ()
-	if movementText == text then
-		return
-	end
-	movementText = text
-	refreshMovement()
-end
-
 -- 대시 상태 문구: 쿨다운 남은 초 / 에너지 부족(<25) / 가능
 function HudController.setDashStatus(cooldownRemaining: number, energyEnough: boolean): ()
 	local text: string
@@ -1022,7 +1002,7 @@ function HudController.setDashStatus(cooldownRemaining: number, energyEnough: bo
 		text = "대시: 쿨다운 " .. string.format("%.1f", cooldownRemaining) .. "초"
 		colorHex = Config.UI.TextColor
 	else
-		text = "대시: 가능 (Q / 대시 버튼)"
+		text = "대시: 가능"
 		colorHex = Config.UI.EnergyColor
 	end
 	if dashText == text and dashColorHex == colorHex then
@@ -1030,7 +1010,7 @@ function HudController.setDashStatus(cooldownRemaining: number, energyEnough: bo
 	end
 	dashText = text
 	dashColorHex = colorHex
-	refreshMovement()
+	refreshDash()
 end
 
 function HudController.setVisible(visible: boolean): ()
@@ -1069,12 +1049,12 @@ function HudController.destroy(): ()
 	end
 	screenGui = nil
 	uiScale = nil
+	energyBarHolder = nil
 	energyBarFill = nil
 	energyLabel = nil
 	shieldBarHolder = nil
 	shieldBarFill = nil
 	weaponLabel = nil
-	movementLabel = nil
 	dashStatusLabel = nil
 	shieldStatusLabel = nil
 	chargeLabel = nil

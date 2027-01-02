@@ -189,6 +189,24 @@
 
 ---
 
+## 6단계 수정 — 플레이 피드백 5가지 (v0.6.1-phase6) ✅ 완료
+
+한석님이 Roblox Studio에서 6단계를 직접 플레이해 보고 짚은 문제만 고친 패치입니다. 7단계 기능은 건드리지 않았습니다.
+
+| 항목 | 원인 → 수정 |
+|---|---|
+| 1. 로비 자유 이동 | 클라이언트가 로비에서 `InputController.setEnabled(false)`·터치 숨김으로 모바일 이동을 막고, `LobbyController`의 `Scriptable` 고정 카메라 때문에 PC도 이동이 보이지 않았습니다 → `Config.getPhaseUiPolicy`로 로비에서 이동만 허용(`setEnabled(true)`·`setCombatEnabled(false)`·`setLobbyLayout(true)`), 로비 무대에 데크(40×36, 윗면 Y=5)와 경계 가드 4면(높이 10) 추가, 서버 Heartbeat 낙하 복구, 모바일 조이스틱·점프를 로비 패널 사이 가운데 아래로 배치. 로비 이동은 매치를 시작하지 않고 전투 요청은 서버가 계속 `NOT_IN_MATCH`로 차단 |
+| 2. 매치 시작 카메라 | 로비 `Scriptable` 고정 CFrame + 로비 이탈 시 `CameraType`만 복원하고 `CameraSubject`/캐릭터 재연결이 없었고 `CharacterAutoLoads=false` 환경의 `LoadCharacter` 때 재연결 코드가 없었습니다 → `CameraController`(신규)가 항상 `Custom`·`CameraSubject = Humanoid`, `CharacterAdded`마다 재연결, 단계 전환마다 `ensureFollow()`. 로비 고정 카메라 제거 |
+| 3. PULSE 에너지 HUD 위치 | 상단 중앙 고정(`AnchorPoint (0.5,0)`) → `AnchorPoint (0.5,1)` 하단 중앙, `Config.computeEnergyHudLayout`이 화면·배율·터치 버튼 사이 안전 폭 계산(800×420 폭 272, 390×844 세로는 버튼 줄 위로), `StatusLabel`은 위쪽 중앙으로 이동 |
+| 4. 이동 상태 문구 | `MovementLabel`·`setMovementState`·`이동: 걷기/달리기/대시/공중` 삭제(기능·속도는 유지) |
+| 5. 조작법 안내 | `KeyHintLabel`(PC 키 안내)·`대시: 가능 (Q / 대시 버튼)`·`실드: 가능 (E / 실드 버튼)`의 키 안내 괄호·로비 `HintLabel`/`LobbyHint` 삭제. 상태 표시·모드 설명·버튼 라벨은 유지 |
+
+- 테스트: `tests/fix_verify_test.luau` + `run_fix_verify_test.py` **102항목** 신규, 기존 6개 실행기 2,245항목 유지(버전 기대값만 0.6.1-phase6으로 조정) = **2,347항목 통과**.
+- 검증: `luau-compile` 오류 0 · `luau-lsp analyze` strict 진단 0 · `rojo build` → `Pulse.rbxlx` 643,754 bytes · `PULSE-phase6.zip` 재생성(같은 이름) · 로컬 커밋 `fix: phase 6 lobby movement, camera and HUD fixes`.
+- Studio 미검증: 실제 `CameraType`/`CameraSubject` 동작·로비에서 WASD/조이스틱 감각·가드 충돌·HUD 실제 렌더링 크기(가상 좌표 검증만 수행).
+
+---
+
 ## 8단계 — 배포 · 밸런스 · 실기기 검증 (계획)
 
 - Roblox Studio · 모바일 실기기에서 6단계 연출·사운드·로비 무대 검증 후 수치 조정

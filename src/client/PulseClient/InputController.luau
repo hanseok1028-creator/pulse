@@ -63,6 +63,10 @@ local sendAction: SendActionFn? = nil
 
 local enabled = false
 local touchVisible = true
+-- 6단계 수정(v0.6.1): 로비에서는 이동(조이스틱·점프)만 허용하고 전투 입력(대시·실드·공격·무기·달리기)은 끕니다.
+local combatEnabled = true
+-- 6단계 수정(v0.6.1): 로비에서는 조이스틱·점프를 로비 패널 사이 가운데 아래 여백에 배치합니다.
+local lobbyLayout = false
 local platform: Platform = "Desktop"
 local moveVector: Vector3 = Vector3.zero
 local aimDirection: Vector3 = Vector3.zero
@@ -260,6 +264,9 @@ end
 local resetJoystick: () -> ()
 
 local function setSprint(active: boolean): ()
+	if not combatEnabled then
+		return
+	end
 	if sprintHeld == active then
 		return
 	end
@@ -283,7 +290,7 @@ end
 
 -- 4단계: Fire 요청 1회 전송 — 방향은 카메라가 보는 3D 단위 벡터(서버가 판정·피해를 계산)
 local function sendFireRequest(): ()
-	if not enabled then
+	if not enabled or not combatEnabled then
 		return
 	end
 	local send = sendAction
@@ -406,6 +413,7 @@ local function buildTouchControls(): ()
 	base.BackgroundTransparency = 0.5
 	base.BorderSizePixel = 0
 	base.Active = true
+	base.Visible = true
 	base.Parent = gui
 	makeCorner(base, baseDiameter)
 
@@ -418,6 +426,7 @@ local function buildTouchControls(): ()
 	knob.BackgroundColor3 = Color3.fromHex(ui.EnergyColor)
 	knob.BackgroundTransparency = 0.15
 	knob.BorderSizePixel = 0
+	knob.Visible = true
 	knob.Parent = base
 	makeCorner(knob, knobSize / 2)
 
@@ -438,6 +447,7 @@ local function buildTouchControls(): ()
 	jump.TextSize = 18
 	jump.TextColor3 = Color3.fromHex(ui.PanelColor)
 	jump.Text = "점프"
+	jump.Visible = true
 	jump.Parent = gui
 	makeCorner(jump, buttonSize / 2)
 	jumpButton = jump
@@ -453,6 +463,7 @@ local function buildTouchControls(): ()
 	dash.BorderSizePixel = 0
 	dash.AutoButtonColor = true
 	dash.Text = ""
+	dash.Visible = true
 	dash.Parent = gui
 	makeCorner(dash, buttonSize / 2)
 	dashButton = dash
@@ -493,6 +504,7 @@ local function buildTouchControls(): ()
 	shield.BorderSizePixel = 0
 	shield.AutoButtonColor = true
 	shield.Text = ""
+	shield.Visible = true
 	shield.Parent = gui
 	makeCorner(shield, buttonSize / 2)
 	shieldButton = shield
@@ -542,6 +554,7 @@ local function buildTouchControls(): ()
 	fire.BorderSizePixel = 0
 	fire.AutoButtonColor = true
 	fire.Text = ""
+	fire.Visible = true
 	fire.Parent = gui
 	makeCorner(fire, buttonSize / 2)
 	fireButton = fire
@@ -590,6 +603,7 @@ local function buildTouchControls(): ()
 		chip.TextColor3 = Color3.fromHex(ui.TextColor)
 		local spec = Config.getWeapon(weaponId)
 		chip.Text = if spec ~= nil then spec.DisplayName else weaponId
+		chip.Visible = true
 		chip.Parent = gui
 		makeCorner(chip, 8)
 		weaponChips[weaponId] = chip
@@ -754,7 +768,7 @@ local function onFrame(_deltaSeconds: number): ()
 	end
 	-- 4단계: 조준 방향 갱신 + RAPID 누르고 있는 동안 연속 발사(쿨다운마다 Fire 요청)
 	aimDirection = computeAimDirection()
-	if fireHeld and currentWeaponId == "RAPID" then
+	if combatEnabled and fireHeld and currentWeaponId == "RAPID" then
 		local rapidSpec = Config.getWeapon("RAPID")
 		if rapidSpec ~= nil then
 			local now = os.clock()
@@ -803,12 +817,46 @@ local function onFrame(_deltaSeconds: number): ()
 	end
 end
 
+-- 6단계 수정(v0.6.1): 터치 버튼 배치 — 일반(전투)은 원래 자리, 로비는 로비 패널(760×380) 사이 가운데 아래 여백.
+local function applyTouchLayout(): ()
+	local ui = Config.UI
+	local safe = ui.SafeAreaPadding
+	local base = joystickBase
+	local jump = jumpButton
+	if lobbyLayout then
+		local camera = Workspace.CurrentCamera
+		local viewport = if camera ~= nil then camera.ViewportSize else Vector2.new(800, 420)
+		local scale = math.max(0.1, currentTouchScale)
+		local baseHeight = viewport.Y / scale
+		-- 로비 루트(760×380)가 화면 중앙일 때 그 아래쪽과 같은 높이로 맞춥니다(800×420에서 20px).
+		local bottomInset = math.max(safe + 4, (baseHeight - 380) / 2)
+		if base ~= nil then
+			base.AnchorPoint = Vector2.new(0, 1)
+			base.Position = UDim2.new(0.5, -6, 1, -bottomInset)
+		end
+		if jump ~= nil then
+			jump.AnchorPoint = Vector2.new(0, 1)
+			jump.Position = UDim2.new(0.5, 118, 1, -bottomInset)
+		end
+	else
+		if base ~= nil then
+			base.AnchorPoint = Vector2.new(0, 1)
+			base.Position = UDim2.new(0, safe + 16, 1, -(safe + 16))
+		end
+		if jump ~= nil then
+			jump.AnchorPoint = Vector2.new(1, 1)
+			jump.Position = UDim2.new(1, -safe, 1, -safe)
+		end
+	end
+end
+
 local function refreshTouchScale(): ()
 	currentTouchScale = computeResponsiveScale()
 	local scale = touchScale
 	if scale ~= nil then
 		scale.Scale = currentTouchScale
 	end
+	applyTouchLayout()
 end
 
 -- ────────────────────────────────────────────────────────────────
@@ -848,6 +896,8 @@ function InputController.init(options: InitOptions?): ()
 	platform = InputController.detectPlatform()
 	enabled = true
 	touchVisible = true
+	combatEnabled = true
+	lobbyLayout = false
 	moveVector = Vector3.zero
 	aimDirection = Vector3.zero
 	sprintHeld = false
@@ -919,6 +969,52 @@ function InputController.isVisible(): boolean
 	return touchVisible
 end
 
+-- 6단계 수정(v0.6.1): 전투 입력(대시·실드·공격·무기 교체·달리기)과 전투 터치 버튼을 한 번에 켜고 끕니다.
+--   로비에서는 false → 조이스틱·점프만 보이고 작동합니다. 꺼질 때 진행 중인 충전·연사 상태를 정리합니다.
+function InputController.setCombatEnabled(value: boolean): ()
+	combatEnabled = value
+	local dash = dashButton
+	if dash ~= nil then
+		dash.Visible = value
+	end
+	local shield = shieldButton
+	if shield ~= nil then
+		shield.Visible = value
+	end
+	local fire = fireButton
+	if fire ~= nil then
+		fire.Visible = value
+	end
+	for _, chip in weaponChips do
+		chip.Visible = value
+	end
+	if not value then
+		fireHeld = false
+		sprintHeld = false
+		if localCharging then
+			localCharging = false
+			local send = sendAction
+			if send ~= nil then
+				send(Constants.Actions.ChargeCancel, nil)
+			end
+		end
+	end
+end
+
+function InputController.isCombatEnabled(): boolean
+	return combatEnabled
+end
+
+-- 6단계 수정(v0.6.1): 로비 레이아웃 — 조이스틱·점프 버튼을 로비 패널과 겹치지 않는 가운데 아래로 옮깁니다.
+function InputController.setLobbyLayout(lobby: boolean): ()
+	lobbyLayout = lobby
+	applyTouchLayout()
+end
+
+function InputController.isLobbyLayout(): boolean
+	return lobbyLayout
+end
+
 function InputController.setEnabled(value: boolean): ()
 	enabled = value
 	if not enabled then
@@ -975,7 +1071,7 @@ end
 -- 대시 요청을 서버로 보냅니다. (PC Q / 모바일 대시 버튼 공용)
 -- 반환: 실제로 요청을 보냈으면 true (짧은 연속 탭은 0.15초 디바운스로 무시)
 function InputController.requestDash(): boolean
-	if not enabled then
+	if not enabled or not combatEnabled then
 		return false
 	end
 	local send = sendAction
@@ -1028,7 +1124,7 @@ end
 -- 3단계: 실드 요청을 서버로 보냅니다. (PC E / 모바일 실드 버튼 공용 · payload 없음)
 -- 반환: 실제로 요청을 보냈으면 true (짧은 연속 탭은 0.15초 디바운스로 무시)
 function InputController.requestShield(): boolean
-	if not enabled then
+	if not enabled or not combatEnabled then
 		return false
 	end
 	local send = sendAction
@@ -1117,7 +1213,7 @@ end
 -- 4단계: 공격 버튼 누름 (PC 마우스 좌클릭 · 모바일 공격 버튼 공용)
 --   BLASTER → 1발 발사 / RAPID → 누르고 있는 동안 연속 발사 시작 / CHARGER → ChargeStart
 function InputController.onFirePressed(): ()
-	if not enabled then
+	if not enabled or not combatEnabled then
 		return
 	end
 	local send = sendAction
@@ -1161,7 +1257,7 @@ end
 
 -- 4단계: 무기 교체 요청 (PC 1/2/3 · 모바일 무기 칩 공용)
 function InputController.requestSwitchWeapon(weaponId: string): boolean
-	if not enabled then
+	if not enabled or not combatEnabled then
 		return false
 	end
 	local send = sendAction
@@ -1259,6 +1355,8 @@ function InputController.destroy(): ()
 	fireLabel = nil
 	weaponChips = {}
 	enabled = false
+	combatEnabled = true
+	lobbyLayout = false
 	moveVector = Vector3.zero
 	aimDirection = Vector3.zero
 	joystickInput = Vector2.zero

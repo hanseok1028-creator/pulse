@@ -8,8 +8,8 @@
 	  · 왼쪽 패널(348×380) : PULSE 로고(UIStroke + 펄스 라인 장식) · 모드 2×2 선택 · 선택 모드 설명 ·
 	    피드백 · 강조된 PLAY 버튼(펄스 링 모션) · 연습장 · 참여 취소
 	  · 오른쪽 열(164×380): 대기 중 인원 수·이름 목록(최대 8명) · 카운트다운 · 안내
-	  · 가운데 빈 영역     : 로비 3D 전시 무대(발광 플랫폼 위 캐릭터)가 보이는 자리
-	    — 로비 상태일 때만 카메라를 고정 환영 뷰(Config.Lobby.Camera*)로 바꿉니다.
+	  · 가운데 빈 영역     : 로비 3D 전시 무대(발광 플랫폼·데크 위를 자유롭게 걷는 캐릭터)가 보이는 자리
+	    — 로비 카메라는 CameraController가 플레이어를 3인칭으로 추적합니다(고정 카메라 없음).
 
 	원칙
 	  · 화면의 모든 값은 서버 스냅샷(MatchStateChanged · GetMatchState)만 표시합니다.
@@ -53,7 +53,6 @@ local modeInfoLabel: TextLabel? = nil
 local playButton: TextButton? = nil
 local _practiceButton: TextButton? = nil
 local cancelButton: TextButton? = nil
-local hintLabel: TextLabel? = nil
 local pulseRing: Frame? = nil
 local pulseStroke: UIStroke? = nil
 local _pulseDot: Frame? = nil
@@ -67,10 +66,6 @@ local selectedMode: string = Config.DefaultMode
 local localParticipant = false
 local visible = false
 local waitingStatusText = ""
-
--- 로비 카메라
-local cameraApplied = false
-local savedCameraType: Enum.CameraType? = nil
 
 -- ────────────────────────────────────────────────────────────────
 -- 내부 도우미
@@ -108,45 +103,10 @@ local function computeResponsiveScale(): number
 	return base * factor
 end
 
-local function applyLobbyCamera(): ()
-	local camera = Workspace.CurrentCamera
-	if camera == nil then
-		return
-	end
-	local lobby = Config.Lobby
-	local camPos = Vector3.new(lobby.CameraPosition.X, lobby.CameraPosition.Y, lobby.CameraPosition.Z)
-	local lookAt = Vector3.new(lobby.CameraLookAt.X, lobby.CameraLookAt.Y, lobby.CameraLookAt.Z)
-	pcall(function()
-		if not cameraApplied then
-			savedCameraType = camera.CameraType
-			cameraApplied = true
-		end
-		camera.CameraType = Enum.CameraType.Scriptable
-		camera.CFrame = CFrame.lookAt(camPos, lookAt)
-	end)
-end
-
-local function restoreCamera(): ()
-	if not cameraApplied then
-		return
-	end
-	local camera = Workspace.CurrentCamera
-	if camera ~= nil then
-		pcall(function()
-			camera.CameraType = if savedCameraType ~= nil then savedCameraType :: Enum.CameraType else Enum.CameraType.Custom
-		end)
-	end
-	cameraApplied = false
-	savedCameraType = nil
-end
-
 local function refreshScale(): ()
 	local scale = uiScale
 	if scale ~= nil then
 		scale.Scale = computeResponsiveScale()
-	end
-	if visible then
-		applyLobbyCamera()
 	end
 end
 
@@ -388,7 +348,6 @@ function LobbyController.init(options: InitOptions?): ()
 		viewportConnection = nil
 	end
 	stopPulseRing()
-	restoreCamera()
 	if screenGui ~= nil then
 		screenGui:Destroy()
 		screenGui = nil
@@ -622,10 +581,6 @@ function LobbyController.init(options: InitOptions?): ()
 	end)
 	cancelButton = cancel
 
-	hintLabel = makeLabel("HintLabel", left, UDim2.fromOffset(18, 361), UDim2.fromOffset(314, 14), 11, Config.UI.EnergyColor)
-	hintLabel.TextXAlignment = Enum.TextXAlignment.Left
-	hintLabel.Text = "인원이 모이면 자동으로 3초 카운트다운 후 경기가 시작됩니다"
-
 	-- ── 오른쪽 열 (164×380) : 대기 인원·이름·카운트다운·안내 ──
 	local right = Instance.new("Frame")
 	right.Name = "LobbyRightColumn"
@@ -668,14 +623,8 @@ function LobbyController.init(options: InitOptions?): ()
 	addCorner(infoCard, 16)
 	addStroke(infoCard, Config.UI.LobbySelectedColor, 1.2, 0.7)
 
-	local infoHint = makeLabel("LobbyHint", infoCard, UDim2.fromOffset(12, 10), UDim2.fromOffset(140, 92), 12, Config.UI.TextColor)
-	infoHint.TextScaled = false
-	infoHint.TextWrapped = true
-	infoHint.TextXAlignment = Enum.TextXAlignment.Left
-	infoHint.TextYAlignment = Enum.TextYAlignment.Top
-	infoHint.Text = "가운데 무대에서 캐릭터가 기다립니다.\n모드를 바꾸면 참여가 초기화됩니다.\nPLAY로 참가하면 인원이 찰 때 자동 시작합니다."
-
-	modeInfoLabel = makeLabel("ModeInfo", infoCard, UDim2.fromOffset(12, 112), UDim2.fromOffset(140, 36), 11, Config.UI.LobbySelectedColor)
+	-- 6단계 수정(v0.6.1): 로비 힌트 문구를 모두 제거하고 모드 설명만 카드 전체에 표시합니다.
+	modeInfoLabel = makeLabel("ModeInfo", infoCard, UDim2.fromOffset(12, 10), UDim2.fromOffset(140, 138), 12, Config.UI.LobbySelectedColor)
 	modeInfoLabel.TextScaled = false
 	modeInfoLabel.TextWrapped = true
 	modeInfoLabel.TextXAlignment = Enum.TextXAlignment.Left
@@ -761,9 +710,6 @@ function LobbyController.setVisible(value: boolean): ()
 		if guiExisting ~= nil then
 			guiExisting.Enabled = value
 		end
-		if value then
-			applyLobbyCamera()
-		end
 		return
 	end
 	visible = value
@@ -772,13 +718,11 @@ function LobbyController.setVisible(value: boolean): ()
 		gui.Enabled = value
 	end
 	if value then
-		applyLobbyCamera()
 		if not localParticipant then
 			startPulseRing()
 		end
 	else
 		stopPulseRing()
-		restoreCamera()
 	end
 end
 
@@ -790,10 +734,6 @@ function LobbyController.getSelectedMode(): string
 	return selectedMode
 end
 
-function LobbyController.isLobbyCameraActive(): boolean
-	return cameraApplied
-end
-
 function LobbyController.destroy(): ()
 	stopPulseRing()
 	if pulseDotTween ~= nil then
@@ -803,7 +743,6 @@ function LobbyController.destroy(): ()
 		end)
 		pulseDotTween = nil
 	end
-	restoreCamera()
 	if viewportConnection ~= nil then
 		viewportConnection:Disconnect()
 		viewportConnection = nil
@@ -825,7 +764,6 @@ function LobbyController.destroy(): ()
 	playButton = nil
 	_practiceButton = nil
 	cancelButton = nil
-	hintLabel = nil
 	pulseRing = nil
 	pulseStroke = nil
 	_pulseDot = nil

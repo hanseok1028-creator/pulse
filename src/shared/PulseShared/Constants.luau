@@ -19,7 +19,7 @@
 
 local Constants = {}
 
-Constants.Version = "0.6.0-phase6"
+Constants.Version = "0.6.1-phase6"
 
 -- ────────────────────────────────────────────────────────────────
 -- Remote 이름

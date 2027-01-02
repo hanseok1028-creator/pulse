@@ -1,4 +1,4 @@
-# PULSE 아키텍처 (6단계 기준 · v0.6.0-phase6)
+# PULSE 아키텍처 (6단계 기준 · v0.6.1-phase6 — 6단계 수정 포함)
 
 > 이 문서는 PULSE의 전체 구조, 서버·클라이언트 역할 분리, 서버 권위(보안) 원칙, 확장 규칙을 정리합니다.
 > 5단계 코드(`MapService.buildGridMap` GRID 3D 맵 · `MatchService` 8단계 매치·팀·리스폰·승패 · `LobbyService` 로비 요청 검증 · `LobbyController`/`ResultController` 로비/결과 UI · HUD 매치 정보·카운트다운 · `CombatService` 팀킬 방지 · `ScoreService.resetForMatch` · `DataService.recordMatchResult` · `init.server` `CharacterAutoLoads=false` 스폰/부활 훅)와 1:1로 맞춰져 있으며, 1~4단계의 원칙 위에 만들어졌습니다. 이후 단계가 붙어도 이 원칙은 그대로 유지합니다.
@@ -354,9 +354,10 @@ PulseServer 모듈      PulseClient 모듈        ← 서로를 require하지 �
 | 모듈 | 공개 API |
 |---|---|
 | `init.client` | (5단계) Remote 9개(MatchResult·LobbyRequest·GetMatchState 포함) · 컨트롤러 5개 초기화 · `sendLobbyRequest` · `applyMatchState`(스냅샷 → 로비/HUD/결과 전환 · 입력·터치 활성/숨김) · 매 프레임 매치 정보 줄·카운트다운 갱신 · GetMatchState 초기 스냅샷 요청 · (4단계 유지) 서버 준비 대기 → 컨트롤러 초기화 → 상태 수신 → RequestState · PlayerStateChanged → HUD(에너지·실드·충전·**무기·충전 비율·점수**)·대시/실드 연출 · ActionResponse → 대시·실드 거부, **Fire(빔 연출)·SwitchWeapon·ChargeStart** · **CombatFeedback**(히트마커·스파크·피격/실드 차단·방어 알림·제거 폭발) · **KillFeed** → 킬 피드 · 매 프레임 이동/대시/실드 + **공격 상태·CHARGER 충전 게이지** |
-| `InputController` | `detectPlatform` · `init({ sendAction })` · `getPlatform` · `isMobile` · `isEnabled` · `isSprinting` · `setEnabled` · `getMoveVector` · `getAimDirection` · `getBindings` · `getTouchButtonSize` · `getJoystickRadius` · `requestDash()` · `setDashStatus` · `requestShield()` · `setShieldStatus` · **`getCurrentWeapon()`** · **`setWeapon(weaponId)`** · **`onFirePressed()`** · **`onFireReleased()`** · **`requestSwitchWeapon(weaponId): boolean`** · **`getLocalChargeRatio()`** · **`isLocalCharging()`** · **`cancelLocalCharge()`** · **`setAttackStatus(state, cooldownRemaining, energyEnough, chargeRatio)`** · `destroy` |
-| `HudController` | (5단계) **`setMatchStatus(visible, text)`** · **`setCountdown(text?)`** · 그 외 `init` · `setEnergy(current, max)` · `setShield(active)` · `setShieldStatus` · `setChargingZone` · `setWeapon` · **`setAttackStatus(state, cooldownRemaining, energyEnough)`** · **`setChargeGauge(charging, ratio, stage)`** · **`setScoreStats(kills, deaths, score, streak, maxStreak)`** · **`addKillFeed(entry)`** · **`showNotice(text, colorHex, duration?)`** · **`showHitMarker(killed)`** · `setMatchInfo` · `setMovementState` · `setDashStatus` · `setVisible` · `getDisplayedEnergy` · `isReady` · `destroy` |
-| `LobbyController` | **`init({ sendLobbyRequest })`** · **`updateState(state, localUserId)`** · **`setCountdown(seconds?)`** · **`setVisible(visible)`** · `isVisible` · `getSelectedMode` · `destroy` |
+| `InputController` | `detectPlatform` · `init({ sendAction })` · `getPlatform` · `isMobile` · `isEnabled` · `isSprinting` · `setEnabled` · **`setCombatEnabled(value)`** · **`isCombatEnabled()`** · **`setLobbyLayout(lobby)`** · **`isLobbyLayout()`** · `getMoveVector` · `getAimDirection` · `getBindings` · `getTouchButtonSize` · `getJoystickRadius` · `requestDash()` · `setDashStatus` · `requestShield()` · `setShieldStatus` · **`getCurrentWeapon()`** · **`setWeapon(weaponId)`** · **`onFirePressed()`** · **`onFireReleased()`** · **`requestSwitchWeapon(weaponId): boolean`** · **`getLocalChargeRatio()`** · **`isLocalCharging()`** · **`cancelLocalCharge()`** · **`setAttackStatus(state, cooldownRemaining, energyEnough, chargeRatio)`** · `destroy` |
+| `HudController` | (5단계) **`setMatchStatus(visible, text)`** · **`setCountdown(text?)`** · 그 외 `init` · `setEnergy(current, max)` · `setShield(active)` · `setShieldStatus` · `setChargingZone` · `setWeapon` · **`setAttackStatus(state, cooldownRemaining, energyEnough)`** · **`setChargeGauge(charging, ratio, stage)`** · **`setScoreStats(kills, deaths, score, streak, maxStreak)`** · **`addKillFeed(entry)`** · **`showNotice(text, colorHex, duration?)`** · **`showHitMarker(killed)`** · `setMatchInfo` · `setDashStatus` · `setVisible` · `getDisplayedEnergy` · `isReady` · `destroy` · (6단계 수정) 에너지 바는 하단 중앙(`Config.computeEnergyHudLayout`) · 이동 상태 문구(`setMovementState`) 삭제 · 키 안내 삭제 |
+| `LobbyController` | **`init({ sendLobbyRequest })`** · **`updateState(state, localUserId)`** · **`setCountdown(seconds?)`** · **`setVisible(visible)`** · `isVisible` · `getSelectedMode` · `destroy` (6단계 수정: Scriptable 고정 카메라 제거 · 힌트 문구 2종 제거) |
+| `CameraController` (신규) | **`bind(player)`** (CharacterAdded마다 재연결) · **`ensureFollow()`** · **`followCharacter(character)`** · `getSubject` · `getCharacter` · `isBound` · `destroy` — 항상 `CameraType = Custom · CameraSubject = 캐릭터 Humanoid` |
 | `ResultController` | **`init({ sendLobbyRequest })`** · **`show(result, localUserId)`** · `setVisible` · `hide` · `isVisible` · `destroy` |
 | `EffectsController` | `init` · `isInitialized` · `setPulseColor` · `getPulseColor` · `getPulseColorHex` · `playDash` · `playDashFailed` · `playShield` · `playShieldDenied` · `playShieldBlocked` · **`playShot(weaponId, origin?, direction?, distance?)`** · **`playHit(position?, damage?)`** · **`playElimination(position?)`** · `shakeCamera`(보류) · `clear` |
 
@@ -380,16 +381,18 @@ PulseServer 모듈      PulseClient 모듈        ← 서로를 require하지 �
   - **공격(발사) 버튼 자리**(`x = -(safe + 2 × (buttonSize + gap))`)는 비워 둡니다 — 4단계.
   - **기본 컨트롤과의 충돌 처리**: `PlayerModule:GetControls():Disable()`. (정적 분석기는 PlayerModule 경로를 모르므로 `requireAny` 동적 require, 문서화된 예외)
   - PC에서는 터치 GUI를 만들지 않습니다.
-- **5단계 표시 전환**: `init.client`가 `MatchStateChanged` 스냅샷의 `Phase`에 따라 `LobbyController`(Idle/Waiting/Returning) · `HudController`+입력(Starting/Countdown/InProgress) · `ResultController`(Ended/Result)를 전환하고 `InputController.setVisible(false/true)`·`setEnabled(false/true)`로 로비/결과에서는 터치 버튼·입력을 숨깁니다. HUD 왼쪽 위 `MatchInfoLabel`은 모드·남은 시간(서버 스냅샷 + 경과 시간)·점수/팀 점수를 표시하고 `CountdownLabel`은 Countdown 단계에만 3→2→1을 보여 줍니다.
+- **5~6단계 표시 전환**: `init.client`가 `MatchStateChanged` 스냅샷의 `Phase`를 `Config.getPhaseUiPolicy(phase)`에 넘겨 화면·입력을 전환합니다. **Idle/Waiting/Returning(로비)** → 로비 UI + `InputController.setVisible(true)` · `setCombatEnabled(false)` · `setLobbyLayout(true)` · `setEnabled(true)`(이동만 자유, 전투 버튼 숨김·요청 차단) · **Starting/Countdown** → HUD 표시 + 입력 잠금(`setEnabled(false)`) · **InProgress** → HUD + 이동·전투 입력 모두 허용 · **Ended/Result** → 결과 화면 + `setVisible(false)`·`setEnabled(false)` 입력 차단. 모든 전환에서 `CameraController.ensureFollow()`. HUD 왼쪽 위 `MatchInfoLabel`은 모드·남은 시간(서버 스냅샷 + 경과 시간)·점수/팀 점수를 표시하고 `CountdownLabel`은 Countdown 단계에만 3→2→1을 보여 줍니다.
 - **버튼 크기**: `Config.UI.TouchButtonSize = 72`(≥64px), `JoystickRadius = 56`, `JoystickKnobSize = 48`, 반응형 배율 `clamp(min(vp.X/800, vp.Y/420), 0.9, 1.25) × MobileScale(1.0)`.
 
 ### HUD (`HudController`) · 연출 (`EffectsController`)
 
 - `PulseHud` ScreenGui(DisplayOrder 10) + 반응형 `UIScale`.
-- 상단 중앙: 에너지 바(배경 + 채움 + `펄스 에너지  75 / 100 [· 실드 ON]`), 바로 아래 **실드 지속시간 게이지**(`ShieldTimerBackground/Fill`, 활성 중에만 보이고 남은 시간 비율로 줄어듦), 그 아래 5줄:
+- **하단 중앙(6단계 수정)**: 에너지 바(`EnergyBarHolder` AnchorPoint (0.5,1), `Config.computeEnergyHudLayout`으로 계산한 폭·아래 여백) — 배경 + 채움 + `펄스 에너지  75 / 100 [· 실드 ON]`, 바로 아래 **실드 지속시간 게이지**(`ShieldTimerBackground/Fill`), 그 아래 줄:
   - `무기: 블래스터 (균형형)`
-  - `이동: 걷기 / 달리기 / 대시 / 공중`
-  - `대시: 가능 (Q / 대시 버튼)` / `대시: 쿨다운 N.N초` / `대시: 부족 (필요 25)`
+  - `대시: 가능` / `대시: 쿨다운 N.N초` / `대시: 부족 (필요 25)` (키 안내 없음, 이동 상태 문구는 삭제)
+  - `실드: 가능` / `실드: 활성 N.N초` / `실드: 쿨다운 N.N초` / `실드: 부족 (필요 40)`
+  - `충전 중 (A +30/s)` 등 상태 표시
+- 위쪽 중앙: `StatusLabel`(버전·모드 문구, 6단계 수정으로 에너지 바가 있던 자리로 이동). PC 키 안내 문단은 없습니다.
   - `실드: 가능 (E / 실드 버튼)` / `실드: 활성 N.N초` / `실드: 쿨다운 N.N초` / `실드: 부족 (필요 40)`
   - `충전 중 (A +30/s)` (초록 `ChargingColor`) — 구역 안이고 에너지<100. 가득 차면 `충전 구역 A · 에너지 가득`. 구역 밖에서는 `Visible=false`.
 - 에너지 표시는 `setEnergy` 목표값을 `RenderStepped`에서 지수 감쇠(`1 - e^(-14·dt)`)로 보간.
@@ -420,9 +423,10 @@ PulseServer 모듈      PulseClient 모듈        ← 서로를 require하지 �
 
 ### 로비 3D 전시 무대 (`Config.Lobby` · `MapService.buildLobbyStage` · `LobbyController`)
 
-- 위치: GRID 경기장 밖 북쪽 `Center = (0, 5, −130)`, 반지름 12. 구성 파트 13개(Platform 원판 · GlowRing · InnerDisc · Accent 2 · Backdrop + Line 3 · Light 기둥 4) + 조명 앵커 1(비충돌 · 투명) = 14개(상한 24). StageParts는 `Config.Lobby.StageParts` 데이터로 검증됩니다.
+- 위치: GRID 경기장 밖 북쪽 `Center = (0, 5, −130)`, 반지름 12. 구성 파트 18개(기존 13: Platform 원판 · GlowRing · InnerDisc · Accent 2 · Backdrop + Line 3 · Light 기둥 4 + 6단계 수정 5: Deck 1 · Guard 4면) + 조명 앵커 1(비충돌 · 투명) = 19개(상한 24). StageParts는 `Config.Lobby.StageParts` 데이터로 검증됩니다.
 - 서버: `init.server`의 `lobbySpawnFor`가 `MapService.getLobbySpawnPoint(player)`로 무대 위 8자리에 UserId 배분해 캐릭터를 세웁니다. `MatchService.onChanged`에서 로비 상태(Idle/Waiting/Returning)일 때만 `MapService.setLobbyStageVisible(true)`(파트 투명도 원복 + PointLight Enabled)로 보여 줍니다.
-- 클라이언트: `LobbyController.setVisible(true)`일 때만 카메라를 `Scriptable` + `CFrame.lookAt(CameraPosition, CameraLookAt)`로 고정하고(캐릭터가 오른쪽 무대 영역에 보이도록 X=-4 오프셋), 로비를 벗어나면 원래 `CameraType`으로 복원합니다.
+- 클라이언트(6단계 수정): 로비 고정 카메라를 제거했습니다. `CameraController`가 로비에서도 `CameraType = Custom · CameraSubject = 로컬 캐릭터 Humanoid`로 3인칭 추적하며, `CharacterAdded`마다 재연결합니다. `LobbyController`는 카메라를 건드리지 않습니다.
+- **로비 자유 이동(6단계 수정)**: 로비 단계에서도 `MovementService.isMoveLocked()`는 false이고 캐릭터는 무대 원판(반지름 12)과 `LobbyStage_Deck`(40×36, 윗면 Y=5) 위를 자유롭게 걷고 뜁니다. `LobbyStage_GuardFront/Back/Left/Right`(높이 10 → 점프 최고점 약 11.4보다 높음)가 데크 밖·GRID 방향 이탈을 막고, 만약 Y < Center.Y-20으로 떨어지면 서버 Heartbeat가 로비 스폰으로 되돌립니다. 로비에서 이동해도 매치는 시작되지 않으며(참가·인원 충족 흐름에서만), 전투 요청은 서버 `ActionService.setParticipantChecker`가 `NOT_IN_MATCH`로 거부합니다. 모바일 로비에서는 `InputController.setLobbyLayout(true)`가 조이스틱·점프 버튼을 로비 패널(760×380) 사이 가운데 아래로 옮기고 전투 버튼·무기 칩은 숨깁니다.
 - UI: 왼쪽 패널(348×380) + 가운데 투명 무대 영역 + 오른쪽 열(164×380). 대기 인원·이름 목록은 `MatchState.Scoreboard`의 `displayName`·`teamId`를 그대로 표시하며(내 이름 강조 · RichText 이스케이프), PLAY 펄스 링은 `TweenService` 왕복 모션 1개만 사용합니다.
 
 ### 6단계 멀티플레이 · 안정성 규칙 (`MatchService` · `init.server`)
@@ -439,7 +443,7 @@ PulseServer 모듈      PulseClient 모듈        ← 서로를 require하지 �
 ## 8. 맵과 6단계 테스트
 
 - **GRID 3D 맵**: `Config.Maps.GRID` → `MapService.buildGridMap()` → `Workspace.PulseGridMap`. 바닥(160×2×112 · 윗면 0) · 구성 파트 **58개**(경계벽 4 · 2층 2 · 램프 4 · 난간 10 · 기둥 6 · 배리어 4 · 커버 8 · 장식 20) + 스폰 표시 원판 8(`SpawnPad_1..8` · 색 순환 + “S1..S8” 빌보드) + 충전 원판 3 = **전체 70파트**(`Config.Match.MaxGridTotalParts = 70`). 장식 20개는 모두 `Solid=false`(CanCollide·CanTouch·CanQuery·CastShadow 없음). 파트 속성 `Pulse_MapPartRole`, 태그 `Pulse_MapPart`·`Pulse_Boundary/Cover/SecondFloor/Ramp/Railing/Pillar/Barrier`·`Pulse_SpawnPoint`.
-- **로비 무대**: `Workspace.PulseLobbyStage` — `Pulse_LobbyStage` 태그 · `Pulse_LobbyStageRole` 속성 · StageParts 13 + 앵커 1.
+- **로비 무대**: `Workspace.PulseLobbyStage` — `Pulse_LobbyStage` 태그 · `Pulse_LobbyStageRole` 속성 · StageParts 18(데크·가드 4면 포함) + 앵커 1.
 - **3단계 충전 구역**: `Config.Maps.GRID.EnergyZones`(A·B·C)를 그대로 사용. `MapService.buildEnergyZones()` → `Workspace.PulseEnergyZones`.
 - **2단계 테스트 구역**: `MapService.buildTestZone()`은 유지(테스트 전용). 정식 `MapService.init()`은 GRID를 만들고 TestZone은 만들지 않습니다.
 - **자동 테스트 6종 (Roblox 없이 Luau CLI + Roblox 스텁)**:
@@ -483,7 +487,7 @@ PulseServer 모듈      PulseClient 모듈        ← 서로를 require하지 �
 - **사운드**: `Config.Sounds[키] = { SoundId, Volume, Cooldown, Looped? }`. 권한·라이선스가 확인된 음원은 `SoundId = "rbxassetid://숫자"`(또는 Roblox 기본 `rbxasset://...`)로 넣으면 `SoundService`가 그 즉시 재생합니다. 빈 문자열이면 조용히 건너뜁니다. `Config.SoundKeys`·`validate()`가 필수 키 17종과 무기별 `Fire_<무기>` 키, 형식·볼륨·쿨다운을 검사합니다.
 - **애니메이션**: `Config.Animations`의 각 키(`Idle·Walk·Run·Jump·Fall·Land·Dash·Shield·Fire·Hit·Respawn`)는 기본 빈 문자열. 직접 만든/권한 있는 `rbxassetid://숫자`를 넣으면 `AnimationController.play(key)`·상태 콜백에서 pcall로 로드합니다.
 - **연출**: `Config.Effects`(MaxActiveParts·PoolPartBudget·CutoffDistance·DashAfterimage*·RingExpansionScale·ChargeGlow*·ShieldRingDiameter·HitFlash* 등). `RapidCameraShake`는 반드시 false여야 `validate()`를 통과합니다.
-- **로비 무대**: `Config.Lobby`(Center·PlatformRadius·CameraPosition·CameraLookAt·Spots 8·StageParts·MaxStageParts). 무대 파트를 추가하면 `MaxStageParts(24)` 이하로 두고 `validate()`의 반지름·바닥 아래·재질 검사를 통과해야 합니다.
+- **로비 무대**: `Config.Lobby`(Center·PlatformRadius·Spots 8·StageParts·MaxStageParts 24). 6단계 수정으로 StageParts 18개(원판·데크·Guard 4면·장식·조명). `Guard`/`Platform`은 `CanCollide=true`, `LobbyStageRoles`에 `Guard`가 있어야 하고 `validate()`의 반지름·바닥 아래·재질·Guard 4면 검사를 통과해야 합니다. `CameraPosition/CameraLookAt` 값은 설정 호환용으로만 남아 있으며 카메라 동작에는 쓰지 않습니다.
 - **파트 예산**: GRID 구성 파트를 추가하면 `Match.MaxGridTotalParts(70)` 검사(구성+바닥+스폰 원판+충전 원판)와 `tests/match_grid_test.luau`의 파트 수 기대값(58)을 함께 갱신하세요.
 
 ### 새 오류 코드

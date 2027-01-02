@@ -293,7 +293,8 @@ end
 -- 6단계: 로비 3D 전시 무대 (Workspace.PulseLobbyStage)
 --   · Config.Lobby.StageParts로 무대 바닥·발광 링·조명 기둥·배경 패널을 만듭니다(GRID 밖 북쪽).
 --   · 로비 상태(Idle/Waiting/Returning)일 때만 보이고, 경기 중에는 투명하게 숨깁니다.
---   · Platform 파트는 카누기 둔탁(CanCollide=true)이라 캐릭터가 이 위에 섭니다.
+	--   · Platform(무대 원판·데크)과 Guard(경계 가드 4면)는 CanCollide=true라 캐릭터가 이 위를 걷고 뛰며,
+	--     데크 밖(GRID 방향 포함)으로 떨어지지 않습니다.
 -- ────────────────────────────────────────────────────────────────
 function MapService.buildLobbyStage(): number
 	local lobby = Config.Lobby
@@ -314,9 +315,10 @@ function MapService.buildLobbyStage(): number
 		local part = Instance.new("Part")
 		part.Name = partSpec.Name
 		part.Anchored = true
-		local isPlatform = partSpec.Role == "Platform"
-		part.CanCollide = isPlatform
-		if not isPlatform then
+		-- 6단계 수정: Platform(무대 원판·로비 데크)과 Guard(경계 가드)는 캐릭터가 밟고 부딪히는 단단한 파트입니다.
+		local solid = partSpec.Role == "Platform" or partSpec.Role == "Guard"
+		part.CanCollide = solid
+		if not solid then
 			part.CanTouch = false
 			part.CanQuery = false
 			part.CastShadow = false
