@@ -1,7 +1,22 @@
 # PULSE
 
 > **3D 멀티플레이 경쟁 게임** — Roblox Studio / Luau / Rojo
-> 현재 버전: **v0.6.3-phase6** · **6단계 완료 + 플레이 피드백 수정 + 실내 3D 에너지 허브 로비(미래형 실내 홀 · 중앙 에너지 코어 · 4모드 터미널 · 무기/캐릭터 전시 · 로비 달리기)**
+> 현재 버전: **v0.6.4-phase6** · **6단계 완료 + 플레이 피드백 수정 + PULSE NEXUS 밝은 미래형 실내 아트리움 로비(원형 펄 바닥 · 12각 화이트 외벽 · 유리 스카이라이트 · 에너지 코어 · 4모드 홀로그램 키오스크 · Glass 무기 케이스/링 조명 전시 · 로비 달리기 — GRID와 정반대 계열)**
+
+**6단계 수정 4차(v0.6.4-phase6) 이력 — 로비를 GRID 전투 맵과 확실히 다른 밝은 미래형 실내 아트리움 "PULSE NEXUS"로 재디자인**
+- **한석님 지적**: "아니 실제 맵이랑 다르게 만들어달라고 로비를" — v0.6.3 다크 슬레이트 홀(바닥 #1E293B · 벽 #0F172A · ClockTime 0 · 직사각형 104×84)이 GRID(바닥 #1E293B · 경계벽 #0F172A · 2층 #1D4E73 · 직사각형 160×112)와 같은 계열로 보였습니다. 원래 요구 9개는 전부 유지하고 로비 전용 아이덴티티를 최우선으로 다시 디자인했습니다.
+- **형태 (원형 아트리움)**: `Config.Lobby` — `AtriumRadius = 58`(지름 116) 원형 펄 바닥(`Hub_Floor` Cylinder · #E2E8F0 · 윗면 Y=0) + `AtriumSegments = 12`각 화이트 원주 외벽(`Hub_Wall_01..12` · 반지름 57.2 · 30° 간격 · 높이 28 · #F8FAFC · 원주 접선 회전) + 화이트 기둥 4(`Nexus_Pillar_*` · 반지름 42) + 벽면 네온 트림 4(`Nexus_Trim_*` #38BDF8/#22D3EE). `Size = 120×30×120`.
+- **천장**: 하늘빛 유리 스카이라이트(`Nexus_Skylight` Cylinder · **Glass** · #BAE6FD · Transparency 0.45 · 지름 112 · Y 29.4) + 화이트 구조 리브 6(`Nexus_Rib_*` 3×3 격자 · Y 28.6).
+- **밝은 낮 조명 (`Config.Lighting.Lobby`)**: Brightness **2.8** · ClockTime **12**(≠ 0) · Ambient **{0.62, 0.70, 0.80}** · OutdoorAmbient **{0.70, 0.78, 0.88}** · FogColor {0.72, 0.86, 0.96} · FogEnd **100000** · `PulseLobbyAtmosphere` Density **0.05**(맑고 옅게). **매치(GRID) 조명 프리셋은 그대로**(Brightness 2 · ClockTime 14 · Ambient 0.35/0.39/0.47).
+- **중앙 에너지 코어 + 흰 PULSE 간판** — 흰 원형 베이스(반지름 8 · 단단함) + `Core_GlowBase`(`CoreLight` PointLight · 이 로비의 **유일한 PointLight** · Range 44 · Brightness 2.4) + 2중 발광 기둥 + 기울어진 홀로그램 링 2 + 흰 간판 `Sign_Pulse`(Surface="Pulse" · 글자 #0369A1 · 외곽선 #38BDF8).
+- **4모드 독립 홀로그램 키오스크** — 발판 반지름 38 · 키오스크 반지름 44: **개인전 FFA**(#38BDF8 · −38° · 발판 (−23.395, 0, −199.944) · 반경 4.0) · **1대1 Duel**(#A78BFA · 0° · 단상 `Terminal_Duel_Platform` 윗면 0.5 위 (0, 0.5, −208) · 반경 3.4) · **2대2 Duo**(#34D399 · +38° · (23.395, 0, −199.944) · 반경 4.0) · **연습장 Practice**(#F59E0B · 90° 동쪽 (38, 0, −170) · 반경 3.8 · 흰 기둥 2 + 상단보 + 발광 아치 게이트 · 안내판 서쪽향). 일반 터미널 = 흰 받침(`Portal_<모드>_Base`) + 네온 홀로그램 패널(`PortalGlow_<모드>`) + 흰 캡(`Portal_<모드>_Cap`) + 흰 안내판(`PortalSign_<모드>`). 진입 = `SelectMode`만(자동 시작 금지) · 선택 강조는 패널·발판 투명도(선택 0.12/0.08 ↔ 기본 0.52/0.34)로 합니다.
+- **전시 구역 (서쪽 · 구매·스킨·가격·장착 없음)** — 무기 3종 = 흰 페데스탈(높이 1.2 · X=−44 · Z=−194/−170/−146) + **투명 유리 진열 케이스**(`Case_*_Back`/`Case_*_Top` Glass #BAE6FD Transparency 0.6 · 앞은 열림) + 조형물 11파트 + 흰 이름표(`WeaponSign_*` · Rotation Y 90). 캐릭터 전시 = 흰 원형 스테이지(반지름 4 · 윗면 0.5) + 하늘빛 링 조명(`Stage_Halo` Neon 원판 + `Stage_HaloCore` 흰 원판 + `Stage_GlowRim`) + 흰 이름표 `Stage_Sign`("캐릭터 전시").
+- **바닥 인레이 · 안내** — 동심원 인레이 3겹(#7DD3FC · #38BDF8 · #22D3EE · 링 모양) · 코어 → 6방향 방사형 발광 스트립 6(`Decor_Spoke_*` · 청록/블루 Neon) · 터미널 앞 V자 화살표 8막대(`Decor_Arrow_*`) · 남쪽 스폰 원판/림(중심 Z −144 · 반지름 8.6 · 8자리).
+- **3D 현황판** — 흰 프레임·받침(34.24, 6.4, −138.88 · Rotation Y −108 → 스폰을 바름) + 짙은 남색 화면 `LobbyBoard_Screen`(#0B1626 · 가독성용 · Surface="Board") · 실제 세션 데이터 유지.
+- **3D 간판·이름표 색 (`Config.UI`)** — `LobbySignTextColor #0B1220` · `LobbySignSubTextColor #334155` · `LobbyLabelBackdropColor #F8FAFC`(흰 바탕 + 짙은 글씨 + 강조색 테두리). 화면 UI 오버레이(다크 글래스 + 파랑/청록 네온 테두리)는 그대로 유지.
+- **파트 예산**: 정확히 **114파트**(105~130 · `MaxLobbyStageParts = 130`). 단단한 파트 **23개**(Floor 1 · Wall 12 · Pillar 4 · CoreBase · Platform · Stage · Pedestal 3) / 장식 **91개**(CanCollide·CanQuery·CanTouch=false · CastShadow=false). `Config.MapMaterials`에 `Glass` 추가.
+- **유지**: 로비 걷기/달리기(16↔22 · PC Shift · 모바일 `달리기` 토글) · 점프 · 조이스틱 · 전투 차단(`NOT_IN_MATCH`) · `CameraController` 추적·리스폰 재연결 · `LobbyController` 오버레이(상단 `PULSE` 배지 · 좌측 연습장·전적·사운드 · 좌하단 상태 카드 · 우하단 `PLAY`) · 매치 HUD · 서버 권한 구조(`MatchService`·`LobbyService`·`ActionService`·`EnergyService`·`CombatService`·`ScoreService`) · GRID 맵·GRID 조명 · `Workspace.PulseLobbyStage`/`Workspace.PulseGridMap` 별도.
+- **검증**: 자동 테스트 7개 실행기 **2,573 통과 / 0 실패** — 설정 정합성 **1,104**(+project.json 4) · 이동·대시 177 · 에너지·실드 277 · 전투 281 · 매치 319 · 완성도 129 · 수정 검증 **282**(+21). `luau-compile` 31파일 오류 0(26 KLOC → 826 KB) · `luau-lsp analyze` strict 진단 0 · `rojo build` → `Pulse.rbxlx` **751,759 bytes** · `PULSE-phase6.zip` 재생성(46파일 · 약 621,300 bytes · 약 607 KB). Studio 미검증 항목은 아래 6단계 표와 같습니다(실제 아트리움 조명·회전 파트 방향·Glass 케이스 시인성·실기기 터치).
 
 **6단계 수정 3차(v0.6.3-phase6) 이력 — 로비를 PULSE만의 "미래형 실내 3D 에너지 허브"로 전면 재설계**
 - **실내 홀 (`Config.Lobby` · `MapService.buildLobbyStage`, `Workspace.PulseLobbyStage` 104파트 · `MaxLobbyStageParts = 130`)** — GRID 북쪽 밖 `Center = (0, 0, −170)` 104×84 다크 슬레이트 홀(바닥 윗면 Y=0 · 천장 프레임 Y=28~30). 바닥 패널 격자 6 · 외벽 4면(높이 28) · 벽면 네온 트림 8(파랑 #38BDF8 / 청록 #22D3EE) · 기둥 4 · 천장 들보 4 + 조명 리브 4 · **중앙 거대 에너지 코어**(원형 베이스 + 2중 발광 기둥 + 기울어진 네온 링 2 + `CoreLight`) + 코어 상단에 떠 있는 **`PULSE` 로고**(SurfaceGui) · 바닥 에너지 라인 6(코어 → FFA/1대1/2대2/연습장/전시/스폰) + 스폰 링. **단단한 파트(CanCollide=true)는 Floor · Wall · CoreBase · Platform · Stage · Pedestal 11개뿐**이고 나머지 93파트는 `CanCollide=false · CanQuery=false · CanTouch=false · CastShadow=false`입니다.
@@ -451,15 +466,15 @@ python tests\run_polish_test.py             # 6단계 이탈 승리·중복 방�
 python tests\run_fix_verify_test.py         # 6단계 수정 — 로비 이동·카메라·하단 HUD·겹침·문구 제거 (Roblox 스텁 · 신규)
 ```
 
-- `run_config_test.py` → Luau 검사 **1,074 통과 / 0 실패** + `default.project.json` 검사 4 통과 (`ALL PASS`)
-  - 1~14장: 5~6단계 Config·Constants 검사 유지(6.2 반영: Version 0.6.2-phase6 · Phase 6 · GRID 파트 58개·장식 20개 · UI 폭 조정 · **14장 로비 광장 84파트·포탈 4종·발판 판정·조명 프리셋·오버레이 배치 추가**)
-  - **14장 (6단계 신규, 108항목)**: Config.SoundKeys 15종 이상 · 모든 SoundId 기본 빈 문자열(지어낸 외부 음원 없음) · Volume 0~1 · Cooldown≥0 · 무기별 `Fire_<무기>` 키 · LobbyBGM Looped · `SoundSettings` · `Animations` 11키 전부 빈 문자열 + `UseDefaultAnimate` · `Effects.RapidCameraShake=false` · 활성 상한·컷오프·잔상·피격 플래시 색 · 로비 무대 8자리·StageParts≤24·경기장 밖·카메라 무대 응시 · 오류 코드 `OPPONENT_LEFT` · `MatchEndReasons` · 로비 태그/속성 · HUD 폭
+- `run_config_test.py` → Luau 검사 **1,104 통과 / 0 실패** + `default.project.json` 검사 4 통과 (`ALL PASS`)
+  - 1~14장: 5~6단계 Config·Constants 검사 유지(v0.6.4 반영: Version 0.6.4-phase6 · Phase 6 · GRID 파트 58개·장식 20개 · UI 폭 조정 · **14장 PULSE NEXUS 114파트·원형 바닥·12각 외벽·스카이라이트·Glass 케이스·밝은 낮 조명·3D 간판/이름표 색 추가**)
+  - **14장 (6단계 신규, 108항목)**: Config.SoundKeys 15종 이상 · 모든 SoundId 기본 빈 문자열(지어낸 외부 음원 없음) · Volume 0~1 · Cooldown≥0 · 무기별 `Fire_<무기>` 키 · LobbyBGM Looped · `SoundSettings` · `Animations` 11키 전부 빈 문자열 + `UseDefaultAnimate` · `Effects.RapidCameraShake=false` · 활성 상한·컷오프·잔상·피격 플래시 색 · 오류 코드 `OPPONENT_LEFT` · `MatchEndReasons` · 로비 태그/속성 · HUD 폭 · **v0.6.4 PULSE NEXUS: 파트 114 · 원형 펄 바닥(#E2E8F0 ≠ GRID #1E293B) · 구조 색이 GRID 네이비 아님 · 12각 외벽·기둥 4·리브 6·스카이트 Glass #BAE6FD · 밝은 낮 조명(Brightness 2.8 · ClockTime 12 · Ambient 0.62/0.70/0.80 ≤ 매치 프리셋과 구분, 매치 프리셋 무변경)**
 - `run_movement_test.py` → **177 통과 / 0 실패** (`ALL PASS`) — 2단계 177항목 그대로 통과
 - `run_energy_shield_test.py` → **277 통과 / 0 실패** (`ALL PASS`) — 3단계 277항목 그대로 통과(6단계 Version 확인만 갱신 · 구체/링/충전 표시 수치 유지)
 - `run_combat_test.py` → **281 통과 / 0 실패** (`ALL PASS`) — 4단계 281항목 그대로 통과(6단계 Version 확인만 갱신)
 - `run_match_test.py` → **319 통과 / 0 실패** (`ALL PASS`) — Types·Config·Constants·MapService·EnergyService·MovementService·MatchService·ScoreService·CombatService·ActionService·LobbyService·DataService 원문 + Roblox 스텁
   - 6단계 갱신 부분: GRID 구성 파트 58개·전체 70개 예산 · 네온 장식 20개 · Version 0.6.1-phase6 · **[14] Duo Countdown 이탈 → 남은 팀(TeamA) 승리(OpponentLeft · ranked · 남은 3명 전적 1회) · [S] Duo 진행 중 Leave → 상대 팀(TeamB) 승리·이탈자 제외** (5단계의 NotEnoughPlayers 중단 기대값을 6단계 규칙에 맞게 바꾸고 사유 기록 · FFA 인원 미달 중단은 유지)
-- `run_polish_test.py` → **126 통과 / 0 실패** (`ALL PASS`) — Types·Config·Constants·MapService·EnergyService·MovementService·MatchService·ScoreService·CombatService·ActionService·LobbyService·DataService·ShieldVisualService + 클라이언트 SoundService·AnimationController·HudController 원문 + Roblox 스텁(Sound Play/Stop · SoundService 서비스 · RunService · UserInputService · PlayerGui · 카메라 · Vector2 · task)
+- `run_polish_test.py` → **129 통과 / 0 실패** (`ALL PASS`) — Types·Config·Constants·MapService·EnergyService·MovementService·MatchService·ScoreService·CombatService·ActionService·LobbyService·DataService·ShieldVisualService + 클라이언트 SoundService·AnimationController·HudController 원문 + Roblox 스텁(Sound Play/Stop · SoundService 서비스 · RunService · UserInputService · PlayerGui · 카메라 · Vector2 · task)
   - **[1]** 1대1 이탈 승리: InProgress 이탈 → Ended·OpponentLeft·ranked·남은 플레이어(1명 팀) 승리·이탈자 제외·전적 1회 · 중복 endMatch NotRunning · Result 알림 1회 · 로비 복귀 / Countdown 이탈 → 남은 플레이어 승리
   - **[2]** 2대2 이탈 승리: InProgress 이탈 → 남은 팀(TeamA 2명) 승리·점수 보존·남은 3명 정상 전적(승 2·패 1)·이탈자 0회 / Countdown 이탈 → 남은 팀 승리
   - **[3]** 결과·전적 중복 지급 방지: 15점 ScoreLimit Ended · 전적 각 1회 · endMatch 재호출 2회 NotRunning · Result 반복 tick에도 결과 알림 1회·전적 추가 0
@@ -492,26 +507,26 @@ rojo build default.project.json -o Pulse.rbxlx
 
 | 검증 | 도구 / 방법 | 결과 |
 |---|---|---|
-| Luau 문법·컴파일 | `luau-compile --null` (Luau CLI) — 소스 24개 + 테스트 7개 | **전부 성공 · 오류 0** (31파일 · 24 KLOC → 749 KB 바이트코드) |
+| Luau 문법·컴파일 | `luau-compile --null` (Luau CLI) — 소스 24개 + 테스트 7개 | **전부 성공 · 오류 0** (31파일 · 26 KLOC → 826 KB 바이트코드) |
 | 타입·API 정적 검사 | `luau-lsp analyze` + `globalTypes.d.luau` + Rojo sourcemap — `src/` 전체(strict) | **진단 0건** (오류 0 · 경고 0) |
-| Place 파일 빌드 | `rojo build default.project.json -o Pulse.rbxlx` (Rojo 7.8.1) | **성공** — `Pulse.rbxlx` **739,584 bytes** (약 722 KB) · v0.6.3 실내 3D 에너지 허브·달리기 포함 |
-| 설정 정합성 테스트 | `python3 tests/run_config_test.py` | **1,090 통과 / 0 실패** + project.json 4 통과 |
+| Place 파일 빌드 | `rojo build default.project.json -o Pulse.rbxlx` (Rojo 7.8.1) | **성공** — `Pulse.rbxlx` **751,759 bytes** (약 734 KB) · v0.6.4 PULSE NEXUS 밝은 아트리움 로비 포함 |
+| 설정 정합성 테스트 | `python3 tests/run_config_test.py` | **1,104 통과 / 0 실패** + project.json 4 통과 |
 | 이동·대시 로직 테스트 | `python3 tests/run_movement_test.py` | **177 통과 / 0 실패** |
 | 3단계 에너지·실드·충전 구역 테스트 | `python3 tests/run_energy_shield_test.py` | **277 통과 / 0 실패** |
 | 4단계 무기·전투·점수 테스트 | `python3 tests/run_combat_test.py` | **281 통과 / 0 실패** |
 | 5단계 GRID·매치·로비 테스트 | `python3 tests/run_match_test.py` | **319 통과 / 0 실패** |
 | **6단계 완성도·안정성 테스트** | `python3 tests/run_polish_test.py` | **129 통과 / 0 실패** |
-| **6단계 수정 검증 테스트 (v0.6.3 실내 허브 포함)** | `python3 tests/run_fix_verify_test.py` | **261 통과 / 0 실패** |
-| **테스트 합계** | 7개 실행기 | **2,534 통과 / 0 실패** |
+| **6단계 수정 검증 테스트 (v0.6.4 PULSE NEXUS 포함)** | `python3 tests/run_fix_verify_test.py` | **282 통과 / 0 실패** |
+| **테스트 합계** | 7개 실행기 | **2,573 통과 / 0 실패** |
 | 8명 동시 전투 성능 (측정) | `run_polish_test.py` [7] | 1판 503틱 **6.4 ms**(틱당 12.7 µs) · 벤치 11판 3,464틱 **47.6 ms**(틱당 **13.7 µs**) · 서버 인스턴스 생성 **0개** · 상태 알림 1,929회 |
-| 배포용 압축 파일 | `PULSE-phase6.zip` (python zipfile, `.git`·`sourcemap.json`·zip·`__pycache__`·`_combined_*` 제외) | **재생성 완료(같은 이름)** — **46개 파일** · **약 556 KB** · `pulse/` 아래 경로 |
-| git 저장소 | 로컬 커밋만 (`git push`는 메인 확인 후) | `feat: phase 6.2 bright plaza hub lobby redesign` |
+| 배포용 압축 파일 | `PULSE-phase6.zip` (python zipfile, `.git`·`sourcemap.json`·zip·`__pycache__`·`_combined_*` 제외) | **재생성 완료(같은 이름)** — **46개 파일** · **약 621,300 bytes (약 607 KB)** · `pulse/` 아래 경로 |
+| git 저장소 | 로컬 커밋만 (`git push`는 메인 확인 후) | `feat: phase 6.4 bright PULSE NEXUS atrium lobby distinct from GRID` |
 
 ### Studio가 없어서 못 한 것 (직접 플레이로 확인 필요)
 
-- **v0.6.2 광장 로비 실제 모습(가장 중요)**: `PulseLobbyStage` 84파트 배치·비율·밝은 주간 조명(Lighting/Atmosphere)이 참고 사진 같은 밝은 광장 분위기로 보이는지, 포탈 아치·발광 패널·게이트·`PULSE` 간판 SurfaceGui 글자가 올바른 면(+Z)을 향해 정상 렌더링되는지, 3D 현황판 글자가 읽히는 크기·각도인지, SurfaceGui가 로비 숨김 때 꺼지고 복귀 때 다시 켜지는지
-- **포탈 진입 감각**: 실제로 광장을 걸어 FFA·Duel(계단 위)·Duo·Practice 발판에 들어갔을 때 선택이 바뀌고 3D 포탈 강조·상태 카드·현황판이 즉시 갱신되는지, 포탈만 밟아서는 매치가 시작되지 않고 `▶ 게임 시작`을 눌러야 참가되는지, `Duel` 플랫폼 계단(0.4 간격)을 캐릭터가 자연스럽게 오르는지
-- **로비 오버레이 실기기**: 800×420·844×390·667×375 가로와 390×844 세로, PC 1280×720에서 왼쪽 아이콘 열·상태 카드·`▶ 게임 시작`·조이스틱·점프·전적 팝업이 겹치지 않고 터치가 잘 되는지(가상 좌표 검증만 수행), `사운드` 버튼으로 실제 소리가 음소거되는지(SoundId를 넣은 경우)
+- **v0.6.4 PULSE NEXUS 아트리움 실제 모습(가장 중요)**: `Workspace.PulseLobbyStage` 114파트 — 지름 116 원형 펄 바닥과 12각 화이트 외벽이 틈 없이 원을 이루는지, 유리 스카이트(#BAE6FD · Glass · Transparency 0.45)와 화이트 리브 6 사이로 밝은 하늘이 보이고 실내가 GRID와 확실히 다른 밝은 장소로 보이는지(밝은 낮 조명 Brightness 2.8 · ClockTime 12 · 옅은 Atmosphere), 회전 파트(원주 외벽 12 · 키오스크 4 · 화살표 8 · `Stage_Halo` Z −90° 수직 원판)의 실제 방향과 겹침, 흰 간판 `Sign_Pulse`·안내판 4·이름표 4의 SurfaceGui가 올바른 면(+Z)을 향해 짙은 글씨로 읽히는지, Glass 진열 케이스 안 무기가 잘 보이는지, 3D 현황판(흰 프레임 + #0B1626 화면) 글자가 읽히는 크기·각도인지, 로비 숨김/복귀 때 SurfaceGui·CoreLight가 함께 꺼지고 켜지는지
+- **원형 아트리움 이동 감각**: 외벽 12각 · 기둥 4 · 단상(윗면 0.5) · 페데스탈 · 스테이지 충돌이 자연스럽고 아트리움 밖으로 나가지 않는지, 4모드 키오스크 발판(반지름 38)을 밟았을 때 선택이 바뀌고 선택 터미널 네온 패널만 밝아지는지(PointLight 없음), 1대1 단상에 올라가 발판을 밟을 수 있는지, 남쪽 스폰 원판 8자리에서 캐릭터가 겹치지 않는지
+- **로비 오버레이 실기기**: 800×420·844×390·667×375 가로와 390×844 세로, PC 1280×720에서 상단 `PULSE` 배지·왼쪽 아이콘 열·상태 카드·`PLAY` 버튼·조이스틱·점프·달리기 토글·전적 팝업이 겹치지 않고 터치가 잘 되는지(가상 좌표 검증만 수행), `사운드` 버튼으로 실제 소리가 음소거되는지(SoundId를 넣은 경우)
 - **Roblox Studio ▶ Play 실제 실행**과 6단계 로그·로비 v6·3D 무대·결과 화면 문구가 위와 같이 나오는지
 - **로비 3D 전시 무대·카메라**: `Workspace.PulseLobbyStage` 파트 배치·조명 밝기·캐릭터가 플랫폼 위에 자연스럽게 서는지(스폰 높이 Y=Center.Y+4 관례), 로비에서만 카메라가 고정되고 경기 시작 때 원래 CameraType으로 매끄럽게 돌아오는지, 8자리 무대에서 캐릭터가 겹치지 않는지
 - **로비 v6 UI 실기기·가로 화면**: 왼쪽 패널(348) + 가운데 무대 + 오른쪽 열(164)이 800×420에서 겹치지 않는지, PLAY 펄스 링·펄스 라인 점 모션, 이름 목록 8명·긴 이름 줄바꿈, 모드 버튼·연습장·참여 취소 터치 크기, UIScale 0.9~1.25
@@ -571,3 +586,4 @@ git push -u origin main
 | 2027-01-02 | **v0.6.1-phase6** | **6단계 완료** — 로비 v6(3D 전시 무대 `Workspace.PulseLobbyStage` 13파트+앵커·`Config.Lobby`·로비 카메라 환영 뷰·로그인·펄스 라인·모드 2×2·PLAY 펄스 링·이름 목록 8명), GRID 시각 개선(장식 16개 추가 · 구성 58·전체 70파트 · `MaxGridTotalParts 70` · 스폰 원판 색+`S1..S8`), `AnimationController`(Humanoid 상태 콜백·`Config.Animations` 11키 빈 값 건너뜀·pcall 방어·리스폰 재바인딩), `EffectsController` 확장(파트 풀 40/56·컷오프 240·무기별 빔·CHARGER 충전 발광·실드/착지/리스폰/피격 플래시·대시 잔상), `ShieldVisualService` 테두리 링(`PulseShieldRing`), `SoundService`(2D·SoundGroup·쿨다운·풀 2·볼륨 클램프·빈 ID 건너뜀·`Config.Sounds` 17키), HUD 중복 생성 방지·폭 조정·모바일 TextScaled, 멀티플레이 안정성(1대1·2대2 이탈 승리 `OpponentLeft`·멱등 종료·결과/전적 1회·리스폰 토큰·동시 처치 원자성·로비/결과 입력 차단·상태 변경분만 전송), 모바일 성능 실측(8명 틱당 13.7µs·서버 파트 생성 0), `tests/polish_stability_test.luau` 126항목 + 설정 1,065항목(6단계 99항목 추가) + 매치 319항목 갱신, `Pulse.rbxlx`·`PULSE-phase6.zip`, 문서 4종 갱신 |
 | 2027-01-02 | **v0.6.1-phase6** | **6단계 수정(플레이 피드백 5가지)** — 로비 자유 이동(데크 40×36 + 경계 가드 4면 + 낙하 복구, 모바일 로비 전용 조이스틱·점프 배치), `CameraController` 신규(항상 Custom·CameraSubject=Humanoid · `CharacterAdded` 리스폰 재연결 · 로비 Scriptable 카메라 제거), `Config.getPhaseUiPolicy` 단계별 화면·입력 정책, 에너지 HUD 하단 중앙(`Config.computeEnergyHudLayout` · 800×420 폭 272 · 좁은 화면 자동 조정 · 겹침 0), 이동 상태 문구(`MovementLabel`·`setMovementState`) 삭제, 조작법 안내 전부 삭제(`KeyHintLabel`·키 안내 괄호·로비 힌트 2종), `tests/fix_verify_test.luau` 102항목 + 기존 2,245항목 유지, `Pulse.rbxlx` 643,754 bytes · `PULSE-phase6.zip` 재생성 |
 | 2027-01-02 | **v0.6.2-phase6** | **로비 광장형 허브 리디자인** — `Config.Lobby` 84파트(광장 96×70·타일 4·계단 3·게이트+PULSE 간판·포탈 4종(FFA #38BDF8·Duel #A78BFA·Duo #34D399·Practice #F59E0B)·나무 6·크레이트 7·원경 6·현황판·화단 턱 4·투명 가드 4·장식 5, 단단한 파트 12개만 CanCollide) · `Config.findLobbyPortal` + `LobbyController.pollPortal` 0.2초 판정(SelectMode만 · 1초 쿨다운 · 자동 시작 금지) · `MapService.setLobbyPortalSelected`(선택 포탈 강조) · `MapService.setLobbyLighting` + `Config.Lighting`(로비 주간 ↔ 아레나 조명 · Atmosphere) · 3D 현황판 SurfaceGui(`대기 현황` + 세션 기록 상위 5명/`경기 기록 없음`) · `DataService.buildSessionRecords` · `MatchState.SessionRecords` · `SoundService.setMuted/toggleMuted` · `LobbyController` 전면 개편(슬림 아이콘 열 연습장·전적·사운드, 상태 카드, `▶ 게임 시작`/`참여 취소`, 전적 팝업) + `Config.computeLobbyLayout`(5종 화면 겹침 0) · `InputController` 로비 터치 하단 중앙 고정 · `fix_verify_test.luau` 191항목(+89) · 설정 1,074항목(+9) — 합계 **2,445 통과 / 0 실패**, `Pulse.rbxlx` 705,313 bytes · `PULSE-phase6.zip` 약 556 KB |
+| 2027-01-02 | **v0.6.4-phase6** | **6단계 수정 4차(PULSE NEXUS 밝은 미래형 실내 아트리움 로비 — GRID와 정반대 계열)** — `Config.Lobby` **114파트**: 지름 116 원형 펄 바닥(#E2E8F0) · 12각 화이트 원주 외벽(#F8FAFC · 높이 28 · 원주 반지름 57.2) · 화이트 기둥 4 · 유리 스카이트(`Nexus_Skylight` Glass #BAE6FD) + 화이트 리브 6 · 네온 트림 4 · 중앙 코어(흰 베이스·CoreLight PointLight 1개·기울어진 링 2·흰 PULSE 간판 #0369A1/#38BDF8) · 4모드 독립 홀로그램 키오스크(발판 반지름 38 · 키오스크 44 · FFA −38°/Duel 0° 단상 0.5/Duo +38°/Practice 90° 아치) · Glass 진열 케이스 무기 3종(6파트) + 흰 페데스탈 + 흰 이름표 · 링 조명 캐릭터 스테이지 · 동심원 인레이 3겹 · 방사형 스트립 6 · 화살표 8 · 남쪽 스폰 원판/림 · 흰 프레임 현황판(−108°) · 단단함 23 / 장식 91 · 밝은 낮 조명(Brightness 2.8 · ClockTime 12 · Ambient 0.62/0.70/0.80 · OutdoorAmbient 0.70/0.78/0.88 · FogEnd 100000 · Atmosphere Density 0.05) — GRID 프리셋 무변경 · `Config.MapMaterials`에 Glass · `Config.UI` LobbySignTextColor/LobbySignSubTextColor/LobbyLabelBackdropColor · `Config.Lobby.SignTextColor/SignStrokeColor` · PointLight는 코어 1개만(터미널 강조는 패널·발판 투명도) · `fix_verify_test.luau` 282항목 · 설정 1,104항목 — 합계 **2,573 통과 / 0 실패**, `Pulse.rbxlx` 751,759 bytes · `PULSE-phase6.zip` 약 621,300 bytes(46파일) |

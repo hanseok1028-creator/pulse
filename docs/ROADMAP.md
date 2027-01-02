@@ -249,6 +249,31 @@
 
 ---
 
+## 6단계 수정 4차 — PULSE NEXUS 밝은 미래형 실내 아트리움 로비 (v0.6.4-phase6) ✅ 완료
+
+한석님이 v0.6.3의 어두운 다크 슬레이트 실내 홀을 보고 **"아니 실제 맵이랑 다르게 만들어달라고 로비를"**이라고 짚었습니다. 원인은 명확했습니다 — 로비 팔레트(바닥 #1E293B · 벽 #0F172A · 파랑/청록 네온)와 직사각형 박스 실루엣이 GRID 전투 맵(바닥 #1E293B · 경계벽 #0F172A · 2층 #1D4E73 · 직사각형 160×112)과 사실상 같은 계열이었습니다. 그래서 v0.6.4에서 로비를 **GRID와 정반대 계열의 밝은 화이트·펄 원형 아트리움 "PULSE NEXUS"**로 재디자인했습니다(원래 요구 9개는 전부 유지).
+
+| 항목 | 내용 |
+|---|---|
+| 형태(원형 아트리움) | 지름 116 원형 펄 바닥(`Hub_Floor` Cylinder · #E2E8F0 · `AtriumRadius 58`) + 12각 화이트 원주 외벽(`Hub_Wall_01..12` · 반지름 57.2 · 30° 간격 · 높이 28 · #F8FAFC) + 화이트 기둥 4(`Nexus_Pillar_*` · 반지름 42) — GRID 같은 4면 사각 박스가 아님 |
+| 천장 | 하늘빛 유리 스카이라이트(`Nexus_Skylight` Cylinder Glass #BAE6FD Transparency 0.45 · 지름 112 · Y 29.4) + 화이트 구조 리브 6(`Nexus_Rib_*` 3×3 격자 · Y 28.6) + 벽면 네온 트림 4(`Nexus_Trim_*` #38BDF8/#22D3EE) |
+| 팔레트(GRID 반대) | 건축물 화이트/펄(#F8FAFC · #E2E8F0 · Glass #BAE6FD) · 포인트 네온 #38BDF8/#22D3EE · 바닥 #E2E8F0. GRID 다크 네이비(#0F172A/#1E293B/#1D4E73)는 구조 파트에 미사용(`validate()` 검사) |
+| 조명 | `Config.Lighting.Lobby`: Brightness **2.8** · ClockTime **12**(≠ 0) · Ambient **{0.62,0.70,0.80}** · OutdoorAmbient **{0.70,0.78,0.88}** · FogColor {0.72,0.86,0.96} · FogEnd 100000 · `PulseLobbyAtmosphere` Density **0.05**(맑고 옅게). 매치(GRID) 프리셋은 무변경 |
+| 중앙 에너지 코어 + PULSE 로고 | 흰 원형 베이스(반지름 8 · 단단함) + `Core_GlowBase`(CoreLight PointLight **1개뿐** — Range 44 · Brightness 2.4) + 2중 발광 기둥 + 기울어진 홀로그램 링 2 + 흰 간판 `Sign_Pulse`(Surface="Pulse" · 글자 #0369A1 · 외곽선 #38BDF8) |
+| 4모드 독립 홀로그램 키오스크 | 발판 반지름 38 · 키오스크 반지름 44(중심을 향함) — FFA #38BDF8(−38° · −23.395,−199.944 · 반경 4.0) · Duel #A78BFA(0° · 단상 윗면 0.5 위 (0,−208) · 반경 3.4) · Duo #34D399(+38° · 23.395,−199.944 · 반경 4.0) · Practice #F59E0B(90° 동쪽 (38,−170) · 반경 3.8 · 흰 기둥 2 + 상단보 + 발광 아치 게이트). 일반 터미널 = 흰 받침 + 네온 홀로그램 패널 + 흰 캡 + 흰 안내판. 진입=SelectMode만(자동 시작 금지) · 선택 강조는 네온 패널·발판 투명도(선택 0.12/0.08 ↔ 기본 0.52/0.34) |
+| 전시 구역(구매·스킨 없음) | 무기 3종 = 흰 페데스탈(높이 1.2 · X=−44) + **투명 유리 진열 케이스**(`Case_*_Back`/`Case_*_Top` Glass #BAE6FD · 앞은 열림) + 조형물 11파트 + 흰 이름표(`WeaponSign_*` Rotation Y 90). 캐릭터 전시 = 흰 원형 스테이지(반지름 4) + 하늘빛 링 조명(`Stage_Halo`/`Stage_HaloCore`/`Stage_GlowRim`) + 흰 이름표 `Stage_Sign`("캐릭터 전시") |
+| 바닥 인레이 · 안내 | 동심원 인레이 3겹(#7DD3FC · #38BDF8 · #22D3EE · 링 모양) + 코어 → 6방향 방사형 발광 스트립 6(`Decor_Spoke_*`) + 터미널 앞 V자 화살표 8막대(`Decor_Arrow_*`) + 남쪽 스폰 원판/림(중심 Z −144 · 반지름 8.6) |
+| 3D 현황판 | 흰 프레임·받침(34.24, 6.4, −138.88 · Rotation Y −108 → 스폰을 바름) + 짙은 남색 화면 `LobbyBoard_Screen`(#0B1626 · Surface="Board") — 실제 세션 데이터 유지 |
+| 3D 간판·이름표 색(`Config.UI`) | `LobbySignTextColor #0B1220` · `LobbySignSubTextColor #334155` · `LobbyLabelBackdropColor #F8FAFC` + 강조색 테두리 — 흰 바탕 위 짙은 글씨. 화면 UI 오버레이(다크 글래스 + 네온 테두리)는 유지 |
+| 파트 예산 | 정확히 **114파트**(105~130 · `MaxLobbyStageParts 130`). 단단함 **23**(Floor 1 · Wall 12 · Pillar 4 · CoreBase · Platform · Stage · Pedestal 3) / 장식 **91**(CanCollide·CanQuery·CanTouch=false · CastShadow=false). PointLight 총 **1개** |
+| 유지 | 로비 자유 이동(걷기 16↔22 · PC Shift · 모바일 달리기 토글) · 점프 · 조이스틱 · 전투 차단(`NOT_IN_MATCH`) · `CameraController` 추적·리스폰 재연결 · `LobbyController` 오버레이(로고·상태 카드·PLAY·전적·사운드) · 매치 HUD · 서버 권한 구조 · GRID 맵·GRID 조명 무변경 · `Workspace.PulseLobbyStage`/`Workspace.PulseGridMap` 별도 |
+
+- 테스트: **2,573 통과 / 0 실패** — 설정 정합성 **1,104**(+project.json 4) · 이동·대시 177 · 에너지·실드 277 · 전투 281 · 매치 319 · 완성도 129 · 수정 검증 **282**(+21: PULSE NEXUS 114파트 · 원형/12각/스카이라이트 · GRID 네이비 미사용 · 밝은 낮 조명 · PointLight 1개 · Glass 케이스 · 흰 간판/이름표 색 · 스폰 원판 8자리).
+- 검증: `luau-compile` 31파일 오류 0(26 KLOC → 826 KB 바이트코드) · `luau-lsp analyze` strict 진단 0 · `rojo build` → `Pulse.rbxlx` **751,759 bytes** · `PULSE-phase6.zip` 재생성(46파일 · 약 621,300 bytes · 약 607 KB) · 로컬 커밋 `feat: phase 6.4 bright PULSE NEXUS atrium lobby distinct from GRID`(원격 push는 메인 확인 후).
+- Studio 미검증: 실제 아트리움 조명·유리 스카이라이트 투명도·밝은 바닥 반사 밸런스, 회전 파트(원주 외벽 12·키오스크·화살표·Stage_Halo 수직 원판)의 실제 방향과 겹침, Glass 진열 케이스 안 무기 가시성, SurfaceGui가 향하는 면(+Z)과 흰 바탕 글자 가독성, 실기기 터치·프레임.
+
+---
+
 ## 8단계 — 배포 · 밸런스 · 실기기 검증 (계획)
 
 - Roblox Studio · 모바일 실기기에서 6단계 연출·사운드·로비 무대 검증 후 수치 조정

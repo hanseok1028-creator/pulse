@@ -370,7 +370,7 @@ check(Constants.Limits.ActionBurstCapacity == Config.Input.MaxActionsPerSecond, 
 -- ────────────────────────────── 9) 2단계 이동 · 대시 ──────────────────────────────
 print("[9] 2단계 이동(Movement) · 펄스 대시(Dash)")
 checkEqual(Config.Phase, 6, "Config.Phase")
-checkEqual(Config.Version, "0.6.3-phase6", "Config.Version")
+checkEqual(Config.Version, "0.6.4-phase6", "Config.Version")
 checkEqual(Constants.Version, Config.Version, "Constants.Version = Config.Version")
 
 local movement = Config.Movement
@@ -536,7 +536,7 @@ check(Constants.Attributes.ShieldRemaining == "Pulse_ShieldRemaining" and Consta
 check(Constants.Attributes.ShieldVisual == "Pulse_ShieldVisual" and Constants.Tags.ShieldVisual == "Pulse_ShieldVisual", "실드 3D 구체 속성·태그 키")
 check(Constants.Attributes.PulseColor == "Pulse_PulseColor", "플레이어 펄스 색 속성 키")
 check(Constants.Tags.EnergyZone == "Pulse_EnergyZone", "충전 구역 태그 키")
-checkEqual(Constants.Version, "0.6.3-phase6", "Constants.Version (6단계)")
+checkEqual(Constants.Version, "0.6.4-phase6", "Constants.Version (6단계)")
 
 -- ──────────── 12) 4단계 무기 3종 · 전투 · 점수 · 조작/UI ────────────
 print("[12] 4단계 무기 3종 · 전투 규칙 · 점수 · 조작/UI")
@@ -691,7 +691,7 @@ check(Constants.Tags.GridMap == "Pulse_GridMap" and Constants.Tags.MapPart == "P
 -- ──────────── 14) 6단계 완성도 · 플레이 경험 설정 (사운드 · 애니메이션 · 연출 · 로비 무대) ────────────
 print("[14] 6단계 사운드 · 애니메이션 · 연출 · 로비 3D 무대")
 check(Config.Phase == 6, "Config.Phase = 6")
-checkEqual(Config.Version, "0.6.3-phase6", "6단계 Config.Version")
+checkEqual(Config.Version, "0.6.4-phase6", "6단계 Config.Version")
 checkEqual(Constants.Version, Config.Version, "Constants.Version = Config.Version (6단계)")
 check(#Config.SoundKeys >= 15, "Config.SoundKeys 15개 이상 (" .. tostring(#Config.SoundKeys) .. ")")
 local emptySoundIds = true
@@ -729,17 +729,27 @@ check(Config.Effects.MaxActiveParts > 0 and Config.Effects.MaxActiveParts <= 80,
 check(Config.Effects.CutoffDistance >= 80, "먼 이펙트 컷오프 거리")
 check(Config.Effects.DashAfterimageCount >= 1, "대시 잔상 개수")
 check(isHex(Config.Effects.HitFlashColor), "피격 플래시 색 #RRGGBB")
-check(Config.Lobby ~= nil and #Config.Lobby.Spots == 8, "실내 허브 로비 스폰 자리 8곳")
-check(#Config.Lobby.StageParts >= 95 and #Config.Lobby.StageParts <= 120 and #Config.Lobby.StageParts <= Config.Lobby.MaxLobbyStageParts, "실내 허브 파트 수 95~120 · 상한 이하 (" .. tostring(#Config.Lobby.StageParts) .. ")")
+check(Config.Lobby ~= nil and #Config.Lobby.Spots == 8, "PULSE NEXUS 로비 스폰 자리 8곳")
+check(#Config.Lobby.StageParts >= 105 and #Config.Lobby.StageParts <= 130 and #Config.Lobby.StageParts <= Config.Lobby.MaxLobbyStageParts, "PULSE NEXUS 파트 수 105~130 · 상한 이하 (" .. tostring(#Config.Lobby.StageParts) .. ")")
+check(#Config.Lobby.StageParts == 114, "PULSE NEXUS 파트 수 114 (단단함 23 / 장식 91)")
 check(Config.Lobby.MaxLobbyStageParts == 130 and Config.Lobby.MaxStageParts == Config.Lobby.MaxLobbyStageParts, "Lobby.MaxLobbyStageParts = 130 (모바일 파트 예산)")
-check(Config.Lobby.Size.X >= 100 and Config.Lobby.Size.Z >= 80 and Config.Lobby.Size.Y >= 28, "실내 허브 홀 104×84 · 천장 높이 28 이상")
-check((Config.Lobby.Center.Z + Config.Lobby.Size.Z / 2) < -(Config.Maps.GRID.Size.Z / 2), "로비 홀은 GRID 경기장 밖(북쪽)")
+check(Config.Lobby.Size.X == 120 and Config.Lobby.Size.Z == 120 and Config.Lobby.Size.Y == 30, "PULSE NEXUS 바운딩 120×120 · 천장 높이 30")
+check(Config.Lobby.AtriumRadius == 58 and Config.Lobby.AtriumSegments == 12 and Config.Lobby.AtriumWallHeight == 28, "원형 아트리움: 반지름 58(지름 116) · 12각 외벽 · 높이 28")
+check((Config.Lobby.Center.Z + Config.Lobby.AtriumRadius) < -(Config.Maps.GRID.Size.Z / 2), "아트리움은 GRID 경기장 밖(북쪽)")
 check(#Config.Lobby.Portals == 4 and Config.getLobbyPortal("FFA") ~= nil and Config.getLobbyPortal("Duel") ~= nil and Config.getLobbyPortal("Duo") ~= nil and Config.getLobbyPortal("Practice") ~= nil, "로비 터미널 4종(FFA·Duel·Duo·Practice)")
 local ffaPortal = Config.getLobbyPortal("FFA")
 check(ffaPortal ~= nil and Config.findLobbyPortal(ffaPortal.PadPosition.X, ffaPortal.PadPosition.Y + 3, ffaPortal.PadPosition.Z) == "FFA", "터미널 발판 판정(Config.findLobbyPortal) — FFA")
-check(Config.findLobbyPortal(0, 4, -150) == nil, "스폰 자리에서는 터미널 판정 없음")
-check(Config.Lighting ~= nil and Config.Lighting.Lobby.Brightness == 2.2 and Config.Lighting.Lobby.ClockTime == 0 and Config.Lighting.Lobby.Ambient[3] > Config.Lighting.Lobby.Ambient[1], "실내 네온 조명 프리셋(Brightness 2.2 · ClockTime 0 · 푸른 Ambient)")
-check(Config.Lighting.Match.Brightness == 2 and Config.Lighting.Match.ClockTime == 14, "매치(GRID) 조명 프리셋은 기존 유지")
+check(Config.findLobbyPortal(0, 4, -150) == nil and Config.findLobbyPortal(0, 4, -144) == nil, "스폰 자리에서는 터미널 판정 없음")
+local lobbyLighting = Config.Lighting.Lobby
+local matchLighting = Config.Lighting.Match
+check(lobbyLighting.Brightness >= 2.6 and lobbyLighting.Brightness <= 3.0 and lobbyLighting.ClockTime >= 10 and lobbyLighting.ClockTime <= 14 and lobbyLighting.ClockTime ~= 0, "밝은 낮 아트리움 조명 프리셋(Brightness 2.6~3.0 · ClockTime 10~14 · 0 아님)")
+check(lobbyLighting.Brightness > matchLighting.Brightness and lobbyLighting.Ambient[1] > matchLighting.Ambient[1] and lobbyLighting.Ambient[3] >= lobbyLighting.Ambient[2] and lobbyLighting.Ambient[2] >= lobbyLighting.Ambient[1], "로비 조명이 GRID 매치 프리셋보다 밝고 푸른 계열")
+check(lobbyLighting.Ambient[1] == 0.62 and lobbyLighting.Ambient[2] == 0.70 and lobbyLighting.Ambient[3] == 0.80, "로비 Ambient {0.62, 0.70, 0.80}")
+check(lobbyLighting.OutdoorAmbient[1] == 0.70 and lobbyLighting.OutdoorAmbient[2] == 0.78 and lobbyLighting.OutdoorAmbient[3] == 0.88, "로비 OutdoorAmbient {0.70, 0.78, 0.88}")
+check(lobbyLighting.FogEnd >= 5000, "로비 안개 없음(하늘색 · FogEnd 100000)")
+check(Config.Lighting.LobbyAtmosphere.Density <= 0.15, "로비 안개(Atmosphere)는 맑고 옅음(Density ≤ 0.15)")
+check(matchLighting.Brightness == 2 and matchLighting.ClockTime == 14 and matchLighting.Ambient[1] == 0.35 and matchLighting.Ambient[2] == 0.39 and matchLighting.Ambient[3] == 0.47, "매치(GRID) 조명 프리셋은 기존 유지")
+check(matchLighting.OutdoorAmbient[1] == 0.5 and matchLighting.OutdoorAmbient[2] == 0.55 and matchLighting.OutdoorAmbient[3] == 0.62, "매치(GRID) OutdoorAmbient 유지")
 check(Config.Lobby.CoreLightColor == "#22D3EE" and Config.Lobby.CoreLightBrightness > 0 and Config.Lobby.CoreLightRange > 0, "에너지 코어 조명 설정")
 check(#Config.Lobby.WeaponDisplay == 3 and Config.Lobby.WeaponDisplay[1].WeaponId == "BLASTER" and Config.Lobby.WeaponDisplay[2].WeaponId == "RAPID" and Config.Lobby.WeaponDisplay[3].WeaponId == "CHARGER", "전시 무기 3종(BLASTER·RAPID·CHARGER)")
 check(Config.Lobby.WeaponDisplay[1].AccentColor ~= Config.Lobby.WeaponDisplay[2].AccentColor and Config.Lobby.WeaponDisplay[2].AccentColor ~= Config.Lobby.WeaponDisplay[3].AccentColor and Config.Lobby.WeaponDisplay[1].AccentColor ~= Config.Lobby.WeaponDisplay[3].AccentColor, "전시 무기 3종 색 구분")
@@ -748,16 +758,37 @@ local solidLobbyRoles: { [string]: boolean } = {}
 for _, roleName in Config.LobbySolidRoles do
 	solidLobbyRoles[roleName] = true
 end
-check(solidLobbyRoles["Floor"] == true and solidLobbyRoles["Wall"] == true and solidLobbyRoles["CoreBase"] == true and solidLobbyRoles["Stage"] == true and solidLobbyRoles["Pedestal"] == true and solidLobbyRoles["Platform"] == true, "단단한 로비 역할(Floor·Wall·CoreBase·Platform·Stage·Pedestal)")
-check(Config.LobbyStageRoles ~= nil and type(Config.LobbyStageRoles) == "table" and table.find(Config.LobbyStageRoles, "Portal") ~= nil and table.find(Config.LobbyStageRoles, "Board") ~= nil and table.find(Config.LobbyStageRoles, "Core") ~= nil and table.find(Config.LobbyStageRoles, "CoreRing") ~= nil and table.find(Config.LobbyStageRoles, "Weapon") ~= nil and table.find(Config.LobbyStageRoles, "Stage") ~= nil, "실내 허브 역할 목록(Core·CoreRing·Weapon·Stage·Portal·Board 포함)")
+check(solidLobbyRoles["Floor"] == true and solidLobbyRoles["Wall"] == true and solidLobbyRoles["Pillar"] == true and solidLobbyRoles["CoreBase"] == true and solidLobbyRoles["Stage"] == true and solidLobbyRoles["Pedestal"] == true and solidLobbyRoles["Platform"] == true, "단단한 로비 역할(Floor·Wall·Pillar·CoreBase·Platform·Stage·Pedestal)")
+check(Config.LobbyStageRoles ~= nil and type(Config.LobbyStageRoles) == "table" and table.find(Config.LobbyStageRoles, "Portal") ~= nil and table.find(Config.LobbyStageRoles, "Board") ~= nil and table.find(Config.LobbyStageRoles, "Core") ~= nil and table.find(Config.LobbyStageRoles, "CoreRing") ~= nil and table.find(Config.LobbyStageRoles, "Weapon") ~= nil and table.find(Config.LobbyStageRoles, "Stage") ~= nil and table.find(Config.LobbyStageRoles, "Skylight") ~= nil and table.find(Config.LobbyStageRoles, "Case") ~= nil and table.find(Config.LobbyStageRoles, "Inlay") ~= nil, "PULSE NEXUS 역할 목록(Core·CoreRing·Weapon·Stage·Portal·Board·Skylight·Case·Inlay 포함)")
 local lobbyRoleCounts: { [string]: number } = {}
+local floorSpec, firstWallSpec, skylightSpec = nil, nil, nil
 for _, part in Config.Lobby.StageParts do
 	lobbyRoleCounts[part.Role] = (lobbyRoleCounts[part.Role] or 0) + 1
+	if part.Role == "Floor" then
+		floorSpec = part
+	elseif part.Role == "Wall" and firstWallSpec == nil then
+		firstWallSpec = part
+	elseif part.Role == "Skylight" then
+		skylightSpec = part
+	end
 end
+check(floorSpec ~= nil and floorSpec.Shape == "Cylinder" and floorSpec.Size.X == 2 and floorSpec.Size.Y == 116 and floorSpec.Size.Z == 116 and floorSpec.Color == "#E2E8F0", "원형 펄 바닥(Cylinder 지름 116 · #E2E8F0)")
+check(floorSpec ~= nil and floorSpec.Color ~= Config.Maps.GRID.FloorColor, "로비 바닥색(#E2E8F0)이 GRID 바닥색(#1E293B)과 다름")
+check(firstWallSpec ~= nil and firstWallSpec.Color == "#F8FAFC" and firstWallSpec.Size.Y == 28 and firstWallSpec.Rotation ~= nil, "화이트 원주 외벽(#F8FAFC · 높이 28 · 원주 회전)")
+check(skylightSpec ~= nil and skylightSpec.Shape == "Cylinder" and skylightSpec.Material == "Glass" and skylightSpec.Color == "#BAE6FD" and skylightSpec.Size.Y == 112, "하늘빛 유리 스카이라이트(Glass · #BAE6FD · 지름 112)")
+local gridNavyColors: { [string]: boolean } = { ["#0F172A"] = true, ["#1E293B"] = true, ["#1D4E73"] = true }
+local structureClash = ""
+for _, part in Config.Lobby.StageParts do
+	if (part.Role == "Floor" or part.Role == "Wall" or part.Role == "Pillar" or part.Role == "Ceiling" or part.Role == "Skylight" or part.Role == "CoreBase" or part.Role == "Platform" or part.Role == "Stage") and gridNavyColors[part.Color] == true then
+		structureClash ..= part.Name .. ":" .. part.Color .. " "
+	end
+end
+check(structureClash == "", "로비 구조 파트 색이 GRID 네이비(#0F172A/#1E293B/#1D4E73)와 겹치지 않음")
 check((lobbyRoleCounts["CoreBase"] or 0) == 1 and (lobbyRoleCounts["Core"] or 0) >= 2 and (lobbyRoleCounts["CoreRing"] or 0) == 2 and (lobbyRoleCounts["CoreGlow"] or 0) == 1, "에너지 코어(베이스·기둥 2중·기울어진 링 2·발광)")
-check((lobbyRoleCounts["Wall"] or 0) == 4 and (lobbyRoleCounts["Ceiling"] or 0) >= 4 and (lobbyRoleCounts["LightRib"] or 0) >= 2 and (lobbyRoleCounts["Trim"] or 0) >= 4 and (lobbyRoleCounts["Pillar"] or 0) >= 4, "외벽 4 · 천장 들보/조명 리브 · 벽면 네온 트림 · 기둥")
-check((lobbyRoleCounts["Pedestal"] or 0) == 3 and (lobbyRoleCounts["WeaponSign"] or 0) == 3 and (lobbyRoleCounts["Weapon"] or 0) >= 9 and (lobbyRoleCounts["Stage"] or 0) == 1, "무기 3종 전시 페데스탈·이름표·조형물 + 캐릭터 전시 스테이지")
-check((lobbyRoleCounts["Decor"] or 0) >= 6 and (lobbyRoleCounts["PortalGlow"] or 0) == 4 and (lobbyRoleCounts["PortalPad"] or 0) == 4 and (lobbyRoleCounts["PortalSign"] or 0) == 4, "바닥 에너지 라인 + 터미널 4종 발광·발판·안내판")
+check((lobbyRoleCounts["Wall"] or 0) == 12 and (lobbyRoleCounts["Ceiling"] or 0) == 6 and (lobbyRoleCounts["Trim"] or 0) == 4 and (lobbyRoleCounts["Pillar"] or 0) == 4 and (lobbyRoleCounts["Skylight"] or 0) == 1, "원주 외벽 12 · 천장 화이트 리브 6 · 벽면 네온 트림 4 · 기둥 4 · 스카이라이트 1")
+check((lobbyRoleCounts["Pedestal"] or 0) == 3 and (lobbyRoleCounts["WeaponSign"] or 0) == 3 and (lobbyRoleCounts["Weapon"] or 0) >= 9 and (lobbyRoleCounts["Case"] or 0) == 6 and (lobbyRoleCounts["Stage"] or 0) == 1, "무기 3종 페데스탈·이름표·조형물·유리 케이스 6 + 캐릭터 전시 스테이지")
+check((lobbyRoleCounts["Decor"] or 0) == 15 and (lobbyRoleCounts["Inlay"] or 0) == 7 and (lobbyRoleCounts["PortalGlow"] or 0) == 4 and (lobbyRoleCounts["PortalPad"] or 0) == 4 and (lobbyRoleCounts["PortalSign"] or 0) == 4 and (lobbyRoleCounts["Portal"] or 0) == 9, "방사형 스트립·화살표·스폰 림 15 + 동심원 인레이 7 + 터미널 4종 발광·발판·안내판·구조물")
+check(Config.UI.LobbySignTextColor == "#0B1220" and Config.UI.LobbyLabelBackdropColor == "#F8FAFC" and Config.Lobby.SignTextColor == "#0369A1", "밝은 아트리움 3D 간판·이름표 색(흰 바탕 + 짙은 글씨)")
 local phaseLobby = Config.getPhaseUiPolicy("Idle")
 local phaseCountdown = Config.getPhaseUiPolicy("Countdown")
 local phaseMatch = Config.getPhaseUiPolicy("InProgress")

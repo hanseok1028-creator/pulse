@@ -335,9 +335,9 @@ print("[0] GRID 3D 맵 구조 (치수·스폰 8·충전 구역 3·경계·2층·
 
 local validCfg, cfgIssues = Config.validate()
 check("Config.validate() 통과", validCfg == true, #cfgIssues)
-checkEq("Config.Version", Config.Version, "0.6.3-phase6")
+checkEq("Config.Version", Config.Version, "0.6.4-phase6")
 checkEq("Config.Phase", Config.Phase, 6)
-checkEq("Constants.Version", Constants.Version, "0.6.3-phase6")
+checkEq("Constants.Version", Constants.Version, "0.6.4-phase6")
 checkEq("기본 맵 Config.DefaultMap", Config.DefaultMap, "GRID")
 checkEq("MapService 현재 맵", MapService.getCurrentMapId(), "GRID")
 check("Config.Map = GRID 참조", Config.Map ~= nil and Config.Map.Id == "GRID")

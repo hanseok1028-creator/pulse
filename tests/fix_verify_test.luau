@@ -180,8 +180,8 @@ end)
 -- ════════════════════════════════════════════════════════════════
 print("[0] 버전 · 단계별 화면/입력 정책 · HUD 배치 계산 · 실내 3D 허브 로비(코어·터미널 4종·전시·조명 전환)")
 
-check("Config.Version = 0.6.3-phase6", Config.Version == "0.6.3-phase6", Config.Version)
-check("Constants.Version = Config.Version (0.6.3-phase6)", Constants.Version == Config.Version and Constants.Version == "0.6.3-phase6", Constants.Version)
+check("Config.Version = 0.6.4-phase6", Config.Version == "0.6.4-phase6", Config.Version)
+check("Constants.Version = Config.Version (0.6.4-phase6)", Constants.Version == Config.Version and Constants.Version == "0.6.4-phase6", Constants.Version)
 check("Phase는 6 유지", Config.Phase == 6, Config.Phase)
 local configOk, configIssues = Config.validate()
 check("Config.validate() 통과 (문제 0)", configOk == true and #configIssues == 0, #configIssues)
@@ -264,6 +264,9 @@ end
 
 do
 	local lobby = Config.Lobby
+	local function near(a: number, b: number, tol: number?): boolean
+		return math.abs(a - b) <= (tol or 0.01)
+	end
 	local roleCounts: { [string]: number } = {}
 	local portalGlow: { [string]: number } = {}
 	local portalPad: { [string]: number } = {}
@@ -271,15 +274,16 @@ do
 	local weaponCount: { [string]: number } = {}
 	local weaponSignCount: { [string]: number } = {}
 	local weaponColors: { [string]: { [string]: boolean } } = {}
+	local caseCount: { [string]: number } = {}
 	local pulseSignCount, boardScreenCount, labelSignCount = 0, 0, 0
-	local floorPart, coreBase, coreColumn, stageSign = nil, nil, nil, nil
+	local floorPart, coreBase, coreColumn, stageSign, skylightPart = nil, nil, nil, nil, nil
 	local minZ, maxZ = math.huge, -math.huge
-	local ceilingMinY, ceilingMaxY = math.huge, -math.huge
-	local solidLookup = { Floor = true, Wall = true, CoreBase = true, Platform = true, Stage = true, Pedestal = true }
+	local ceilingCount, trimCount, pillarCount, decorCount, inlayCount, portalStructCount = 0, 0, 0, 0, 0, 0
+	local solidLookup = { Floor = true, Wall = true, Pillar = true, CoreBase = true, Platform = true, Stage = true, Pedestal = true }
 	local solidCount = 0
 	local bannedShop = { "구매", "스킨", "가격", "장착", "상점", "보석", "젬", "다이아", "코인" }
 	local shopFinding = ""
-	local ceilCount, lightRibCount, trimCount, pillarCount, decorCount = 0, 0, 0, 0, 0
+	local spokeCount, arrowBarCount, spawnRimCount = 0, 0, 0
 	for _, part in lobby.StageParts do
 		roleCounts[part.Role] = (roleCounts[part.Role] or 0) + 1
 		if solidLookup[part.Role] == true then
@@ -291,18 +295,29 @@ do
 			coreBase = part
 		elseif part.Role == "Core" and (coreColumn == nil or part.Size.X > coreColumn.Size.X) then
 			coreColumn = part
+		elseif part.Role == "Skylight" then
+			skylightPart = part
 		elseif part.Role == "Ceiling" then
-			ceilCount += 1
-			ceilingMinY = math.min(ceilingMinY, part.Position.Y)
-			ceilingMaxY = math.max(ceilingMaxY, part.Position.Y)
-		elseif part.Role == "LightRib" then
-			lightRibCount += 1
+			ceilingCount += 1
 		elseif part.Role == "Trim" then
 			trimCount += 1
 		elseif part.Role == "Pillar" then
 			pillarCount += 1
 		elseif part.Role == "Decor" then
 			decorCount += 1
+			if string.sub(part.Name, 1, 12) == "Decor_Spoke_" then
+				spokeCount += 1
+			elseif string.sub(part.Name, 1, 12) == "Decor_Arrow_" then
+				arrowBarCount += 1
+			elseif part.Name == "Decor_SpawnRim" then
+				spawnRimCount += 1
+			end
+		elseif part.Role == "Inlay" then
+			inlayCount += 1
+		elseif part.Role == "Portal" then
+			portalStructCount += 1
+		elseif part.Role == "Case" and part.WeaponId ~= nil then
+			caseCount[part.WeaponId] = (caseCount[part.WeaponId] or 0) + 1
 		end
 		if part.Role == "PortalGlow" and part.PortalMode ~= nil then
 			portalGlow[part.PortalMode] = (portalGlow[part.PortalMode] or 0) + 1
@@ -331,7 +346,6 @@ do
 		end
 		minZ = math.min(minZ, part.Position.Z)
 		maxZ = math.max(maxZ, part.Position.Z)
-		-- 전시·안내 이름표에 구매/스킨/가격 같은 상점 문구가 없어야 합니다.
 		for _, field in { part.Label, part.Sublabel } do
 			if type(field) == "string" then
 				for _, token in bannedShop do
@@ -350,26 +364,87 @@ do
 		end
 	end
 
-	check("실내 허브 파트 104개 (95~120 이내 · MaxLobbyStageParts 130 이하)", #lobby.StageParts == 104 and #lobby.StageParts >= 95 and #lobby.StageParts <= 120 and lobby.MaxLobbyStageParts == 130 and #lobby.StageParts <= lobby.MaxLobbyStageParts, #lobby.StageParts)
-	check("단단한 파트 11개(Floor 1·Wall 4·CoreBase 1·Platform 1·Stage 1·Pedestal 3)만 충돌", solidCount == 11 and (roleCounts["Floor"] or 0) == 1 and (roleCounts["Wall"] or 0) == 4 and (roleCounts["CoreBase"] or 0) == 1 and (roleCounts["Platform"] or 0) == 1 and (roleCounts["Stage"] or 0) == 1 and (roleCounts["Pedestal"] or 0) == 3, solidCount)
-	check("실내 허브 바닥 104×84 · 윗면 Y = Center.Y(0)", floorPart ~= nil and floorPart.Size.X == 104 and floorPart.Size.Z == 84 and math.abs(floorPart.Position.Y + floorPart.Size.Y / 2 - lobby.Center.Y) < 1e-4)
-	check("로비 홀 전체가 GRID 경기장 밖(북쪽 Z < -56)", maxZ < -Config.Maps.GRID.Size.Z / 2 and minZ < maxZ, string.format("z %.1f..%.1f", minZ, maxZ))
-	check("외벽 4면(높이 28 · 높은 천장) + 천장 들보 4(Y 28~30) + 천장 조명 리브 4 + 벽면 네온 트림 8 + 기둥 4", (roleCounts["Wall"] or 0) == 4 and ceilCount == 8 and ceilingMinY >= 28 and ceilingMaxY <= 30 and lightRibCount == 4 and trimCount == 8 and pillarCount == 4, string.format("ceil %.1f..%.1f / rib %d / trim %d", ceilingMinY, ceilingMaxY, lightRibCount, trimCount))
-	check("외벽 파트 높이 28 (넘어갈 수 없는 높이)", (function(): boolean
-		for _, part in lobby.StageParts do
-			if part.Role == "Wall" then
-				if part.Size.Y < 28 then
-					return false
+	-- PULSE NEXUS 파트 예산 · 원형 아트리움 구조 (GRID와 정반대 계열)
+	check("PULSE NEXUS 파트 114개 (105~130 이내 · MaxLobbyStageParts 130 이하)", #lobby.StageParts == 114 and #lobby.StageParts >= 105 and #lobby.StageParts <= 130 and lobby.MaxLobbyStageParts == 130 and #lobby.StageParts <= lobby.MaxLobbyStageParts, #lobby.StageParts)
+	check("단단한 파트 23개(Floor 1·Wall 12·Pillar 4·CoreBase 1·Platform 1·Stage 1·Pedestal 3)만 충돌", solidCount == 23 and (roleCounts["Floor"] or 0) == 1 and (roleCounts["Wall"] or 0) == 12 and (roleCounts["Pillar"] or 0) == 4 and (roleCounts["CoreBase"] or 0) == 1 and (roleCounts["Platform"] or 0) == 1 and (roleCounts["Stage"] or 0) == 1 and (roleCounts["Pedestal"] or 0) == 3, solidCount)
+	check("원형 펄 바닥: Cylinder 지름 116 · 두께 2 · 윗면 Y = Center.Y(0) · 색 #E2E8F0 (GRID 바닥 #1E293B와 다름)", floorPart ~= nil and floorPart.Shape == "Cylinder" and floorPart.Size.X == 2 and floorPart.Size.Y == 116 and floorPart.Size.Z == 116 and near(floorPart.Position.Y + floorPart.Size.X / 2, lobby.Center.Y) and floorPart.Color == "#E2E8F0" and floorPart.Color ~= Config.Maps.GRID.FloorColor)
+	check("아트리움 설정: 반지름 58 · 12각 외벽 · 외벽 높이 28 · 바운딩 120×120×30", lobby.AtriumRadius == 58 and lobby.AtriumSegments == 12 and lobby.AtriumWallHeight == 28 and lobby.Size.X == 120 and lobby.Size.Z == 120 and lobby.Size.Y == 30)
+	check("로비 전체가 GRID 경기장 밖(북쪽 Z < -56)", maxZ < -Config.Maps.GRID.Size.Z / 2 and minZ < maxZ, string.format("z %.1f..%.1f", minZ, maxZ))
+	local wallOk, wallRotOk = true, true
+	local wallSpacingOk = true
+	local wallAngles: { number } = {}
+	for _, part in lobby.StageParts do
+		if part.Role == "Wall" then
+			local dx = part.Position.X - lobby.Center.X
+			local dz = part.Position.Z - lobby.Center.Z
+			local radius = math.sqrt(dx * dx + dz * dz)
+			if not near(radius, 57.2) or part.Size.Y ~= 28 or part.Color ~= "#F8FAFC" or part.Material ~= "SmoothPlastic" then
+				wallOk = false
+			end
+			if part.Rotation == nil then
+				wallRotOk = false
+			else
+				local expected = -math.deg(math.atan2(dx, -dz))
+				local diff = ((part.Rotation.Y - expected + 180) % 360) - 180
+				if math.abs(diff) > 0.05 then
+					wallRotOk = false
 				end
 			end
+			table.insert(wallAngles, math.deg(math.atan2(dx, -dz)) % 360)
 		end
-		return true
-	end)())
+	end
+	table.sort(wallAngles)
+	for index = 1, #wallAngles do
+		local nextAngle = if index < #wallAngles then wallAngles[index + 1] else wallAngles[1] + 360
+		if math.abs((nextAngle - wallAngles[index]) - 30) > 0.05 then
+			wallSpacingOk = false
+		end
+	end
+	check("12각 화이트 원주 외벽: 반지름 57.2 원주에 30° 간격 · 높이 28 · #F8FAFC · 원주 접선 회전", wallOk and wallRotOk and wallSpacingOk and #wallAngles == 12, tostring(#wallAngles))
+	check("하늘빛 유리 스카이라이트 1개: Glass · #BAE6FD · 지름 112 · 천장 Y 29.4 · 반투명", skylightPart ~= nil and (roleCounts["Skylight"] or 0) == 1 and skylightPart.Shape == "Cylinder" and skylightPart.Material == "Glass" and skylightPart.Color == "#BAE6FD" and skylightPart.Size.Y == 112 and skylightPart.Position.Y >= 28.5 and skylightPart.Position.Y <= 30 and skylightPart.Transparency ~= nil and skylightPart.Transparency > 0.2 and skylightPart.Transparency < 0.8)
+	local gridNavy = { ["#0F172A"] = true, ["#1E293B"] = true, ["#1D4E73"] = true }
+	local navyClash, nonWhiteStructure = "", ""
+	for _, part in lobby.StageParts do
+		if part.Role == "Floor" or part.Role == "Wall" or part.Role == "Pillar" or part.Role == "Ceiling" or part.Role == "Skylight" or part.Role == "CoreBase" or part.Role == "Platform" or part.Role == "Stage" then
+			if gridNavy[part.Color] == true then
+				navyClash ..= part.Name .. ":" .. part.Color .. " "
+			end
+		end
+	end
+	for _, part in lobby.StageParts do
+		if part.Role == "Wall" or part.Role == "Pillar" or part.Role == "Ceiling" or part.Role == "Platform" or part.Role == "Stage" or part.Role == "CoreBase" then
+			if part.Color ~= "#F8FAFC" and part.Color ~= "#E2E8F0" and part.Color ~= "#E0F2FE" and part.Color ~= "#F0F9FF" then
+				nonWhiteStructure ..= part.Name .. ":" .. part.Color .. " "
+			end
+		end
+	end
+	check("로비 구조(바닥·벽·기둥·천장·코어 베이스·단)가 GRID 네이비(#0F172A/#1E293B/#1D4E73)와 겹치지 않음", navyClash == "", navyClash)
+	check("로비 건축물(벽·기둥·천장 리브·단·코어 베이스)은 화이트/펄 톤(#F8FAFC·#E2E8F0·#F0F9FF)", nonWhiteStructure == "", nonWhiteStructure)
+	check("천장 화이트 구조 리브 6 · 벽면 네온 트림 4 · 화이트 기둥 4", ceilingCount == 6 and trimCount == 4 and pillarCount == 4, string.format("rib %d / trim %d / pillar %d", ceilingCount, trimCount, pillarCount))
+	local ribYOk = true
+	for _, part in lobby.StageParts do
+		if part.Role == "Ceiling" then
+			if part.Position.Y < 28 or part.Position.Y > 29 or part.Color ~= "#F8FAFC" then
+				ribYOk = false
+			end
+		elseif part.Role == "Trim" then
+			if part.Material ~= "Neon" or part.Color ~= "#22D3EE" and part.Color ~= "#38BDF8" then
+				ribYOk = false
+			end
+		elseif part.Role == "Pillar" then
+			if part.Size.Y < 28 then
+				ribYOk = false
+			end
+		end
+	end
+	check("천장 리브는 천장 높이(Y 28~29)의 화이트 빔 · 트림은 청록/블루 Neon · 기둥 높이 28", ribYOk)
+
+	-- 중앙 에너지 코어 + 흰 PULSE 간판
 	check(
-		"중앙 에너지 코어: 원형 베이스(반지름 9 · 중앙 0,0,-170) + 2중 발광 기둥 + 기울어진 네온 링 2 + 코어 발광",
-		coreBase ~= nil and coreBase.Position.X == 0 and coreBase.Position.Z == -170 and coreBase.Shape == "Cylinder" and coreBase.Size.Y == 18
+		"중앙 에너지 코어: 흰 원형 베이스(반지름 8 · 중앙 0,0,-170 · Metal) + 2중 발광 기둥 + 기울어진 링 2 + 발광 디스크",
+		coreBase ~= nil and coreBase.Position.X == 0 and coreBase.Position.Z == -170 and coreBase.Shape == "Cylinder" and coreBase.Size.Y == 16 and coreBase.Color == "#F8FAFC"
 			and coreColumn ~= nil and coreColumn.Position.X == 0 and coreColumn.Position.Z == -170 and coreColumn.Size.X >= 20 and coreColumn.Material == "Neon"
-			and (roleCounts["Core"] or 0) >= 2 and (roleCounts["CoreRing"] or 0) == 2 and (roleCounts["CoreGlow"] or 0) == 1
+			and (roleCounts["Core"] or 0) == 2 and (roleCounts["CoreRing"] or 0) == 2 and (roleCounts["CoreGlow"] or 0) == 1
 	)
 	local ringTilted = 0
 	for _, part in lobby.StageParts do
@@ -377,22 +452,33 @@ do
 			ringTilted += 1
 		end
 	end
-	check("코어 네온 링 2개가 기울어져 감쌈(Rotation X·Z ≠ 0)", ringTilted == 2, ringTilted)
-	check("코어 상단에 떠 있는 PULSE 로고 1개(Surface=Pulse · 높이 22 이상 · 중앙)", pulseSignCount == 1 and (function(): boolean
+	check("코어 홀로그램 링 2개가 기울어져 감쌈(Rotation X·Z ≠ 0)", ringTilted == 2, ringTilted)
+	check("코어 위 흰 간판 PULSE 로고 1개(Surface=Pulse · 흰 바탕 #F8FAFC · 높이 22~27 · 중앙)", pulseSignCount == 1 and (function(): boolean
 		for _, part in lobby.StageParts do
 			if part.Surface == "Pulse" then
-				return part.Position.X == 0 and part.Position.Z == -170 and part.Position.Y >= 22 and part.Position.Y <= 27
+				return part.Position.X == 0 and part.Position.Z == -170 and part.Position.Y >= 22 and part.Position.Y <= 27 and part.Color == "#F8FAFC"
 			end
 		end
 		return false
 	end)())
-	check("코어 조명 설정: CoreLightColor #22D3EE · 밝기/범위 양수", lobby.CoreLightColor == "#22D3EE" and lobby.CoreLightBrightness > 0 and lobby.CoreLightRange > 0)
-	check("바닥 에너지 라인 6(코어→FFA·1대1·2대2·연습장·전시·스폰) + 스폰 링 1 = Decor 7", decorCount == 7 and (roleCounts["Tile"] or 0) == 6, decorCount)
+	check("코어 조명 설정: CoreLightColor #22D3EE · 밝기/범위 양수 · 로고 글자 #0369A1 / 외곽선 #38BDF8", lobby.CoreLightColor == "#22D3EE" and lobby.CoreLightBrightness > 0 and lobby.CoreLightRange > 0 and lobby.SignTextColor == "#0369A1" and lobby.SignStrokeColor == "#38BDF8")
 
-	-- 4모드 독립 터미널 + 연습장 입구
+	-- 바닥 인레이·방사형 스트립·화살표·스폰
+	check("바닥 동심원 인레이 7(Cylinder 6 + 스폰 원판 1) · 방사형 발광 스트립 6 · 화살표 막대 8 · 스폰 림 1 = Decor 15", inlayCount == 7 and decorCount == 15 and spokeCount == 6 and arrowBarCount == 8 and spawnRimCount == 1, string.format("inlay %d / decor %d / spoke %d / arrow %d", inlayCount, decorCount, spokeCount, arrowBarCount))
+	local spokeOk = true
+	for _, part in lobby.StageParts do
+		if string.sub(part.Name, 1, 12) == "Decor_Spoke_" then
+			if part.Role ~= "Decor" or part.Material ~= "Neon" or part.Color ~= "#22D3EE" and part.Color ~= "#38BDF8" or part.Rotation == nil or part.Position.Y > 0.5 then
+				spokeOk = false
+			end
+		end
+	end
+	check("방사형 스트립 6개는 청록/블루 Neon · 바닥 높이(Y ≤ 0.5) · 회전(CFrame) 파트", spokeOk)
+
+	-- 4모드 독립 홀로그램 키오스크
 	check(
-		"터미널 4종 모두 독립 구조물(기둥 2+상단보)·발광 패널·발판·안내판 보유 (Portal 12 · Glow 4 · Pad 4 · Sign 4)",
-		#lobby.Portals == 4 and (roleCounts["Portal"] or 0) == 12
+		"터미널 4종 모두 독립 홀로그램 키오스크: 구조물(Portal) 9 · 발광 패널 4 · 발판 4 · 안내판 4",
+		#lobby.Portals == 4 and portalStructCount == 9
 			and portalGlow["FFA"] == 1 and portalGlow["Duel"] == 1 and portalGlow["Duo"] == 1 and portalGlow["Practice"] == 1
 			and portalPad["FFA"] == 1 and portalPad["Duel"] == 1 and portalPad["Duo"] == 1 and portalPad["Practice"] == 1
 			and portalSign["FFA"] == 1 and portalSign["Duel"] == 1 and portalSign["Duo"] == 1 and portalSign["Practice"] == 1
@@ -404,85 +490,176 @@ do
 	check("터미널 4종 색 구분 (FFA 파랑 #38BDF8 · 1대1 보라 #A78BFA · 2대2 초록 #34D399 · 연습장 주황 #F59E0B)",
 		portalFFASpec ~= nil and portalFFASpec.Color == "#38BDF8" and portalDuelSpec ~= nil and portalDuelSpec.Color == "#A78BFA" and portalDuoSpec ~= nil and portalDuoSpec.Color == "#34D399" and portalPracticeSpec ~= nil and portalPracticeSpec.Color == "#F59E0B")
 	check(
-		"북서 FFA(-26,-200) · 북쪽 중앙 1대1(0,-204 · 단상 윗면 0.6) · 북동 2대2(26,-200) · 동쪽 연습장 입구(42,-170) 배치",
-		portalFFASpec ~= nil and portalFFASpec.PadPosition.X == -26 and portalFFASpec.PadPosition.Z == -200 and portalFFASpec.PadPosition.Y == 0
-			and portalDuelSpec ~= nil and portalDuelSpec.PadPosition.X == 0 and portalDuelSpec.PadPosition.Z == -204 and portalDuelSpec.PadPosition.Y == 0.6
-			and portalDuoSpec ~= nil and portalDuoSpec.PadPosition.X == 26 and portalDuoSpec.PadPosition.Z == -200 and portalDuoSpec.PadPosition.Y == 0
-			and portalPracticeSpec ~= nil and portalPracticeSpec.PadPosition.X == 42 and portalPracticeSpec.PadPosition.Z == -170 and portalPracticeSpec.PadPosition.Y == 0
+		"원형 배치: FFA 북서(-23.395,-199.944) · 1대1 북쪽 중앙(0,-208 · 단상 윗면 0.5) · 2대2 북동(23.395,-199.944) · 연습장 동쪽(38,-170)",
+		portalFFASpec ~= nil and near(portalFFASpec.PadPosition.X, -23.395) and near(portalFFASpec.PadPosition.Z, -199.944) and portalFFASpec.PadPosition.Y == 0
+			and portalDuelSpec ~= nil and near(portalDuelSpec.PadPosition.X, 0) and near(portalDuelSpec.PadPosition.Z, -208) and portalDuelSpec.PadPosition.Y == 0.5
+			and portalDuoSpec ~= nil and near(portalDuoSpec.PadPosition.X, 23.395) and near(portalDuoSpec.PadPosition.Z, -199.944) and portalDuoSpec.PadPosition.Y == 0
+			and portalPracticeSpec ~= nil and near(portalPracticeSpec.PadPosition.X, 38) and near(portalPracticeSpec.PadPosition.Z, -170) and portalPracticeSpec.PadPosition.Y == 0
 	)
-	check("연습장 입구 안내: 제목 연습장 · 설명 무기·이동 자유 연습 · 연습장 입구 구조물은 서쪽(-X)을 향함(Rotation Y = -90)",
-		portalPracticeSpec ~= nil and portalPracticeSpec.Title == "연습장" and portalPracticeSpec.Tagline == "무기·이동 자유 연습" and (function(): boolean
-			local glowFound, signRotated = false, false
-			for _, part in lobby.StageParts do
-				if part.PortalMode == "Practice" and part.Role == "PortalGlow" then
-					glowFound = part.Size.Y > part.Size.X and part.Position.X > 40
-				elseif part.PortalMode == "Practice" and part.Role == "PortalSign" then
-					signRotated = part.Rotation ~= nil and part.Rotation.Y == -90
+	local padRadiusOk = true
+	for _, portal in lobby.Portals do
+		local dx = portal.PadPosition.X - lobby.Center.X
+		local dz = portal.PadPosition.Z - lobby.Center.Z
+		if not near(math.sqrt(dx * dx + dz * dz), 38) then
+			padRadiusOk = false
+		end
+	end
+	check("모든 터미널 발판은 아트리움 중심에서 반지름 38에 배치", padRadiusOk)
+	local kioskRadiusOk, kioskFaceOk, kioskPanelColors = true, true, true
+	local practiceSignRotated = false
+	for _, part in lobby.StageParts do
+		if part.Role == "PortalGlow" or part.Role == "PortalSign" then
+			local dx = part.Position.X - lobby.Center.X
+			local dz = part.Position.Z - lobby.Center.Z
+			if not near(math.sqrt(dx * dx + dz * dz), 44) then
+				kioskRadiusOk = false
+			end
+			if part.Rotation == nil then
+				kioskFaceOk = false
+			else
+				local expected = -math.deg(math.atan2(dx, -dz))
+				local diff = ((part.Rotation.Y - expected + 180) % 360) - 180
+				if math.abs(diff) > 0.05 then
+					kioskFaceOk = false
 				end
 			end
-			return glowFound and signRotated
-		end)())
+			if part.Role == "PortalSign" and part.Color ~= "#F8FAFC" then
+				kioskPanelColors = false
+			end
+			if part.Name == "PortalSign_Practice" then
+				practiceSignRotated = part.Rotation ~= nil and part.Rotation.Y == -90
+			end
+		end
+	end
+	check("키오스크 패널·안내판은 반지름 44에 서서 중심을 향함(로컬 +Z = 중심 방향 회전)", kioskRadiusOk and kioskFaceOk)
+	check("안내판 4개는 흰 바탕(#F8FAFC) · 연습장 안내판은 서쪽(-X)을 향함(Rotation Y = -90)", kioskPanelColors and practiceSignRotated)
+	check("연습장 입구: 제목 연습장 · 설명 무기·이동 자유 연습 · 발광 아치 게이트(기둥 2 + 상단보)", portalPracticeSpec ~= nil and portalPracticeSpec.Title == "연습장" and portalPracticeSpec.Tagline == "무기·이동 자유 연습" and (function(): boolean
+		local posts, top, glow = 0, false, false
+		for _, part in lobby.StageParts do
+			if part.Role == "Portal" and string.sub(part.Name, 1, 15) == "Portal_Practice" then
+				if string.find(part.Name, "Post", 1, true) ~= nil then
+					posts += 1
+				elseif string.find(part.Name, "Top", 1, true) ~= nil then
+					top = true
+				end
+			elseif part.Role == "PortalGlow" and part.PortalMode == "Practice" then
+				glow = part.Position.X > 40 and part.Size.Y >= 6
+			end
+		end
+		return posts == 2 and top and glow
+	end)())
 	for _, portal in lobby.Portals do
 		local inside = Config.findLobbyPortal(portal.PadPosition.X, portal.PadPosition.Y + 3, portal.PadPosition.Z) == portal.ModeId
 		check("터미널 발판 판정 " .. portal.ModeId .. " (반경 " .. tostring(portal.TriggerRadius) .. ")", inside)
 		check("터미널 발판 바로 밖은 판정 없음 " .. portal.ModeId, Config.findLobbyPortal(portal.PadPosition.X + portal.TriggerRadius + 0.5, portal.PadPosition.Y + 3, portal.PadPosition.Z) == nil)
 	end
-	check("1대1 단상(Platform) 윗면 0.6에 발판이 있어 위에 서면 판정됨", Config.findLobbyPortal(0, 0.6 + 3, -204) == "Duel" and Config.findLobbyPortal(0, 0.6 + 0.2, -204) == "Duel")
-	check("스폰 자리(홀 남쪽)는 어느 터미널 발판도 아님", Config.findLobbyPortal(0, 4, -150) == nil and Config.findLobbyPortal(0, 4, -145) == nil)
+	check("1대1 단상(Platform) 윗면 0.5에 발판이 있어 위에 서면 판정됨", Config.findLobbyPortal(0, 0.5 + 3, -208) == "Duel" and Config.findLobbyPortal(0, 0.5 + 0.2, -208) == "Duel")
+	check("스폰 자리(남쪽 원판)는 어느 터미널 발판도 아님", Config.findLobbyPortal(0, 4, -144) == nil and Config.findLobbyPortal(0, 4, -150) == nil)
 
-	-- 무기 3종 전시 + 캐릭터 전시 (구매·스킨·가격·장착 없음)
-	check("전시 무기 3종(BLASTER·RAPID·CHARGER) 모두 조형물 3파트 이상 + 이름표(WeaponSign) + 페데스탈",
+	-- 무기 3종 전시 (유리 진열 케이스 · 구매·스킨·가격·장착 없음)
+	check("전시 무기 3종(BLASTER·RAPID·CHARGER) 모두 조형물 3파트 이상 + 이름표(WeaponSign) + 페데스탈 + 유리 케이스 2",
 		#lobby.WeaponDisplay == 3 and (roleCounts["Weapon"] or 0) == 11 and (roleCounts["WeaponSign"] or 0) == 3 and (roleCounts["Pedestal"] or 0) == 3 and (roleCounts["PedestalGlow"] or 0) == 3
 			and (weaponCount["BLASTER"] or 0) == 3 and (weaponCount["RAPID"] or 0) == 4 and (weaponCount["CHARGER"] or 0) == 4
-			and weaponSignCount["BLASTER"] == 1 and weaponSignCount["RAPID"] == 1 and weaponSignCount["CHARGER"] == 1)
+			and weaponSignCount["BLASTER"] == 1 and weaponSignCount["RAPID"] == 1 and weaponSignCount["CHARGER"] == 1
+			and caseCount["BLASTER"] == 2 and caseCount["RAPID"] == 2 and caseCount["CHARGER"] == 2
+			and (roleCounts["Case"] or 0) == 6)
 	check("전시 무기 색 구분: BLASTER 시안(#22D3EE) · RAPID 블루-화이트(#38BDF8·#F8FAFC) · CHARGER 보라-시안(#A78BFA·#22D3EE)",
 		weaponColors["BLASTER"] ~= nil and weaponColors["BLASTER"]["#22D3EE"] == true
 			and weaponColors["RAPID"] ~= nil and weaponColors["RAPID"]["#38BDF8"] == true and weaponColors["RAPID"]["#F8FAFC"] == true
 			and weaponColors["CHARGER"] ~= nil and weaponColors["CHARGER"]["#A78BFA"] == true and weaponColors["CHARGER"]["#22D3EE"] == true)
-	check("무기 이름표 문구: BLASTER / RAPID / CHARGER (Surface=Label · 홀 안쪽 동쪽을 향함 Rotation Y = 90)",
+	local caseGlassOk = true
+	for _, part in lobby.StageParts do
+		if part.Role == "Case" then
+			if part.Material ~= "Glass" or part.Color ~= "#BAE6FD" or part.Shape ~= "Block" then
+				caseGlassOk = false
+			end
+		end
+	end
+	check("진열 케이스 6개 모두 반투명 유리(Glass · #BAE6FD) — 후면·상단만 덮고 앞(동쪽)은 열려 있음", caseGlassOk)
+	check("무기 이름표 문구: BLASTER / RAPID / CHARGER (Surface=Label · 흰 바탕 · 동쪽을 향함 Rotation Y = 90)",
 		(function(): boolean
 			local found = { BLASTER = false, RAPID = false, CHARGER = false }
 			for _, part in lobby.StageParts do
-				if part.Role == "WeaponSign" and part.WeaponId ~= nil and part.Surface == "Label" and part.Label == part.WeaponId and part.Rotation ~= nil and part.Rotation.Y == 90 and part.Position.X < -40 then
+				if part.Role == "WeaponSign" and part.WeaponId ~= nil and part.Surface == "Label" and part.Label == part.WeaponId and part.Color == "#F8FAFC" and part.Rotation ~= nil and part.Rotation.Y == 90 and part.Position.X > -44 and part.Position.X < -41 then
 					found[part.WeaponId] = true
 				end
 			end
 			return found.BLASTER and found.RAPID and found.CHARGER
 		end)())
-	check("캐릭터 전시 플랫폼: 발광 원형 단(Stage 1 · 반지름 4 · 서쪽 -34,-170) + 스포트라이트 프레임(StageFrame 5) + 이름표 '캐릭터 전시'",
-		(roleCounts["StageFrame"] or 0) == 5 and stageSign ~= nil and stageSign.Label == "캐릭터 전시"
+	local pedestalOk = true
+	for _, part in lobby.StageParts do
+		if part.Role == "Pedestal" then
+			if part.Shape ~= "Cylinder" or part.Color ~= "#F8FAFC" or part.Size.X ~= 1.2 or part.Position.X ~= -44 then
+				pedestalOk = false
+			end
+		end
+	end
+	check("흰 페데스탈 3개(반지름 1.5 · 높이 1.2 · Metal #F8FAFC · 서쪽 X=-44 · Z=-194/-170/-146)", pedestalOk)
+	check("캐릭터 전시: 흰 원형 스테이지(반지름 4 · -34,-170 · 윗면 0.5) + 하늘빛 링 조명(Stage_Halo · Stage_HaloCore · Stage_GlowRim) + 흰 이름표 '캐릭터 전시'",
+		stageSign ~= nil and stageSign.Label == "캐릭터 전시" and stageSign.Color == "#F8FAFC" and (roleCounts["StageFrame"] or 0) == 4
 			and (function(): boolean
+				local platformFound, haloFound, haloCoreFound, rimFound = false, false, false, false
 				for _, part in lobby.StageParts do
 					if part.Role == "Stage" then
-						return part.Shape == "Cylinder" and part.Position.X == -34 and part.Position.Z == -170 and part.Size.Y == 8 and part.Size.X <= 0.6
+						platformFound = part.Shape == "Cylinder" and part.Position.X == -34 and part.Position.Z == -170 and part.Size.Y == 8 and part.Color == "#F8FAFC" and part.Position.Y + part.Size.X / 2 == 0.5
+					elseif part.Name == "Stage_Halo" then
+						haloFound = part.Role == "StageFrame" and part.Material == "Neon" and part.Color == "#38BDF8" and part.Rotation ~= nil and part.Rotation.Z == -90 and part.Size.Y == 11
+					elseif part.Name == "Stage_HaloCore" then
+						haloCoreFound = part.Material == "SmoothPlastic" and part.Color == "#F0F9FF" and part.Rotation ~= nil and part.Rotation.Z == -90 and part.Size.Y == 9.4
+					elseif part.Name == "Stage_GlowRim" then
+						rimFound = part.Material == "Neon" and part.Shape == "Cylinder"
 					end
 				end
-				return false
+				return platformFound and haloFound and haloCoreFound and rimFound
 			end)())
 	check("이름표 4개(캐릭터 전시 + 무기 3종) + 3D 현황판 화면 1 + PULSE 로고 1", labelSignCount == 4 and boardScreenCount == 1 and pulseSignCount == 1, labelSignCount)
 	check("전시·안내 문구에 구매·스킨·가격·장착 같은 상점 문구 없음", shopFinding == "", shopFinding)
-	check("3D 현황판은 남동쪽(40, -144) · -28° 회전", (function(): boolean
-		local frame = nil
+	check("3D 현황판(남동쪽 · 스폰을 바라보는 -108°): 흰 프레임 #F8FAFC · 짙은 남색 화면 #0B1626 · 높이 6.4", (function(): boolean
+		local frame, screen = nil, nil
 		for _, part in lobby.StageParts do
 			if part.Name == "LobbyBoard_Frame" then
 				frame = part
+			elseif part.Name == "LobbyBoard_Screen" then
+				screen = part
 			end
 		end
-		return frame ~= nil and frame.Position.X == 40 and math.abs(frame.Position.Z + 144) < 1e-3 and frame.Rotation ~= nil and frame.Rotation.Y == -28
+		return frame ~= nil and near(frame.Position.X, 34.24) and near(frame.Position.Z, -138.88) and frame.Position.Y == 6.4 and frame.Rotation ~= nil and frame.Rotation.Y == -108 and frame.Color == "#F8FAFC"
+			and screen ~= nil and screen.Color == "#0B1626" and screen.Surface == "Board" and screen.Rotation ~= nil and screen.Rotation.Y == -108
+	end)())
+	check("로비 스폰 자리 8곳은 남쪽 스폰 원판(중심 Z -144 · 반지름 8.6) 안", (function(): boolean
+		local count = 0
+		for _, spot in lobby.Spots do
+			local worldZ = lobby.Center.Z + spot.Z
+			local dist = math.sqrt(spot.X * spot.X + (worldZ - (-144)) * (worldZ - (-144)))
+			if dist <= 8.6 then
+				count += 1
+			end
+		end
+		return count == 8
 	end)())
 end
-
 do
-	-- MapService가 만든 실제 실내 허브 파트(Workspace.PulseLobbyStage) 확인
+	-- MapService가 만든 실제 PULSE NEXUS 아트리움 파트(Workspace.PulseLobbyStage) 확인
 	local lobby = Config.Lobby
 	local folder = __workspace:FindFirstChild("PulseLobbyStage")
-	check("Workspace.PulseLobbyStage 폴더 생성 · 파트 104개", folder ~= nil and #folder:GetChildren() == 104, folder ~= nil and #folder:GetChildren() or -1)
-	local solidLookup = { Floor = true, Wall = true, CoreBase = true, Platform = true, Stage = true, Pedestal = true }
+	check("Workspace.PulseLobbyStage 폴더 생성 · 파트 114개", folder ~= nil and #folder:GetChildren() == 114, folder ~= nil and #folder:GetChildren() or -1)
+	local solidLookup = { Floor = true, Wall = true, Pillar = true, CoreBase = true, Platform = true, Stage = true, Pedestal = true }
 	local solidCount, decorCount = 0, 0
 	local decorFlagsOk = true
 	local missingRole = 0
 	local solidNames: { [string]: boolean } = {}
+	local pointLightCount = 0
+	local function countLights(parent: any): number
+		local total = 0
+		for _, child in parent:GetChildren() do
+			if child.ClassName == "PointLight" then
+				total += 1
+			end
+		end
+		return total
+	end
 	for _, part in folder:GetChildren() do
+		pointLightCount += countLights(part)
 		local role = part:GetAttribute(Constants.Attributes.LobbyStageRole)
 		if role == nil then
 			missingRole += 1
@@ -499,30 +676,49 @@ do
 			end
 		end
 	end
-	check("단단한 파트 11개만 CanCollide=true (바닥·외벽 4·코어 베이스·1대1 단상·캐릭터 스테이지·페데스탈 3)", solidCount == 11 and decorCount == 93 and solidNames["Hub_Floor"] == true and solidNames["Hub_Wall_N"] == true and solidNames["Hub_Wall_E"] == true and solidNames["Core_Base"] == true and solidNames["Terminal_Duel_Platform"] == true and solidNames["Stage_Platform"] == true and solidNames["Pedestal_BLASTER"] == true, tostring(solidCount) .. "/" .. tostring(decorCount))
-	check("장식·네온·전시 조형물 93파트는 CanCollide·CanQuery·CanTouch=false · CastShadow=false · 모든 파트에 역할 속성", decorFlagsOk and missingRole == 0)
+	check("단단한 파트 23개만 CanCollide=true (원형 바닥·원주 외벽 12·기둥 4·코어 베이스·1대1 단상·캐릭터 스테이지·페데스탈 3)", solidCount == 23 and decorCount == 91 and solidNames["Hub_Floor"] == true and solidNames["Hub_Wall_01"] == true and solidNames["Hub_Wall_12"] == true and solidNames["Nexus_Pillar_1"] == true and solidNames["Core_Base"] == true and solidNames["Terminal_Duel_Platform"] == true and solidNames["Stage_Platform"] == true and solidNames["Pedestal_BLASTER"] == true, tostring(solidCount) .. "/" .. tostring(decorCount))
+	check("장식·네온·유리·전시 조형물 91파트는 CanCollide·CanQuery·CanTouch=false · CastShadow=false · 모든 파트에 역할 속성", decorFlagsOk and missingRole == 0, tostring(decorCount) .. "/" .. tostring(missingRole))
+	check("PointLight 총 1개(코어 CoreLight만) — 모바일 예산 4개 이하", pointLightCount == 1, pointLightCount)
+
+	-- 원형 펄 바닥 · 화이트 원주 외벽 · 유리 스카이트 · 화살표 파트 생성 확인
+	local floorObj = folder:FindFirstChild("Hub_Floor")
+	check("원형 바닥 파트: Cylinder · #E2E8F0 · SmoothPlastic · 반지름 58", floorObj ~= nil and floorObj.Shape == Enum.PartType.Cylinder and floorObj.Color.Hex == "#E2E8F0" and floorObj.Material == Enum.Material.SmoothPlastic and floorObj.Size.Y == 116 and floorObj.CFrame ~= nil and floorObj.CFrame.Position.Y == -1 and floorObj.CanCollide == true)
+	local wallObj = folder:FindFirstChild("Hub_Wall_01")
+	check("원주 외벽 파트: 화이트 #F8FAFC · 높이 28 · 회전 CFrame(원주 접선) · 북쪽(Z = -227.2)", wallObj ~= nil and wallObj.Color.Hex == "#F8FAFC" and wallObj.Size.Y == 28 and wallObj.CFrame ~= nil and math.abs(wallObj.CFrame.Position.X) < 0.01 and math.abs(wallObj.CFrame.Position.Z + 227.2) < 0.01)
+	local skylightObj = folder:FindFirstChild("Nexus_Skylight")
+	check("유리 스카이라이트 파트: Cylinder · Material Glass · 하늘빛 #BAE6FD · Transparency 0.45", skylightObj ~= nil and skylightObj.Shape == Enum.PartType.Cylinder and skylightObj.Material == Enum.Material.Glass and skylightObj.Color.Hex == "#BAE6FD" and skylightObj.Transparency == 0.45)
 
 	local coreBasePart = folder:FindFirstChild("Core_Base")
 	local coreRingA = folder:FindFirstChild("Core_Ring_A")
 	local coreRingB = folder:FindFirstChild("Core_Ring_B")
 	local coreGlowPart = folder:FindFirstChild("Core_GlowBase")
 	check("에너지 코어 파트 생성: 베이스(Cylinder) · 기울어진 네온 링 2(Cylinder · CFrame) · 코어 기둥 2", coreBasePart ~= nil and coreBasePart.Shape == Enum.PartType.Cylinder and coreRingA ~= nil and coreRingA.Shape == Enum.PartType.Cylinder and coreRingB ~= nil and coreRingB.CFrame ~= nil and folder:FindFirstChild("Core_Column") ~= nil and folder:FindFirstChild("Core_InnerColumn") ~= nil)
-	check("코어 발광(CoreGlow)에 CoreLight PointLight (시안 · CoreLightBrightness · CoreLightRange)", coreGlowPart ~= nil and coreGlowPart:FindFirstChild("CoreLight") ~= nil and coreGlowPart:FindFirstChild("CoreLight").Color.Hex == Config.Lobby.CoreLightColor and coreGlowPart:FindFirstChild("CoreLight").Brightness == Config.Lobby.CoreLightBrightness and coreGlowPart:FindFirstChild("CoreLight").Range == Config.Lobby.CoreLightRange)
-	check("바닥 에너지 라인 6개 생성(Decor_Line_* · Neon · 비충돌) + 스폰 링", (function(): boolean
-		local lines = 0
-		for _, part in folder:GetChildren() do
-			if string.sub(part.Name, 1, 11) == "Decor_Line_" then
-				lines += 1
-				-- 회전한 파트는 테스트 스텁에서 Position이 없고 CFrame.Position만 있습니다.
-				local pos = if part.Position ~= nil then part.Position elseif part.CFrame ~= nil then part.CFrame.Position else nil
-				if part.Material ~= Enum.Material.Neon or part.CanCollide ~= false or pos == nil or pos.Y > 0.2 then
-					return false
-				end
+	check("코어 발광(CoreGlow)에 CoreLight PointLight (시안 · CoreLightBrightness · CoreLightRange) 1개", coreGlowPart ~= nil and coreGlowPart:FindFirstChild("CoreLight") ~= nil and coreGlowPart:FindFirstChild("CoreLight").ClassName == "PointLight" and coreGlowPart:FindFirstChild("CoreLight").Color.Hex == Config.Lobby.CoreLightColor and coreGlowPart:FindFirstChild("CoreLight").Brightness == Config.Lobby.CoreLightBrightness and coreGlowPart:FindFirstChild("CoreLight").Range == Config.Lobby.CoreLightRange and #coreGlowPart:GetChildren() == 1)
+
+	local spokeParts, arrowParts = 0, 0
+	local spokeOk, arrowOk = true, true
+	for _, part in folder:GetChildren() do
+		if string.sub(part.Name, 1, 12) == "Decor_Spoke_" then
+			spokeParts += 1
+			local pos = if part.Position ~= nil then part.Position elseif part.CFrame ~= nil then part.CFrame.Position else nil
+			if part.Material ~= Enum.Material.Neon or part.CanCollide ~= false or pos == nil or pos.Y > 0.5 or part.CFrame == nil then
+				spokeOk = false
+			end
+		elseif string.sub(part.Name, 1, 12) == "Decor_Arrow_" then
+			arrowParts += 1
+			local pos = if part.Position ~= nil then part.Position elseif part.CFrame ~= nil then part.CFrame.Position else nil
+			if part.Material ~= Enum.Material.Neon or part.CanCollide ~= false or pos == nil or pos.Y > 0.6 or part.CFrame == nil then
+				arrowOk = false
 			end
 		end
-		return lines == 6 and folder:FindFirstChild("Decor_SpawnRing") ~= nil
-	end)())
-	check("전시 무기 파트에 WeaponId 속성 (BLASTER·RAPID·CHARGER)", folder:FindFirstChild("Weapon_BLASTER_Body") ~= nil and folder:FindFirstChild("Weapon_BLASTER_Body"):GetAttribute(Constants.Attributes.LobbyWeaponId) == "BLASTER" and folder:FindFirstChild("Weapon_CHARGER_Barrel"):GetAttribute(Constants.Attributes.LobbyWeaponId) == "CHARGER" and folder:FindFirstChild("Weapon_RAPID_Body"):GetAttribute(Constants.Attributes.LobbyWeaponId) == "RAPID")
+	end
+	check("바닥 방사형 발광 스트립 6개 생성(Decor_Spoke_* · Neon · 비충돌 · Y ≤ 0.5) + 스폰 림", spokeParts == 6 and spokeOk and folder:FindFirstChild("Decor_SpawnRim") ~= nil, spokeParts)
+	check("터미널 앞 화살표 막대 8개 생성(Decor_Arrow_* · Neon · 비충돌 · 바닥 높이)", arrowParts == 8 and arrowOk, arrowParts)
+
+	check("전시 무기 파트에 WeaponId 속성 (BLASTER·RAPID·CHARGER) · 유리 케이스 Glass", folder:FindFirstChild("Weapon_BLASTER_Body") ~= nil and folder:FindFirstChild("Weapon_BLASTER_Body"):GetAttribute(Constants.Attributes.LobbyWeaponId) == "BLASTER" and folder:FindFirstChild("Weapon_CHARGER_Barrel"):GetAttribute(Constants.Attributes.LobbyWeaponId) == "CHARGER" and folder:FindFirstChild("Weapon_RAPID_Body"):GetAttribute(Constants.Attributes.LobbyWeaponId) == "RAPID")
+	local caseBackObj = folder:FindFirstChild("Case_BLASTER_Back")
+	local caseTopObj = folder:FindFirstChild("Case_CHARGER_Top")
+	check("유리 진열 케이스 파트: Glass 재질 · #BAE6FD · 투명 · WeaponId 속성", caseBackObj ~= nil and caseBackObj.Material == Enum.Material.Glass and caseBackObj.Color.Hex == "#BAE6FD" and caseBackObj.Transparency == 0.6 and caseBackObj:GetAttribute(Constants.Attributes.LobbyWeaponId) == "BLASTER" and caseTopObj ~= nil and caseTopObj.Material == Enum.Material.Glass and caseTopObj:GetAttribute(Constants.Attributes.LobbyWeaponId) == "CHARGER")
 
 	local portalGlowFFA = folder:FindFirstChild("PortalGlow_FFA")
 	local portalPadFFA = folder:FindFirstChild("PortalPad_FFA")
@@ -540,6 +736,7 @@ do
 			and portalPadPractice:GetAttribute(Constants.Attributes.LobbyPortalMode) == "Practice"
 	)
 	check("터미널 파트 CollectionService 태그 LobbyPortal", portalGlowFFA ~= nil and __collectionService:HasTag(portalGlowFFA, Constants.Tags.LobbyPortal) and portalPadFFA ~= nil and __collectionService:HasTag(portalPadFFA, Constants.Tags.LobbyPortal))
+	check("터미널 4종 발광 패널에 PortalLight PointLight 없음(코어 1개만)", portalGlowFFA ~= nil and portalGlowFFA:FindFirstChild("PortalLight") == nil and folder:FindFirstChild("PortalGlow_Duo"):FindFirstChild("PortalLight") == nil and folder:FindFirstChild("PortalGlow_Practice"):FindFirstChild("PortalLight") == nil)
 
 	-- 안내판 SurfaceGui: 터미널 4 · PULSE 1 · 현황판 1 · 이름표 4 = 10
 	local signCount, surfaceTotal, labelSurfaces, pulseSurfaces, boardSurfaces = 0, 0, 0, 0, 0
@@ -561,11 +758,13 @@ do
 	check("SurfaceGui 10개 (터미널 안내판 4 + PULSE 로고 1 + 현황판 1 + 이름표 4)", surfaceTotal == 10 and signCount == 4 and pulseSurfaces == 1 and boardSurfaces == 1 and labelSurfaces == 4, tostring(surfaceTotal) .. "/" .. tostring(signCount) .. "/" .. tostring(labelSurfaces))
 	local pulseSurface = folder:FindFirstChild("Sign_Pulse"):FindFirstChildOfClass("SurfaceGui")
 	local pulseTitle = if pulseSurface ~= nil then pulseSurface:FindFirstChild("PulseTitle") else nil
-	check("코어 위 PULSE 로고 SurfaceGui Text = PULSE · 색 LobbyLogoColor", pulseTitle ~= nil and pulseTitle.Text == "PULSE" and pulseTitle.TextColor3.Hex == Config.UI.LobbyLogoColor)
+	local pulseUnderline = if pulseSurface ~= nil then pulseSurface:FindFirstChild("PulseUnderline") else nil
+	check("코어 위 흰 간판 PULSE 로고 SurfaceGui Text = PULSE · 글자 #0369A1(SignTextColor) · 밑줄 #38BDF8(SignStrokeColor)", pulseTitle ~= nil and pulseTitle.Text == "PULSE" and pulseTitle.TextColor3.Hex == Config.Lobby.SignTextColor and pulseUnderline ~= nil and pulseUnderline.BackgroundColor3.Hex == Config.Lobby.SignStrokeColor)
 	local ffaSign = folder:FindFirstChild("PortalSign_FFA"):FindFirstChildOfClass("SurfaceGui")
 	check(
-		"터미널 안내판 문구 — 개인전 FFA · 빠르게 전투를 시작하세요!",
+		"터미널 안내판 문구 — 개인전 FFA · 빠르게 전투를 시작하세요! (흰 바탕 위 짙은 글씨)",
 		ffaSign ~= nil and string.find(ffaSign:FindFirstChild("SignTitle").Text, "개인전", 1, true) ~= nil and ffaSign:FindFirstChild("SignTagline").Text == "빠르게 전투를 시작하세요!"
+			and ffaSign:FindFirstChild("SignTitle").TextColor3.Hex == Config.UI.LobbySignTextColor and ffaSign:FindFirstChild("SignTagline").TextColor3.Hex == Config.UI.LobbySignSubTextColor
 	)
 	local duelSign = folder:FindFirstChild("PortalSign_Duel"):FindFirstChildOfClass("SurfaceGui")
 	local duoSign = folder:FindFirstChild("PortalSign_Duo"):FindFirstChildOfClass("SurfaceGui")
@@ -592,12 +791,16 @@ do
 	local chargerLabel = labelSurfaceOf("WeaponSign_CHARGER")
 	local stageLabel = labelSurfaceOf("Stage_Sign")
 	check(
-		"무기 이름표 SurfaceGui — BLASTER · RAPID · CHARGER (큰 글씨 + 한글 설명 + 강조색)",
-		blasterLabel ~= nil and blasterLabel:FindFirstChild("LabelTitle", true) ~= nil and blasterLabel:FindFirstChild("LabelTitle", true).Text == "BLASTER" and string.find(blasterLabel:FindFirstChild("LabelSub", true).Text, "블래스터", 1, true) ~= nil and blasterLabel:FindFirstChild("LabelBackdrop", true) ~= nil and blasterLabel:FindFirstChild("LabelBackdrop", true):FindFirstChildOfClass("UIStroke").Color.Hex == "#22D3EE"
+		"무기 이름표 SurfaceGui — BLASTER · RAPID · CHARGER (흰 바탕 + 짙은 글씨 + 강조색 테두리)",
+		blasterLabel ~= nil and blasterLabel:FindFirstChild("LabelTitle", true) ~= nil and blasterLabel:FindFirstChild("LabelTitle", true).Text == "BLASTER" and string.find(blasterLabel:FindFirstChild("LabelSub", true).Text, "블래스터", 1, true) ~= nil
+			and blasterLabel:FindFirstChild("LabelBackdrop", true) ~= nil and blasterLabel:FindFirstChild("LabelBackdrop", true).BackgroundColor3.Hex == Config.UI.LobbyLabelBackdropColor
+			and blasterLabel:FindFirstChild("LabelTitle", true).TextColor3.Hex == Config.UI.LobbySignTextColor
+			and blasterLabel:FindFirstChild("LabelSub", true).TextColor3.Hex == Config.UI.LobbySignSubTextColor
+			and blasterLabel:FindFirstChild("LabelBackdrop", true):FindFirstChildOfClass("UIStroke").Color.Hex == "#22D3EE"
 			and rapidLabel ~= nil and rapidLabel:FindFirstChild("LabelTitle", true).Text == "RAPID"
 			and chargerLabel ~= nil and chargerLabel:FindFirstChild("LabelTitle", true).Text == "CHARGER" and chargerLabel:FindFirstChild("LabelBackdrop", true):FindFirstChildOfClass("UIStroke").Color.Hex == "#A78BFA"
 	)
-	check("캐릭터 전시 이름표 SurfaceGui — '캐릭터 전시'", stageLabel ~= nil and stageLabel:FindFirstChild("LabelTitle", true) ~= nil and stageLabel:FindFirstChild("LabelTitle", true).Text == "캐릭터 전시")
+	check("캐릭터 전시 이름표 SurfaceGui — '캐릭터 전시' (흰 바탕)", stageLabel ~= nil and stageLabel:FindFirstChild("LabelTitle", true) ~= nil and stageLabel:FindFirstChild("LabelTitle", true).Text == "캐릭터 전시" and stageLabel:FindFirstChild("LabelBackdrop", true).BackgroundColor3.Hex == Config.UI.LobbyLabelBackdropColor)
 	local boardSurface = folder:FindFirstChild("LobbyBoard_Screen"):FindFirstChildOfClass("SurfaceGui")
 	check(
 		"현황판 SurfaceGui — 헤더 '대기 현황' · 기본 본문 '경기 기록 없음'",
@@ -608,18 +811,18 @@ do
 			and string.find(boardSurface:FindFirstChild("BoardBody").Text, "경기 기록 없음", 1, true) ~= nil
 	)
 
-	-- 터미널 선택 강조 (MapService.setLobbyPortalSelected)
+	-- 터미널 선택 강조 (MapService.setLobbyPortalSelected — 네온 패널·발판 투명도)
 	check(
-		"기본 선택 터미널 = FFA (발광 패널 Transparency = 선택 값 · PortalLight 밝기 ↑)",
+		"기본 선택 터미널 = FFA (발광 패널·발판 Transparency = 선택 값 · PortalSelected 속성 true)",
 		math.abs(portalGlowFFA.Transparency - lobby.PortalSelectedTransparency) < 1e-6
 			and portalGlowFFA:GetAttribute(Constants.Attributes.LobbyPortalSelected) == true
-			and portalGlowFFA:FindFirstChild("PortalLight").Brightness == lobby.PortalSelectedLightBrightness
+			and math.abs(portalPadFFA.Transparency - lobby.PadSelectedTransparency) < 1e-6
 	)
 	local portalGlowDuo = folder:FindFirstChild("PortalGlow_Duo")
 	check(
-		"선택되지 않은 터미널은 기본 투명도 · 어두운 조명",
+		"선택되지 않은 터미널은 기본 투명도 · 속성 false",
 		math.abs(portalGlowDuo.Transparency - lobby.PortalIdleTransparency) < 1e-6
-			and portalGlowDuo:FindFirstChild("PortalLight").Brightness == lobby.PortalIdleLightBrightness
+			and math.abs(folder:FindFirstChild("PortalPad_Duo").Transparency - lobby.PadIdleTransparency) < 1e-6
 			and portalGlowDuo:GetAttribute(Constants.Attributes.LobbyPortalSelected) == false
 	)
 	MapService.setLobbyPortalSelected("Duo")
@@ -628,38 +831,63 @@ do
 		math.abs(portalGlowDuo.Transparency - lobby.PortalSelectedTransparency) < 1e-6
 			and portalGlowDuo:GetAttribute(Constants.Attributes.LobbyPortalSelected) == true
 			and math.abs(portalGlowFFA.Transparency - lobby.PortalIdleTransparency) < 1e-6
+			and portalGlowFFA:GetAttribute(Constants.Attributes.LobbyPortalSelected) == false
 			and MapService.getSelectedLobbyPortal() == "Duo"
 	)
 	MapService.setLobbyStageVisible(false)
-	check("로비 숨김: 파트 투명(1) · 코어/터미널 조명 끔 · SurfaceGui 꺼짐", portalGlowFFA.Transparency == 1 and portalGlowFFA:FindFirstChild("PortalLight").Enabled == false and coreGlowPart:FindFirstChild("CoreLight").Enabled == false and pulseSurface.Enabled == false and boardSurface.Enabled == false and blasterLabel.Enabled == false)
+	check("로비 숨김: 파트 투명(1) · 코어 조명 끔 · SurfaceGui 꺼짐", portalGlowFFA.Transparency == 1 and coreGlowPart:FindFirstChild("CoreLight").Enabled == false and pulseSurface.Enabled == false and boardSurface.Enabled == false and blasterLabel.Enabled == false)
 	MapService.setLobbyStageVisible(true)
 	check(
 		"로비 복귀: 파트·조명·안내판 복원 + 선택(Duo) 강조 유지",
 		math.abs(portalGlowDuo.Transparency - lobby.PortalSelectedTransparency) < 1e-6
-			and portalGlowDuo:FindFirstChild("PortalLight").Enabled == true
+			and portalGlowDuo:GetAttribute(Constants.Attributes.LobbyPortalSelected) == true
 			and coreGlowPart:FindFirstChild("CoreLight").Enabled == true
 			and pulseSurface.Enabled == true
 			and boardSurface.Enabled == true
 			and blasterLabel.Enabled == true
 	)
 
-	-- 로비 스폰 자리 (홀 남쪽 8곳 · 중앙 코어를 바라보는 방향)
+	-- 로비 스폰 자리 (남쪽 스폰 원판 8곳 · Y = 4)
 	local spawnSpot = MapService.getLobbySpawnPoint(__localPlayer)
-	check("로비 스폰 자리: 홀 남쪽(Z -155~-145 · Y = 4) 8곳 중 하나", spawnSpot ~= nil and spawnSpot.Position.Z >= -155 and spawnSpot.Position.Z <= -145 and spawnSpot.Position.Y == 4 and math.abs(spawnSpot.Position.X) <= 10, spawnSpot ~= nil and tostring(spawnSpot.Position.Z) or "nil")
+	check("로비 스폰 자리: 남쪽 스폰 원판 안(Z -147~-139 · Y = 4 · |X| ≤ 8) · 터미널 판정 없음", spawnSpot ~= nil and spawnSpot.Position.Z >= -147 and spawnSpot.Position.Z <= -139 and spawnSpot.Position.Y == 4 and math.abs(spawnSpot.Position.X) <= 8 and Config.findLobbyPortal(spawnSpot.Position.X, spawnSpot.Position.Y, spawnSpot.Position.Z) == nil, spawnSpot ~= nil and string.format("%.2f, %.2f, %.2f", spawnSpot.Position.X, spawnSpot.Position.Y, spawnSpot.Position.Z) or "nil")
+	local allSpawnsOk = true
+	for userId = 1, 16 do
+		local fakePlayer = { UserId = userId }
+		local point = MapService.getLobbySpawnPoint(fakePlayer)
+		if point == nil then
+			allSpawnsOk = false
+		else
+			local dz = point.Position.Z + 144
+			if math.sqrt(point.Position.X * point.Position.X + dz * dz) > 8.6 then
+				allSpawnsOk = false
+			end
+		end
+	end
+	check("8개 스폰 자리 모두 남쪽 스폰 원판(반지름 8.6) 안에 들어감", allSpawnsOk)
 
-	-- 조명 전환 (실내 네온 ↔ 매치 아레나)
+	-- 조명 전환 (PULSE NEXUS 밝은 낮 아트리움 ↔ 매치 GRID 아레나)
 	local lightingStub = __lighting
 	local lobbyLightingApplied = MapService.setLobbyLighting(true)
 	check(
-		"실내 조명 적용: Brightness 2.2 · ClockTime 0 · 푸른 Ambient · 실내 안개(Atmosphere) 켜짐",
+		"로비 조명 적용: 밝은 낮 아트리움(Brightness 2.8 · ClockTime 12 ≠ 0 · 밝은 푸른 Ambient · 하늘색 FogEnd 100000 · 옅은 Atmosphere)",
 		lobbyLightingApplied == true
 			and lightingStub.Brightness == Config.Lighting.Lobby.Brightness
-			and lightingStub.ClockTime == 0
+			and lightingStub.Brightness >= 2.6
+			and lightingStub.ClockTime == Config.Lighting.Lobby.ClockTime
+			and lightingStub.ClockTime ~= 0
+			and lightingStub.ClockTime >= 10 and lightingStub.ClockTime <= 14
 			and math.abs(lightingStub.Ambient.R - Config.Lighting.Lobby.Ambient[1]) < 1e-6
+			and math.abs(lightingStub.Ambient.G - Config.Lighting.Lobby.Ambient[2]) < 1e-6
 			and math.abs(lightingStub.Ambient.B - Config.Lighting.Lobby.Ambient[3]) < 1e-6
+			and lightingStub.Ambient.R >= 0.6
+			and math.abs(lightingStub.OutdoorAmbient.B - Config.Lighting.Lobby.OutdoorAmbient[3]) < 1e-6
+			and lightingStub.FogEnd == Config.Lighting.Lobby.FogEnd
+			and lightingStub.FogEnd >= 5000
 			and lightingStub:FindFirstChild("PulseLobbyAtmosphere") ~= nil
 			and math.abs(lightingStub:FindFirstChild("PulseLobbyAtmosphere").Density - Config.Lighting.LobbyAtmosphere.Density) < 1e-6
+			and lightingStub:FindFirstChild("PulseLobbyAtmosphere").Density <= 0.15
 	)
+	check("로비 조명은 매치(GRID) 프리셋보다 밝음(Brightness 2.8 > 2 · Ambient 0.62 > 0.35)", Config.Lighting.Lobby.Brightness > Config.Lighting.Match.Brightness and Config.Lighting.Lobby.Ambient[1] > Config.Lighting.Match.Ambient[1])
 	MapService.setLobbyLighting(false)
 	check(
 		"매치 조명 복귀: Brightness 2 · ClockTime 14 · 기존 Ambient · Atmosphere 제거",
@@ -670,7 +898,7 @@ do
 			and lightingStub:FindFirstChild("PulseLobbyAtmosphere") == nil
 	)
 	MapService.setLobbyLighting(true)
-	check("로비 복귀 시 다시 실내 네온 조명", lightingStub.Brightness == Config.Lighting.Lobby.Brightness and lightingStub.ClockTime == 0 and lightingStub:FindFirstChild("PulseLobbyAtmosphere") ~= nil)
+	check("로비 복귀 시 다시 밝은 낮 아트리움 조명", lightingStub.Brightness == Config.Lighting.Lobby.Brightness and lightingStub.ClockTime == 12 and lightingStub:FindFirstChild("PulseLobbyAtmosphere") ~= nil)
 	MapService.setLobbyPortalSelected("FFA")
 end
 

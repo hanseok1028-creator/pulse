@@ -435,9 +435,28 @@ PulseServer 모듈      PulseClient 모듈        ← 서로를 require하지 �
 - **UI 오버레이 (`LobbyController`, `Config.computeLobbyLayout`)** — `ScreenGui "PulseLobby"` + UIScale. LeftRail(78×138 · `PracticeButton` 연습장 = SelectMode(Practice) · `RecordsButton` 전적 팝업 토글 · `SoundButton` "사운드 켬/끔") · StatusCard(236×62 · `TitleLabel` "PULSE" · `WaitingHeader` "대기 중 N명 · 최대 M명" · `ModeInfo` "제목 — 설명" · `CountdownLabel` · `FeedbackLabel") · PlayButton(150×54 · 앰버 `#F59E0B` "▶ 게임 시작" ↔ 참여 중 빨강 `#DC2626` "참여 취소") · RecordsPanel(380×250 · `RecordsBody` RichText 승·패·처치·사망 · `RecordsClose` 닫기). 배치는 `computeLobbyLayout(W, H, touch, scale)`가 계산: 왼쪽 가운데 아이콘 열, 좌하단 상태 카드, 우하단 게임 시작 버튼, 화면 중앙 전적 팝업. 세로 화면(W<H)에서는 조이스틱 위로 카드·버튼을 올립니다. 로비 터치 조이스틱·점프는 `InputController.setLobbyLayout(true)`가 항상 하단 중앙(`bottomInset = safe + 4`)에 둡니다.
 - **사운드 음소거 (`SoundService.setMuted/isMuted/toggleMuted`)** — `muted = true`면 `PulseSfxGroup`·`PulseMusicGroup` 볼륨 0, `play/playMusic`은 `skippedDisabled`로 건너뜀. 해제 시 볼륨 1 복원.
 
+### 밝은 미래형 실내 아트리움 로비 "PULSE NEXUS" (v0.6.4 — `Config.Lobby` · `MapService.buildLobbyStage` · `Config.Lighting`)
+
+> v0.6.3의 어두운 다크 슬레이트 홀(바닥 #1E293B · 벽 #0F172A · ClockTime 0)이 GRID 전투 맵과 사실상 같은 계열로 보인다는 지적을 받아, v0.6.4에서 로비를 **GRID와 정반대 계열의 밝은 화이트·펄 원형 아트리움**으로 재디자인했습니다. 아래 v0.6.3 절은 이력으로만 남깁니다.
+
+- **GRID와의 차이(핵심)**: GRID는 어두운 네이비 콘크리트 직사각형 160×112(바닥 #1E293B · 경계벽 #0F172A · 2층 #1D4E73 · Match 조명 Brightness 2 · ClockTime 14 · Ambient 0.35/0.39/0.47). PULSE NEXUS는 **원형** 펄 바닥(지름 116 · #E2E8F0) + **12각 화이트 원주 외벽**(#F8FAFC · 높이 28) + **유리 스카이라이트**(Glass · #BAE6FD · 지름 112) + 화이트 리브 6 + **한낮의 밝은 조명**(Brightness 2.8 · ClockTime 12 · Ambient {0.62,0.70,0.80}). GRID의 다크 네이비(#0F172A/#1E293B/#1D4E73)는 로비 구조 파트에 쓰지 않습니다.
+- **아트리움 (`Config.Lobby`, 정확히 114파트 · `MaxStageParts = MaxLobbyStageParts = 130`, `AtriumRadius = 58` · `AtriumSegments = 12` · `AtriumWallHeight = 28`, `Size = 120×30×120`)**: GRID 북쪽 `Center = (0, 0, −170)`.
+  - 껍데기: `Hub_Floor`(Cylinder 지름 116 · 두께 2 · 윗면 Y=0 · 펄 #E2E8F0) · `Hub_Wall_01..12`(원주 반지름 57.2 · 30° 간격 · 원주 접선 회전 · 높이 28 · #F8FAFC) · `Nexus_Skylight`(Cylinder Glass #BAE6FD Transparency 0.45 · Y 29.4) · `Nexus_Rib_*` 6(3×3 격자 화이트 빔 · Y 28.6) · `Nexus_Trim_*` 4(벽면 네온 #38BDF8/#22D3EE) · `Nexus_Pillar_*` 4(화이트 기둥 · 반지름 42 · 단단함).
+  - 중앙 코어: `Core_Base`(흰 원형 반지름 8 · 단단함) · `Core_GlowBase`(CoreLight PointLight **유일한 PointLight** — 시안 · Range 44 · Brightness 2.4) · `Core_Column`/`Core_InnerColumn` · `Core_Ring_A/B`(기울어진 홀로그램 링) · `Sign_Pulse`(흰 바탕 간판 · Surface=`Pulse` · 글자 #0369A1 · 외곽선 #38BDF8) · `Sign_PulseGlow`.
+  - 바닥: 동심원 인레이 3겹(`Inlay_RingFar` #7DD3FC · `Inlay_RingMid` #38BDF8 · `Inlay_RingNear` #22D3EE — 발광 링 + 바닥색 덮개 원판으로 링 모양) · `Inlay_SpawnPad` · 방사형 발광 스트립 6(`Decor_Spoke_*` · 코어 → FFA/Duel/Duo/Practice/전시/스폰 · 청록/블루 Neon) · 터미널 앞 화살표 8막대(`Decor_Arrow_*` V자) · `Decor_SpawnRim`.
+  - 4모드 독립 홀로그램 키오스크: 발판 반지름 38 · 키오스크 반지름 44(중심을 향함) — FFA(−38° · #38BDF8 · 발판 (−23.395, 0, −199.944) · 반경 4.0) · Duel(0° · #A78BFA · 단상 `Terminal_Duel_Platform` 윗면 0.5 위 (0, 0.5, −208) · 반경 3.4) · Duo(+38° · #34D399 · (23.395, 0, −199.944) · 반경 4.0) · Practice(90° 동쪽 · #F59E0B · (38, 0, −170) · 반경 3.8 · 흰 기둥 2 + 상단보 + 발광 아치 게이트 · 안내판 Rotation Y = −90). 일반 터미널은 흰 받침(`Portal_<모드>_Base`) + 네온 홀로그램 패널(`PortalGlow_<모드>`) + 흰 캡(`Portal_<모드>_Cap`) + 흰 안내판(`PortalSign_<모드>`).
+  - 전시 구역(서쪽): 흰 페데스탈 3(`Pedestal_*` · Cylinder 높이 1.2 · X=−44 · Z=−194/−170/−146) + `PedestalGlow_*` + **Glass 진열 케이스 6**(`Case_*_Back`/`Case_*_Top` · #BAE6FD · Transparency 0.6 · 앞은 열림) + 무기 조형물 11 + 흰 이름표 3(`WeaponSign_*` · Rotation Y 90). 캐릭터 전시: 흰 원형 스테이지(`Stage_Platform` · 반지름 4 · 윗면 0.5) + 하늘빛 링 조명(`Stage_Halo` Neon 원판 + `Stage_HaloCore` 흰 원판 = 링 효과 · `Stage_GlowRim`) + 흰 이름표 `Stage_Sign`("캐릭터 전시"). 구매·스킨·가격·장착 없음.
+  - 3D 현황판: 흰 프레임/받침(`LobbyBoard_Frame`/`Stand` · (34.24, 6.4, −138.88) · Rotation Y −108 → 스폰을 바름) + 화면 `LobbyBoard_Screen`(#0B1626 · 글자 가독성용 짙은 남색 · Surface=`Board`). 데이터는 기존처럼 `LobbyController.updateBoardText`가 실제 세션 값으로 갱신.
+  - 스폰: 남쪽 스폰 원판(중심 Z −144 · 반지름 8.6) 안 8자리 (`Spots` 상대 X/Z = (0,26) · (−4,26) · (4,26) · (−7,23.5) · (7,23.5) · (−3,29) · (3,29) · (0,30.5)) · 월드 Y = Center.Y + 4.
+- **단단함 규칙**: `Config.LobbySolidRoles = { Floor, Wall, Pillar, CoreBase, Platform, Stage, Pedestal }`만 `CanCollide = true`(**23파트**). 나머지 **91파트**는 `CanCollide=false · CanQuery=false · CanTouch=false · CastShadow=false`. PointLight는 코어 `CoreLight` 1개뿐 — 터미널 강조는 `PortalGlow`/`PortalPad` 투명도(선택 0.12/0.08 ↔ 기본 0.52/0.34)로 합니다. 속성 `Pulse_LobbyStageRole` · `Pulse_LobbyWeaponId` · `Pulse_LobbyPortalMode` · `Pulse_LobbyPortalSelected`.
+- **밝은 3D 간판·이름표 색 (`Config.UI`)**: `LobbySignTextColor #0B1220`(큰 글씨) · `LobbySignSubTextColor #334155`(작은 설명) · `LobbyLabelBackdropColor #F8FAFC`(흰 바탕) + 강조색 테두리. PULSE 로고는 `Config.Lobby.SignTextColor #0369A1` · `SignStrokeColor #38BDF8`. 화면 UI 오버레이(다크 글래스 + 파랑/청록 네온 테두리)는 그대로 유지합니다.
+- **조명 (`Config.Lighting.Lobby`)**: Brightness **2.8** · ClockTime **12** · Ambient **{0.62, 0.70, 0.80}** · OutdoorAmbient **{0.70, 0.78, 0.88}** · FogColor {0.72, 0.86, 0.96} · FogStart 0 / FogEnd **100000** · GlobalShadows true · EnvironmentDiffuseScale 0.5 · EnvironmentSpecularScale 0.45 · `PulseLobbyAtmosphere`(Density **0.05** · Offset 0.25 · Color {0.72, 0.86, 1.0} · Decay {0.35, 0.5, 0.68} · Glare 0 · Haze 0.4). 매치(GRID) 프리셋(Brightness 2 · ClockTime 14 · Ambient 0.35/0.39/0.47 · OutdoorAmbient 0.5/0.55/0.62 · FogColor 0.72/0.76/0.84 · FogEnd 100000)은 **한 글자도 바꾸지 않았습니다**. `MapService.setLobbyLighting`은 pcall로 감싸 Lighting 서비스가 없는 스텁에서도 안전합니다.
+- **재질**: `Config.MapMaterials`에 `Glass` 추가(스카이라이트·진열 케이스) · `MapService.MATERIALS`에 `Enum.Material.Glass`. 나머지는 SmoothPlastic(화이트·펄) · Metal(코어 베이스·캡·페데스탈·프레임) · Neon(포인트 네온).
+- **유지**: `Config.findLobbyPortal` · `LobbyController.pollPortal`(0.2초 주기 · `SelectMode`만 · 1초 쿨다운 · 자동 시작 금지) · 로비 달리기(`SprintEnabled` · PC Shift · 모바일 `SprintButton`) · `CameraController` 추적 · `LobbyController` 오버레이 · 매치 HUD · 서버 권한 구조 · GRID 맵과 GRID 조명 · `Workspace.PulseLobbyStage`와 `Workspace.PulseGridMap`의 완전 분리.
+
 ### 실내 3D 에너지 허브 로비 (v0.6.3 — `Config.Lobby` · `MapService.buildLobbyStage` · `LobbyController` · `InputController.setSprintEnabled`)
 
-> v0.6.3에서 로비를 PULSE만의 미래형 실내 에너지 허브로 전면 재설계했습니다. v0.6.2 광장 절과 아래 "로비 3D 전시 무대" 절은 이력으로만 남기고, 현재 구현 기준은 이 절입니다.
+> v0.6.3에서 로비를 미래형 실내 에너지 허브로 재설계하고, v0.6.4에서 GRID와 정반대 계열의 밝은 아트리움 "PULSE NEXUS"로 다시 디자인했습니다. 아래 v0.6.2 광장 절과 "로비 3D 전시 무대" 절은 이력으로만 남기고, 현재 구현 기준은 아래 v0.6.4 절입니다.
 
 - **실내 홀 (`Config.Lobby`, 104파트 · `MaxStageParts = MaxLobbyStageParts = 130`)** — GRID 밖 북쪽 `Center = (0, 0, −170)` · 바닥 104×84(윗면 Y=0 · `Size.Y = 30` = 천장 높이). 구성: Floor 1 · Wall 4(높이 28) · Tile 6(바닥 패널 격자) · Trim 8(벽면 네온 트림) · Pillar 4 · Ceiling 8(들보 4 + 가로 리브 4) · LightRib 4(천장 조명 리브) · CoreBase 1 · CoreGlow 1(`CoreLight` PointLight) · Core 2(2중 발광 기둥) · CoreRing 2(기울어진 네온 링 · Cylinder + Rotation) · Sign 2(`PULSE` 로고 SurfaceGui + 밑줄) · Portal 12(터미널 4곳 × 기둥 2 + 상단보) · PortalGlow 4 · PortalPad 4 · PortalSign 4 · Platform 1(1대1 단상) · Stage 1(캐릭터 전시 원형 단) · StageFrame 5(림·배경·스팟 암/헤드·이름표) · Pedestal 3 · PedestalGlow 3 · Weapon 11(3+4+4) · WeaponSign 3 · Board 3 · Decor 7(에너지 라인 6 + 스폰 링).
 - **단단함 규칙**: `Config.LobbySolidRoles = { Floor, Wall, CoreBase, Platform, Stage, Pedestal }`만 `CanCollide = true`(11파트). 나머지 93파트는 `CanCollide=false · CanQuery=false · CanTouch=false · CastShadow=false`. 속성 `Pulse_LobbyStageRole` · `Pulse_LobbyWeaponId`(전시 무기 파트) · `Pulse_LobbyPortalMode` · `Pulse_LobbyPortalSelected`.
@@ -470,18 +489,19 @@ PulseServer 모듈      PulseClient 모듈        ← 서로를 require하지 �
 ## 8. 맵과 6단계 테스트
 
 - **GRID 3D 맵**: `Config.Maps.GRID` → `MapService.buildGridMap()` → `Workspace.PulseGridMap`. 바닥(160×2×112 · 윗면 0) · 구성 파트 **58개**(경계벽 4 · 2층 2 · 램프 4 · 난간 10 · 기둥 6 · 배리어 4 · 커버 8 · 장식 20) + 스폰 표시 원판 8(`SpawnPad_1..8` · 색 순환 + “S1..S8” 빌보드) + 충전 원판 3 = **전체 70파트**(`Config.Match.MaxGridTotalParts = 70`). 장식 20개는 모두 `Solid=false`(CanCollide·CanTouch·CanQuery·CastShadow 없음). 파트 속성 `Pulse_MapPartRole`, 태그 `Pulse_MapPart`·`Pulse_Boundary/Cover/SecondFloor/Ramp/Railing/Pillar/Barrier`·`Pulse_SpawnPoint`.
-- **로비 무대**: `Workspace.PulseLobbyStage` — `Pulse_LobbyStage` 태그 · `Pulse_LobbyStageRole` 속성 · StageParts 18(데크·가드 4면 포함) + 앵커 1.
+- **로비 무대**: `Workspace.PulseLobbyStage` — `Pulse_LobbyStage` 태그 · `Pulse_LobbyStageRole` 속성 · v0.6.4 PULSE NEXUS StageParts 114(단단함 23 / 장식 91).
 - **3단계 충전 구역**: `Config.Maps.GRID.EnergyZones`(A·B·C)를 그대로 사용. `MapService.buildEnergyZones()` → `Workspace.PulseEnergyZones`.
 - **2단계 테스트 구역**: `MapService.buildTestZone()`은 유지(테스트 전용). 정식 `MapService.init()`은 GRID를 만들고 TestZone은 만들지 않습니다.
-- **자동 테스트 6종 (Roblox 없이 Luau CLI + Roblox 스텁)**:
-  - `tests/run_config_test.py` → `config_consistency_test.luau` — Config·Constants 정합성 **1,065항목**(6단계 사운드·애니메이션·연출·로비 무대 99항목 포함) + `default.project.json` 4항목
+- **자동 테스트 7종 (Roblox 없이 Luau CLI + Roblox 스텁)**:
+  - `tests/run_config_test.py` → `config_consistency_test.luau` — Config·Constants 정합성 **1,104항목**(v0.6.4 PULSE NEXUS 항목 포함) + `default.project.json` 4항목
   - `tests/run_movement_test.py` → `movement_dash_test.luau` — 2단계 이동·대시 **177항목**
   - `tests/run_energy_shield_test.py` → `energy_shield_test.luau` — 3단계 에너지·실드·충전 구역 **277항목**
   - `tests/run_combat_test.py` → `combat_weapons_test.luau` — 4단계 전투 **281항목**
   - `tests/run_match_test.py` → `match_grid_test.luau` — 5단계 GRID·매치·로비 **319항목** (6단계 이탈 승리 규칙에 맞춰 Duo Countdown/진행 중 Leave 기대값 갱신)
-  - `tests/run_polish_test.py` → `polish_stability_test.luau` — **6단계 126항목**: 1대1·2대2 이탈 승리(진행 중·카운트다운) / 결과·전적 중복 지급 방지 / 리스폰 중복 방지·토큰 / HUD 중복 생성 방지·에너지 보간 / Config·SoundService·AnimationController 검증 / 8명 동시 전투·성능 측정 / 종료와 공격 동시 발생·동시 처치 / 무기 교체·실드 종료·충전 구역 이탈·로비 복귀 차단·퇴장 정리
+  - `tests/run_polish_test.py` → `polish_stability_test.luau` — **6단계 129항목**: 1대1·2대2 이탈 승리(진행 중·카운트다운) / 결과·전적 중복 지급 방지 / 리스폰 중복 방지·토큰 / HUD 중복 생성 방지·에너지 보간 / Config·SoundService·AnimationController 검증 / 8명 동시 전투·성능 측정 / 종료와 공격 동시 발생·동시 처치 / 무기 교체·실드 종료·충전 구역 이탈·로비 복귀 차단·퇴장 정리
+  - `tests/run_fix_verify_test.py` → `fix_verify_test.luau` — **v0.6.4 수정 검증 282항목**: 버전·단계 정책·HUD 배치·**PULSE NEXUS 아트리움 114파트(원형 바닥·12각 외벽·스카이라이트·코어·인레이·키오스크 4종·Glass 케이스·링 조명 스테이지·흰 현황판)·PointLight 1개·밝은 낮 조명 전환**·카메라 추적·로비 달리기·터미널 선택(자동 시작 금지)·현황판/전적·사운드 토글·5해상도 겹침 0
   - 실행기는 각 모듈 `.luau` 원문을 require 치환만 해서 하나의 청크로 합치고, `Vector3`·`Vector2`·`CFrame`·`Color3`·`Enum`·`Instance.new` 가짜 인스턴스(Sound Play/Stop 포함)·`CollectionService`·`Workspace`·`Players`·`DataStoreService`·`RunService`·`UserInputService`·`SoundService` 서비스·PlayerGui·카메라·`task` 스텁을 넣습니다.
-- **정적 검사·빌드**: `luau-compile` 전체 `.luau`(소스 24 + 테스트 6 = 30파일) 성공, `luau-lsp analyze` strict 진단 **0건**, `rojo build default.project.json -o Pulse.rbxlx` 성공, `PULSE-phase6.zip` 생성.
+- **정적 검사·빌드**: `luau-compile` 전체 `.luau`(소스 24 + 테스트 7 = 31파일) 성공, `luau-lsp analyze` strict 진단 **0건**, `rojo build default.project.json -o Pulse.rbxlx` 성공, `PULSE-phase6.zip` 생성.
 
 ---
 
@@ -514,7 +534,7 @@ PulseServer 모듈      PulseClient 모듈        ← 서로를 require하지 �
 - **사운드**: `Config.Sounds[키] = { SoundId, Volume, Cooldown, Looped? }`. 권한·라이선스가 확인된 음원은 `SoundId = "rbxassetid://숫자"`(또는 Roblox 기본 `rbxasset://...`)로 넣으면 `SoundService`가 그 즉시 재생합니다. 빈 문자열이면 조용히 건너뜁니다. `Config.SoundKeys`·`validate()`가 필수 키 17종과 무기별 `Fire_<무기>` 키, 형식·볼륨·쿨다운을 검사합니다.
 - **애니메이션**: `Config.Animations`의 각 키(`Idle·Walk·Run·Jump·Fall·Land·Dash·Shield·Fire·Hit·Respawn`)는 기본 빈 문자열. 직접 만든/권한 있는 `rbxassetid://숫자`를 넣으면 `AnimationController.play(key)`·상태 콜백에서 pcall로 로드합니다.
 - **연출**: `Config.Effects`(MaxActiveParts·PoolPartBudget·CutoffDistance·DashAfterimage*·RingExpansionScale·ChargeGlow*·ShieldRingDiameter·HitFlash* 등). `RapidCameraShake`는 반드시 false여야 `validate()`를 통과합니다.
-- **로비 무대**: `Config.Lobby`(Center·PlatformRadius·Spots 8·StageParts·MaxStageParts 24). 6단계 수정으로 StageParts 18개(원판·데크·Guard 4면·장식·조명). `Guard`/`Platform`은 `CanCollide=true`, `LobbyStageRoles`에 `Guard`가 있어야 하고 `validate()`의 반지름·바닥 아래·재질·Guard 4면 검사를 통과해야 합니다. `CameraPosition/CameraLookAt` 값은 설정 호환용으로만 남아 있으며 카메라 동작에는 쓰지 않습니다.
+- **로비 무대**: `Config.Lobby`(Center·AtriumRadius 58·AtriumSegments 12·AtriumWallHeight 28·Spots 8·StageParts 114·MaxLobbyStageParts 130·Portals·WeaponDisplay·SignTextColor/SignStrokeColor). v0.6.4 "PULSE NEXUS"는 `Config.LobbyStageRoles`(Skylight·Case·Inlay 포함)와 `Config.LobbySolidRoles`(Floor·Wall·Pillar·CoreBase·Platform·Stage·Pedestal = 23파트)로 만들고, `validate()`가 원형 바닥 지름 = 2×AtriumRadius · 원주 외벽 개수/반지름/30° 간격 · 스카이라이트 Glass #BAE6FD · Glass 케이스 2개/무기 · 구조 파트 색이 GRID 네이비(#0F172A/#1E293B/#1D4E73) 아님 · 파트 105~130개 · 밝은 조명(Brightness 2.6~3.0 · ClockTime 10~14)을 검사합니다. 파트를 바꾸면 `tests/fix_verify_test.luau`의 PULSE NEXUS 검사도 함께 갱신하세요.
 - **파트 예산**: GRID 구성 파트를 추가하면 `Match.MaxGridTotalParts(70)` 검사(구성+바닥+스폰 원판+충전 원판)와 `tests/match_grid_test.luau`의 파트 수 기대값(58)을 함께 갱신하세요.
 
 ### 새 오류 코드

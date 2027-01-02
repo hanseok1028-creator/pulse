@@ -76,6 +76,13 @@
 	4모드 독립 터미널(FFA·1대1·2대2·연습장 입구)·무기 3종/캐릭터 전시 구역(구매·스킨 없음)·바닥 에너지 라인·
 	3D 현황판, 총 104파트), 실내 블루/시안 네온 조명 프리셋(ClockTime 0), 로비 달리기(Sprint) 허용 정책
 	(PhaseUiPolicy.SprintEnabled)과 모바일 달리기 토글 버튼 배치(Config.computeSprintButtonRect) 추가.
+
+	6단계 수정(v0.6.4-phase6): 어두운 다크 슬레이트 홀이 GRID 전투 맵과 똑같아 보인다는 지적을 받아
+	로비를 GRID와 정반대 계열의 밝은 미래형 실내 아트리움 "PULSE NEXUS"로 재디자인했습니다 —
+	Config.Lobby(지름 116 원형 펄 바닥·12각 화이트 외벽·유리 스카이라이트 + 화이트 리브 6·중앙 에너지 코어 + 흰 PULSE 간판·
+	4모드 독립 홀로그램 키오스크·Glass 진열 케이스 무기 3종/링 조명 캐릭터 전시·동심원 인레이 3겹·방사형 발광 스트립 6·
+	화살표 4, 총 114파트), 한낮의 밝은 로비 조명(Config.Lighting.Lobby: Brightness 2.8 · ClockTime 12 · 밝은 푸른 Ambient),
+	간판·이름표용 밝은 테마 UI 색(LobbySignTextColor·LobbySignSubTextColor·LobbyLabelBackdropColor) 추가.
 ]]
 
 local Config = {}
@@ -98,7 +105,7 @@ local Game: GameInfo = {
 	Platforms = { "Mobile", "PC" },
 }
 
-Config.Version = "0.6.3-phase6"
+Config.Version = "0.6.4-phase6"
 Config.Phase = 6
 Config.Game = Game
 
@@ -751,7 +758,7 @@ Config.DefaultMap = "GRID"
 -- 5단계: Config.Map 은 기본 맵(GRID)의 치수·스폰·충전 구역·맵 이름·구성 파트를 가리킵니다.
 Config.Map = Maps[Config.DefaultMap]
 Config.MapPartRoles = { "Boundary", "Cover", "SecondFloor", "Ramp", "Railing", "Pillar", "Barrier", "Decor" }
-Config.MapMaterials = { "Concrete", "SmoothPlastic", "Plastic", "Metal", "Neon" }
+Config.MapMaterials = { "Concrete", "SmoothPlastic", "Plastic", "Metal", "Neon", "Glass" }
 
 -- ────────────────────────────────────────────────────────────────
 -- 5-1. 2단계 테스트용 구역 (GRID 전체 맵 본구현 전, 벽·장애물 충돌 테스트 전용)
@@ -1015,7 +1022,7 @@ type LobbySpot = { X: number, Z: number }
 
 type LobbyStagePart = {
 	Name: string,
-	Role: string, -- "Floor"|"Wall"|"Tile"|"Trim"|"Pillar"|"Ceiling"|"LightRib"|"CoreBase"|"CoreGlow"|"Core"|"CoreRing"|"Sign"|"Portal"|"PortalGlow"|"PortalPad"|"PortalSign"|"Platform"|"Stage"|"StageFrame"|"Pedestal"|"PedestalGlow"|"Weapon"|"WeaponSign"|"Board"|"Decor"
+	Role: string, -- 6.4: "Floor"|"Wall"|"Skylight"|"Ceiling"|"Trim"|"Pillar"|"CoreBase"|"CoreGlow"|"Core"|"CoreRing"|"Sign"|"Portal"|"PortalGlow"|"PortalPad"|"PortalSign"|"Platform"|"Stage"|"StageFrame"|"Pedestal"|"PedestalGlow"|"Case"|"Weapon"|"WeaponSign"|"Board"|"Inlay"|"Decor"
 	Shape: string, -- "Block" | "Cylinder"
 	Size: Vec3,
 	Position: Vec3,
@@ -1048,9 +1055,12 @@ type LobbyWeaponDisplay = {
 }
 
 type LobbyConfig = {
-	Center: Vec3, -- 홀 바닥 윗면 중심 (Center.Y = 홀 바닥 높이)
-	Size: Vec3, -- 걷기 가능한 홀 바닥 크기 (X 가로 × Y 천장 높이 × Z 세로)
-	Spots: { LobbySpot }, -- 플레이어 스폰 자리(홀 중심 기준 상대 X/Z, 최대 8명)
+	Center: Vec3, -- 아트리움 바닥 윗면 중심 (Center.Y = 바닥 높이)
+	Size: Vec3, -- 아트리움 바운딩 크기 (X·Z = 지름 120 · Y = 천장 높이 30)
+	AtriumRadius: number, -- 6.4: 원형 바닥 반지름(58 → 지름 116)
+	AtriumSegments: number, -- 6.4: 원주 외벽 분할 수(12각형)
+	AtriumWallHeight: number, -- 6.4: 원주 외벽 높이(28)
+	Spots: { LobbySpot }, -- 플레이어 스폰 자리(아트리움 중심 기준 상대 X/Z, 최대 8명)
 	MaxStageParts: number,
 	MaxLobbyStageParts: number, -- 6.3: 실내 허브 파트 상한(모바일 예산 130)
 	StageParts: { LobbyStagePart },
@@ -1062,11 +1072,11 @@ type LobbyConfig = {
 	PortalSelectedTransparency: number,
 	PadIdleTransparency: number,
 	PadSelectedTransparency: number,
-	PortalIdleLightBrightness: number,
-	PortalSelectedLightBrightness: number,
 	CoreLightColor: string, -- 6.3: 중앙 에너지 코어 발광 색
 	CoreLightRange: number,
 	CoreLightBrightness: number,
+	SignTextColor: string, -- 6.4: 흰 간판 위 PULSE 로고 글자 색(짙은 하늘색)
+	SignStrokeColor: string, -- 6.4: PULSE 로고 외곽선·밑줄 색(하늘빛)
 	BoardTopCount: number, -- 현황판에 표시할 세션 기록 상위 인원 수
 	BoardTitle: string,
 	BoardEmptyWaitingText: string,
@@ -1078,34 +1088,374 @@ type LobbyConfig = {
 	MaxPlayersDisplayed: number,
 }
 
--- 6단계 수정(v0.6.3-phase6): 로비를 PULSE만의 미래형 실내 3D 에너지 허브로 재설계했습니다.
---   · GRID 경기장 밖 북쪽(Z=-170)에 104×84 다크 슬레이트 홀(바닥 윗면 Y=0 · 천장 프레임 Y=28~30)이 있고,
---     로비 상태(Idle/Waiting/Returning)일 때만 보입니다. 스폰은 홀 남쪽, 정면(북쪽)에 중앙 에너지 코어와 터미널들이 보입니다.
---   · 중앙 코어(0, 0, -170): 원형 베이스(CoreBase · 단단함) + 발광 코어 기둥 2중(Core) + 기울어진 네온 링 2(CoreRing) +
---     떠 있는 PULSE 로고(Sign · Surface="Pulse") + 코어 발광(CoreGlow · PointLight).
---   · 독립 터미널 4종(모드 색: FFA #38BDF8 · Duel #A78BFA · Duo #34D399 · Practice #F59E0B):
---     북서 FFA(-26,-200) · 북쪽 중앙 Duel(0,-204 · 단상 Platform 위) · 북동 Duo(26,-200) · 동쪽 벽 연습장 입구(42,-170 · 서쪽을 향한 아치).
---     각 터미널 = 기둥 2 + 상단보 + 발광 패널(PortalGlow) + 발판(PortalPad) + 안내판(PortalSign) 6파트.
---   · 전시 구역(서쪽): 캐릭터 전시 스포트라이트 스테이지(Stage·StageFrame) + 무기 3종 페데스탈(Pedestal·PedestalGlow·Weapon 3~4파트·WeaponSign 이름표).
---     구매·스킨·가격·장착 버튼은 없습니다(순수 시각 전시).
---   · 바닥 에너지 라인 6(코어 → FFA/Duel/Duo/연습장/전시/스폰 · Decor) + 스폰 링.
---   · 3D 현황판(남동쪽 · -28° 회전): 프레임 + 화면(Surface="Board") + 받침대.
---   · 단단한 파트(CanCollide=true)는 Floor · Wall · CoreBase · Platform · Stage · Pedestal 뿐이고, 나머지 93파트는
---     CanCollide=false · CanQuery=false · CanTouch=false · CastShadow=false (MapService가 역할로 판정).
---   · 파트 예산: 정확히 104파트 (단단함 11 / 장식 93).
+-- 6단계 수정(v0.6.4-phase6): 로비를 "PULSE NEXUS" — GRID와 정반대인 밝은 화이트·펄 원형 아트리움으로 재디자인했습니다.
+--   · GRID(어두운 네이비 콘크리트 직사각형 160×112 · 경계벽 #0F172A · 바닥 #1E293B)와 확실히 다른 장소:
+--     - 형태: 지름 116 원형 펄 바닥(반지름 58) + 12각 화이트 원주 외벽(높이 28) + 화이트 기둥 4 — 사각 박스가 아닌 원형 아트리움.
+--     - 팔레트: 바닥 #E2E8F0(펄 그레이) · 외벽/기둥/리브 #F8FAFC(화이트) · 유리 스카이라이트 #BAE6FD(하늘빛) · 포인트 네온 #38BDF8/#22D3EE.
+--       GRID의 다크 네이비(#0F172A · #1E293B · #1D4E73)는 구조 파트에 쓰지 않습니다.
+--     - 천장: 지름 112 유리 스카이라이트(Glass · #BAE6FD · Transparency 0.45) + 화이트 구조 리브 6(3×3 격자).
+--     - 조명: 어두운 실내(ClockTime 0) 폐기 → 한낮의 밝고 청량한 실내(Config.Lighting.Lobby: Brightness 2.8 · ClockTime 12 · Ambient {0.62,0.70,0.80}).
+--   · 중앙 에너지 코어(0, 0, -170): 흰 원형 베이스(반지름 8 · 단단함) + 발광 디스크(CoreGlow · CoreLight PointLight 1개) +
+--     2중 발광 기둥 + 기울어진 홀로그램 링 2 + 떠 있는 흰 간판 PULSE 로고(Surface="Pulse").
+--   · 바닥 인레이: 동심원 링 3겹(가까이 #22D3EE · 중간 #38BDF8 · 멀리 #7DD3FC) + 코어에서 6방향으로 뻗는 청록/블루 발광 스트립(Decor_Spoke_*) +
+--     각 터미널 앞 화살표(V자 두 막대 Decor_Arrow_*) + 남쪽 스폰 원판/림.
+--   · 4모드 독립 홀로그램 키오스크: FFA(-38° · #38BDF8) · Duel(0° · #A78BFA · 흰 단상 위) · Duo(+38° · #34D399) · Practice(90° 동쪽 · #F59E0B 발광 아치 게이트).
+--     모두 중심에서 반지름 38 발판(판정) + 반지름 44 키오스크(흰 받침 + 유리 같은 네온 홀로그램 패널 + 흰 캡 + 흰 안내판) — 벽 발판이 아닌 독립 구조물.
+--     PointLight는 코어(CoreLight) 1개뿐이고, 터미널 강조는 네온 패널·발판 투명도로 합니다(MapService.setLobbyPortalSelected).
+--   · 전시 구역(서쪽): 무기 3종(BLASTER · RAPID · CHARGER)을 흰 페데스탈 + 투명 유리 진열 케이스(Glass 후면·상단 Case 2개씩) 안에 전시,
+--     이름표는 흰 간판. 캐릭터 전시는 흰 원형 스테이지 + 하늘빛 링 조명(Stage_Halo · Stage_HaloCore). 구매·스킨·가격·장착은 없습니다.
+--   · 3D 현황판: 흰 프레임·받침 + 짙은 남색 화면(#0B1626, 글자 가독성용) — 실제 세션 데이터 유지.
+--   · 단단한 파트(CanCollide=true): Floor · Wall 12 · Pillar 4 · CoreBase · Platform · Stage · Pedestal 3 = 23개.
+--     나머지 91개 장식(네온·유리·전시 조형물·안내판)은 CanCollide=false · CanQuery=false · CanTouch=false · CastShadow=false.
+--   · 파트 예산: 정확히 114파트 (단단함 23 / 장식 91) · MaxLobbyStageParts 130 이하.
+local NEXUS_CENTER_X = 0
+local NEXUS_CENTER_Z = -170
+local NEXUS_RADIUS = 58 -- 원형 바닥 반지름(지름 116)
+local NEXUS_WALL_SEGMENTS = 12 -- 원주 외벽 분할 수(12각형)
+local NEXUS_WALL_RADIUS = 57.2 -- 외벽 중심선 반지름(안쪽 면 56.2)
+local NEXUS_WALL_HEIGHT = 28
+local NEXUS_PILLAR_RADIUS = 42
+local NEXUS_PORTAL_RADIUS = 38 -- 터미널 발판(판정) 반지름
+local NEXUS_KIOSK_OFFSET = 6 -- 발판에서 바깥(벽 쪽)으로 떨어진 키오스크 거리
+local NEXUS_PORTAL_IDLE_TRANSPARENCY = 0.52
+local NEXUS_PORTAL_SELECTED_TRANSPARENCY = 0.12
+local NEXUS_PAD_IDLE_TRANSPARENCY = 0.34
+local NEXUS_PAD_SELECTED_TRANSPARENCY = 0.08
+
+local function nexusRound(value: number): number
+	return math.floor(value * 1000 + 0.5) / 1000
+end
+
+-- 중심 기준 극좌표(각도: 북쪽(-Z)에서 시계 방향 +) → 월드 좌표
+local function nexusPolar(radius: number, angleDeg: number, y: number): Vec3
+	local rad = math.rad(angleDeg)
+	return {
+		X = nexusRound(NEXUS_CENTER_X + radius * math.sin(rad)),
+		Y = y,
+		Z = nexusRound(NEXUS_CENTER_Z - radius * math.cos(rad)),
+	}
+end
+
+-- 각도 α 위치의 접선 방향(또는 안쪽을 향하는 +Z 면)을 가리키는 회전 Y(도) — -α를 [-180, 180]으로 정규화
+local function nexusOutwardRotation(angleDeg: number): number
+	local rot = -angleDeg
+	while rot <= -180 do
+		rot += 360
+	end
+	while rot > 180 do
+		rot -= 360
+	end
+	return nexusRound(rot)
+end
+
+-- 각도 α 방향의 접선(t = (cos α, sin α))을 따라 offset만큼 옮긴 월드 좌표
+local function nexusShiftTangent(pos: Vec3, angleDeg: number, offset: number, y: number): Vec3
+	local rad = math.rad(angleDeg)
+	return {
+		X = nexusRound(pos.X + math.cos(rad) * offset),
+		Y = y,
+		Z = nexusRound(pos.Z + math.sin(rad) * offset),
+	}
+end
+
+type NexusPortalDef = {
+	ModeId: string,
+	Title: string,
+	Code: string,
+	Tagline: string,
+	Color: string,
+	Angle: number, -- 중심에서 본 방위(북 = 0° · 시계 방향 +)
+	TriggerRadius: number,
+	PadY: number,
+}
+
+local NEXUS_PORTAL_DEFS: { NexusPortalDef } = {
+	{ ModeId = "FFA", Title = "개인전", Code = "FFA", Tagline = "빠르게 전투를 시작하세요!", Color = "#38BDF8", Angle = -38, TriggerRadius = 4.0, PadY = 0 },
+	{ ModeId = "Duel", Title = "1대1", Code = "DUEL", Tagline = "실력으로 승부하세요!", Color = "#A78BFA", Angle = 0, TriggerRadius = 3.4, PadY = 0.5 },
+	{ ModeId = "Duo", Title = "2대2", Code = "DUO", Tagline = "팀원과 함께 승리를!", Color = "#34D399", Angle = 38, TriggerRadius = 4.0, PadY = 0 },
+	{ ModeId = "Practice", Title = "연습장", Code = "PRACTICE", Tagline = "무기·이동 자유 연습", Color = "#F59E0B", Angle = 90, TriggerRadius = 3.8, PadY = 0 },
+}
+
+local nexusPortals: { LobbyPortalSpec } = {}
+for _, def in NEXUS_PORTAL_DEFS do
+	table.insert(nexusPortals, {
+		ModeId = def.ModeId,
+		Title = def.Title,
+		Code = def.Code,
+		Tagline = def.Tagline,
+		Color = def.Color,
+		PadPosition = nexusPolar(NEXUS_PORTAL_RADIUS, def.Angle, def.PadY),
+		TriggerRadius = def.TriggerRadius,
+		TriggerHeight = 6,
+	})
+end
+
+local nexusParts: { LobbyStagePart } = {}
+
+local function addNexusPart(spec: LobbyStagePart)
+	table.insert(nexusParts, spec)
+end
+
+-- ── 1) 원형 아트리움 껍데기: 펄 원형 바닥 + 12각 화이트 외벽 + 유리 스카이라이트 + 화이트 리브 6 + 네온 트림 4 + 화이트 기둥 4 ──
+addNexusPart({
+	Name = "Hub_Floor",
+	Role = "Floor",
+	Shape = "Cylinder",
+	Size = { X = 2, Y = NEXUS_RADIUS * 2, Z = NEXUS_RADIUS * 2 },
+	Position = { X = NEXUS_CENTER_X, Y = -1, Z = NEXUS_CENTER_Z },
+	Color = "#E2E8F0",
+	Material = "SmoothPlastic",
+})
+
+for index = 1, NEXUS_WALL_SEGMENTS do
+	local angle = (index - 1) * (360 / NEXUS_WALL_SEGMENTS)
+	addNexusPart({
+		Name = string.format("Hub_Wall_%02d", index),
+		Role = "Wall",
+		Shape = "Block",
+		Size = { X = 31.6, Y = NEXUS_WALL_HEIGHT, Z = 2 },
+		Position = nexusPolar(NEXUS_WALL_RADIUS, angle, NEXUS_WALL_HEIGHT / 2),
+		Color = "#F8FAFC",
+		Material = "SmoothPlastic",
+		Rotation = { X = 0, Y = nexusOutwardRotation(angle), Z = 0 },
+	})
+end
+
+addNexusPart({
+	Name = "Nexus_Skylight",
+	Role = "Skylight",
+	Shape = "Cylinder",
+	Size = { X = 0.8, Y = 112, Z = 112 },
+	Position = { X = NEXUS_CENTER_X, Y = 29.4, Z = NEXUS_CENTER_Z },
+	Color = "#BAE6FD",
+	Material = "Glass",
+	Transparency = 0.45,
+})
+
+addNexusPart({ Name = "Nexus_Rib_X_North", Role = "Ceiling", Shape = "Block", Size = { X = 98, Y = 0.8, Z = 1.2 }, Position = { X = 0, Y = 28.6, Z = -194 }, Color = "#F8FAFC", Material = "SmoothPlastic" })
+addNexusPart({ Name = "Nexus_Rib_X_Mid", Role = "Ceiling", Shape = "Block", Size = { X = 110, Y = 0.8, Z = 1.2 }, Position = { X = 0, Y = 28.6, Z = -170 }, Color = "#F8FAFC", Material = "SmoothPlastic" })
+addNexusPart({ Name = "Nexus_Rib_X_South", Role = "Ceiling", Shape = "Block", Size = { X = 98, Y = 0.8, Z = 1.2 }, Position = { X = 0, Y = 28.6, Z = -146 }, Color = "#F8FAFC", Material = "SmoothPlastic" })
+addNexusPart({ Name = "Nexus_Rib_Z_West", Role = "Ceiling", Shape = "Block", Size = { X = 1.2, Y = 0.8, Z = 98 }, Position = { X = -24, Y = 28.6, Z = -170 }, Color = "#F8FAFC", Material = "SmoothPlastic" })
+addNexusPart({ Name = "Nexus_Rib_Z_Mid", Role = "Ceiling", Shape = "Block", Size = { X = 1.2, Y = 0.8, Z = 110 }, Position = { X = 0, Y = 28.6, Z = -170 }, Color = "#F8FAFC", Material = "SmoothPlastic" })
+addNexusPart({ Name = "Nexus_Rib_Z_East", Role = "Ceiling", Shape = "Block", Size = { X = 1.2, Y = 0.8, Z = 98 }, Position = { X = 24, Y = 28.6, Z = -170 }, Color = "#F8FAFC", Material = "SmoothPlastic" })
+
+local NEXUS_TRIM_DEFS = {
+	{ Name = "Nexus_Trim_NE", Angle = 45, Color = "#38BDF8" },
+	{ Name = "Nexus_Trim_SE", Angle = 135, Color = "#22D3EE" },
+	{ Name = "Nexus_Trim_SW", Angle = -135, Color = "#38BDF8" },
+	{ Name = "Nexus_Trim_NW", Angle = -45, Color = "#22D3EE" },
+}
+for _, trim in NEXUS_TRIM_DEFS do
+	addNexusPart({
+		Name = trim.Name,
+		Role = "Trim",
+		Shape = "Block",
+		Size = { X = 0.7, Y = 22, Z = 0.3 },
+		Position = nexusPolar(NEXUS_WALL_RADIUS - 1.15, trim.Angle, 13.0),
+		Color = trim.Color,
+		Material = "Neon",
+		Transparency = 0.15,
+		Rotation = { X = 0, Y = nexusOutwardRotation(trim.Angle), Z = 0 },
+	})
+end
+
+local NEXUS_PILLAR_ANGLES = { -64, 64, -116, 116 }
+for index, angle in NEXUS_PILLAR_ANGLES do
+	addNexusPart({
+		Name = "Nexus_Pillar_" .. tostring(index),
+		Role = "Pillar",
+		Shape = "Block",
+		Size = { X = 1.8, Y = NEXUS_WALL_HEIGHT, Z = 1.8 },
+		Position = nexusPolar(NEXUS_PILLAR_RADIUS, angle, NEXUS_WALL_HEIGHT / 2),
+		Color = "#F8FAFC",
+		Material = "SmoothPlastic",
+		Rotation = { X = 0, Y = nexusOutwardRotation(angle), Z = 0 },
+	})
+end
+
+-- ── 2) 중앙 에너지 코어 + 떠 있는 PULSE 로고 ──
+addNexusPart({ Name = "Core_Base", Role = "CoreBase", Shape = "Cylinder", Size = { X = 0.8, Y = 16, Z = 16 }, Position = { X = 0, Y = 0.4, Z = -170 }, Color = "#F8FAFC", Material = "Metal" })
+addNexusPart({ Name = "Core_GlowBase", Role = "CoreGlow", Shape = "Cylinder", Size = { X = 0.12, Y = 13.6, Z = 13.6 }, Position = { X = 0, Y = 0.86, Z = -170 }, Color = "#22D3EE", Material = "Neon", Transparency = 0.3 })
+addNexusPart({ Name = "Core_Column", Role = "Core", Shape = "Cylinder", Size = { X = 20, Y = 4.2, Z = 4.2 }, Position = { X = 0, Y = 11, Z = -170 }, Color = "#38BDF8", Material = "Neon", Transparency = 0.45 })
+addNexusPart({ Name = "Core_InnerColumn", Role = "Core", Shape = "Cylinder", Size = { X = 21.5, Y = 2.2, Z = 2.2 }, Position = { X = 0, Y = 11.35, Z = -170 }, Color = "#67E8F9", Material = "Neon", Transparency = 0.05 })
+addNexusPart({ Name = "Core_Ring_A", Role = "CoreRing", Shape = "Cylinder", Size = { X = 0.3, Y = 12, Z = 12 }, Position = { X = 0, Y = 8.6, Z = -170 }, Color = "#22D3EE", Material = "Neon", Transparency = 0.55, Rotation = { X = 18, Y = 0, Z = 12 } })
+addNexusPart({ Name = "Core_Ring_B", Role = "CoreRing", Shape = "Cylinder", Size = { X = 0.3, Y = 15, Z = 15 }, Position = { X = 0, Y = 14.8, Z = -170 }, Color = "#38BDF8", Material = "Neon", Transparency = 0.6, Rotation = { X = -14, Y = 20, Z = -16 } })
+addNexusPart({ Name = "Sign_Pulse", Role = "Sign", Shape = "Block", Size = { X = 20, Y = 4.6, Z = 0.7 }, Position = { X = 0, Y = 24.3, Z = -170 }, Color = "#F8FAFC", Material = "SmoothPlastic", Surface = "Pulse" })
+addNexusPart({ Name = "Sign_PulseGlow", Role = "Sign", Shape = "Block", Size = { X = 16, Y = 0.4, Z = 0.3 }, Position = { X = 0, Y = 21.7, Z = -169.6 }, Color = "#22D3EE", Material = "Neon", Transparency = 0.1 })
+
+-- ── 3) 바닥 동심원 인레이 3겹 (바깥 링 → 안쪽 링 순서로 높이를 올려 링 모양을 만듦: 발광 링 + 바닥색 덮개 원판) ──
+addNexusPart({ Name = "Inlay_RingFar", Role = "Inlay", Shape = "Cylinder", Size = { X = 0.03, Y = 108, Z = 108 }, Position = { X = 0, Y = 0.035, Z = -170 }, Color = "#7DD3FC", Material = "Neon", Transparency = 0.45 })
+addNexusPart({ Name = "Inlay_CoverFar", Role = "Inlay", Shape = "Cylinder", Size = { X = 0.03, Y = 102.4, Z = 102.4 }, Position = { X = 0, Y = 0.065, Z = -170 }, Color = "#E2E8F0", Material = "SmoothPlastic" })
+addNexusPart({ Name = "Inlay_RingMid", Role = "Inlay", Shape = "Cylinder", Size = { X = 0.03, Y = 68, Z = 68 }, Position = { X = 0, Y = 0.095, Z = -170 }, Color = "#38BDF8", Material = "Neon", Transparency = 0.4 })
+addNexusPart({ Name = "Inlay_CoverMid", Role = "Inlay", Shape = "Cylinder", Size = { X = 0.03, Y = 62.4, Z = 62.4 }, Position = { X = 0, Y = 0.125, Z = -170 }, Color = "#E2E8F0", Material = "SmoothPlastic" })
+addNexusPart({ Name = "Inlay_RingNear", Role = "Inlay", Shape = "Cylinder", Size = { X = 0.03, Y = 26, Z = 26 }, Position = { X = 0, Y = 0.155, Z = -170 }, Color = "#22D3EE", Material = "Neon", Transparency = 0.35 })
+addNexusPart({ Name = "Inlay_CoverNear", Role = "Inlay", Shape = "Cylinder", Size = { X = 0.03, Y = 20.4, Z = 20.4 }, Position = { X = 0, Y = 0.185, Z = -170 }, Color = "#E2E8F0", Material = "SmoothPlastic" })
+
+-- ── 4) 코어에서 6방향(FFA · 1대1 · 2대2 · 연습장 · 전시 · 스폰)으로 뻗는 청록/블루 발광 스트립 ──
+--   긴 축은 Z(Size.Z = 길이), 회전 Y = 180 - α 이면 +Z 축이 바깥(터미널) 방향을 가리킵니다.
+local function addNexusSpoke(name: string, angleDeg: number, innerRadius: number, outerRadius: number, color: string)
+	local midRadius = (innerRadius + outerRadius) / 2
+	local length = outerRadius - innerRadius
+	local rot = 180 - angleDeg
+	while rot <= -180 do
+		rot += 360
+	end
+	while rot > 180 do
+		rot -= 360
+	end
+	addNexusPart({
+		Name = name,
+		Role = "Decor",
+		Shape = "Block",
+		Size = { X = 0.5, Y = 0.08, Z = nexusRound(length) },
+		Position = nexusPolar(midRadius, angleDeg, 0.24),
+		Color = color,
+		Material = "Neon",
+		Transparency = 0.25,
+		Rotation = { X = 0, Y = nexusRound(rot), Z = 0 },
+	})
+end
+
+addNexusSpoke("Decor_Spoke_FFA", -38, 13, 34, "#38BDF8")
+addNexusSpoke("Decor_Spoke_Duel", 0, 13, 32.5, "#22D3EE")
+addNexusSpoke("Decor_Spoke_Duo", 38, 13, 34, "#38BDF8")
+addNexusSpoke("Decor_Spoke_Practice", 90, 13, 34, "#22D3EE")
+addNexusSpoke("Decor_Spoke_Display", -90, 13, 29.5, "#38BDF8")
+addNexusSpoke("Decor_Spoke_Spawn", 180, 13, 17.2, "#22D3EE")
+
+-- 각 터미널 앞 이동 안내 화살표(V자 두 막대) — 터미널 방향(바깥)을 가리킵니다.
+local function addNexusChevron(prefix: string, angleDeg: number, tipRadius: number)
+	local tipX = NEXUS_CENTER_X + math.sin(math.rad(angleDeg)) * tipRadius
+	local tipZ = NEXUS_CENTER_Z - math.cos(math.rad(angleDeg)) * tipRadius
+	local legLength = 3.0
+	local offsets = { 40, -40 }
+	for index, offset in offsets do
+		local legRad = math.rad(angleDeg + 180 + offset)
+		local lx = math.sin(legRad)
+		local lz = -math.cos(legRad)
+		local rotY = math.deg(math.atan2(-lz, lx))
+		addNexusPart({
+			Name = prefix .. "_" .. tostring(index),
+			Role = "Decor",
+			Shape = "Block",
+			Size = { X = legLength, Y = 0.06, Z = 0.5 },
+			Position = {
+				X = nexusRound(tipX + lx * legLength * 0.5),
+				Y = 0.31,
+				Z = nexusRound(tipZ + lz * legLength * 0.5),
+			},
+			Color = "#22D3EE",
+			Material = "Neon",
+			Transparency = 0.2,
+			Rotation = { X = 0, Y = nexusRound(rotY), Z = 0 },
+		})
+	end
+end
+
+addNexusChevron("Decor_Arrow_FFA", -38, 32.6)
+addNexusChevron("Decor_Arrow_Duel", 0, 31.4)
+addNexusChevron("Decor_Arrow_Duo", 38, 32.6)
+addNexusChevron("Decor_Arrow_Practice", 90, 32.6)
+
+-- ── 5) 남쪽 스폰 공간: 펄 원판 + 청록 림 (중심 상대 Z = 26 → 월드 Z = -144) ──
+addNexusPart({ Name = "Decor_SpawnRim", Role = "Decor", Shape = "Cylinder", Size = { X = 0.06, Y = 17.2, Z = 17.2 }, Position = { X = 0, Y = 0.14, Z = -144 }, Color = "#22D3EE", Material = "Neon", Transparency = 0.3 })
+addNexusPart({ Name = "Inlay_SpawnPad", Role = "Inlay", Shape = "Cylinder", Size = { X = 0.06, Y = 15.2, Z = 15.2 }, Position = { X = 0, Y = 0.18, Z = -144 }, Color = "#F8FAFC", Material = "SmoothPlastic" })
+
+-- ── 6) 4모드 독립 홀로그램 키오스크: 발판(PortalPad) + 발광 패널(PortalGlow) + 흰 구조물(Portal) + 안내판(PortalSign) ──
+for _, def in NEXUS_PORTAL_DEFS do
+	local angle = def.Angle
+	local rotY = nexusOutwardRotation(angle)
+	local kiosk = nexusPolar(NEXUS_PORTAL_RADIUS + NEXUS_KIOSK_OFFSET, angle, 0)
+	local pad = nexusPolar(NEXUS_PORTAL_RADIUS, angle, def.PadY)
+	local padDiameter = nexusRound(def.TriggerRadius * 2)
+	addNexusPart({
+		Name = "PortalPad_" .. def.ModeId,
+		Role = "PortalPad",
+		Shape = "Cylinder",
+		Size = { X = 0.16, Y = padDiameter, Z = padDiameter },
+		Position = { X = pad.X, Y = nexusRound(def.PadY + 0.09), Z = pad.Z },
+		Color = def.Color,
+		Material = "Neon",
+		Transparency = NEXUS_PAD_IDLE_TRANSPARENCY,
+		PortalMode = def.ModeId,
+	})
+	if def.ModeId == "Practice" then
+		-- 연습장 입구: 원형 아트리움 동쪽(90°)의 발광 아치 게이트 (흰 기둥 2 + 상단보 + 주황 발광문 + 안내판)
+		addNexusPart({ Name = "Portal_Practice_PostA", Role = "Portal", Shape = "Block", Size = { X = 0.9, Y = 8.6, Z = 0.9 }, Position = nexusShiftTangent(kiosk, angle, 4.7, 4.3), Color = "#F8FAFC", Material = "SmoothPlastic", Rotation = { X = 0, Y = rotY, Z = 0 } })
+		addNexusPart({ Name = "Portal_Practice_PostB", Role = "Portal", Shape = "Block", Size = { X = 0.9, Y = 8.6, Z = 0.9 }, Position = nexusShiftTangent(kiosk, angle, -4.7, 4.3), Color = "#F8FAFC", Material = "SmoothPlastic", Rotation = { X = 0, Y = rotY, Z = 0 } })
+		addNexusPart({ Name = "Portal_Practice_Top", Role = "Portal", Shape = "Block", Size = { X = 10.3, Y = 0.9, Z = 1.0 }, Position = { X = kiosk.X, Y = 8.75, Z = kiosk.Z }, Color = "#E2E8F0", Material = "Metal", Rotation = { X = 0, Y = rotY, Z = 0 } })
+		addNexusPart({ Name = "PortalGlow_Practice", Role = "PortalGlow", Shape = "Block", Size = { X = 8.2, Y = 6.4, Z = 0.3 }, Position = { X = kiosk.X, Y = 4.35, Z = kiosk.Z }, Color = def.Color, Material = "Neon", Transparency = NEXUS_PORTAL_IDLE_TRANSPARENCY, Rotation = { X = 0, Y = rotY, Z = 0 }, PortalMode = def.ModeId })
+		addNexusPart({ Name = "PortalSign_Practice", Role = "PortalSign", Shape = "Block", Size = { X = 8.8, Y = 2.3, Z = 0.3 }, Position = { X = kiosk.X, Y = 10.8, Z = kiosk.Z }, Color = "#F8FAFC", Material = "SmoothPlastic", Rotation = { X = 0, Y = rotY, Z = 0 }, PortalMode = def.ModeId, Surface = "PortalSign" })
+	else
+		-- 독립 홀로그램 키오스크: 흰 받침 + 네온 홀로그램 패널 + 흰 캡 + 머리 위 흰 안내판
+		addNexusPart({ Name = "Portal_" .. def.ModeId .. "_Base", Role = "Portal", Shape = "Block", Size = { X = 9.8, Y = 1.0, Z = 1.8 }, Position = { X = kiosk.X, Y = 0.5, Z = kiosk.Z }, Color = "#F8FAFC", Material = "SmoothPlastic", Rotation = { X = 0, Y = rotY, Z = 0 } })
+		addNexusPart({ Name = "PortalGlow_" .. def.ModeId, Role = "PortalGlow", Shape = "Block", Size = { X = 8.4, Y = 6.0, Z = 0.3 }, Position = { X = kiosk.X, Y = 4.1, Z = kiosk.Z }, Color = def.Color, Material = "Neon", Transparency = NEXUS_PORTAL_IDLE_TRANSPARENCY, Rotation = { X = 0, Y = rotY, Z = 0 }, PortalMode = def.ModeId })
+		addNexusPart({ Name = "Portal_" .. def.ModeId .. "_Cap", Role = "Portal", Shape = "Block", Size = { X = 9.8, Y = 0.7, Z = 1.4 }, Position = { X = kiosk.X, Y = 7.5, Z = kiosk.Z }, Color = "#E2E8F0", Material = "Metal", Rotation = { X = 0, Y = rotY, Z = 0 } })
+		addNexusPart({ Name = "PortalSign_" .. def.ModeId, Role = "PortalSign", Shape = "Block", Size = { X = 8.8, Y = 2.3, Z = 0.3 }, Position = { X = kiosk.X, Y = 9.9, Z = kiosk.Z }, Color = "#F8FAFC", Material = "SmoothPlastic", Rotation = { X = 0, Y = rotY, Z = 0 }, PortalMode = def.ModeId, Surface = "PortalSign" })
+	end
+end
+
+-- 1대1 단상 (윗면 Y = 0.5 — Duel 발판이 그 위에 있음)
+addNexusPart({ Name = "Terminal_Duel_Platform", Role = "Platform", Shape = "Cylinder", Size = { X = 0.5, Y = 10, Z = 10 }, Position = { X = 0, Y = 0.25, Z = -208 }, Color = "#F8FAFC", Material = "Metal" })
+
+-- ── 7) 전시 구역(서쪽): 무기 3종 = 흰 페데스탈 + 투명 유리 진열 케이스(후면·상단 Glass) + 조형물 + 흰 이름표 (구매·스킨·가격·장착 없음) ──
+addNexusPart({ Name = "Pedestal_BLASTER", Role = "Pedestal", Shape = "Cylinder", Size = { X = 1.2, Y = 3, Z = 3 }, Position = { X = -44, Y = 0.6, Z = -194 }, Color = "#F8FAFC", Material = "Metal" })
+addNexusPart({ Name = "PedestalGlow_BLASTER", Role = "PedestalGlow", Shape = "Cylinder", Size = { X = 0.08, Y = 3.5, Z = 3.5 }, Position = { X = -44, Y = 1.24, Z = -194 }, Color = "#22D3EE", Material = "Neon", Transparency = 0.25, WeaponId = "BLASTER" })
+addNexusPart({ Name = "Case_BLASTER_Back", Role = "Case", Shape = "Block", Size = { X = 0.15, Y = 5.2, Z = 5.0 }, Position = { X = -45.95, Y = 3.8, Z = -194 }, Color = "#BAE6FD", Material = "Glass", Transparency = 0.6, WeaponId = "BLASTER" })
+addNexusPart({ Name = "Case_BLASTER_Top", Role = "Case", Shape = "Block", Size = { X = 3.95, Y = 0.15, Z = 5.0 }, Position = { X = -44, Y = 6.48, Z = -194 }, Color = "#BAE6FD", Material = "Glass", Transparency = 0.6, WeaponId = "BLASTER" })
+addNexusPart({ Name = "Weapon_BLASTER_Body", Role = "Weapon", Shape = "Block", Size = { X = 0.7, Y = 0.9, Z = 2.2 }, Position = { X = -44, Y = 2.7, Z = -194 }, Color = "#22D3EE", Material = "SmoothPlastic", WeaponId = "BLASTER" })
+addNexusPart({ Name = "Weapon_BLASTER_Barrel", Role = "Weapon", Shape = "Block", Size = { X = 0.35, Y = 0.35, Z = 1.4 }, Position = { X = -44, Y = 2.85, Z = -195.6 }, Color = "#38BDF8", Material = "SmoothPlastic", WeaponId = "BLASTER" })
+addNexusPart({ Name = "Weapon_BLASTER_Grip", Role = "Weapon", Shape = "Block", Size = { X = 0.5, Y = 1.1, Z = 0.6 }, Position = { X = -44, Y = 1.95, Z = -193.3 }, Color = "#0EA5E9", Material = "SmoothPlastic", WeaponId = "BLASTER" })
+addNexusPart({ Name = "WeaponSign_BLASTER", Role = "WeaponSign", Shape = "Block", Size = { X = 4.2, Y = 1.4, Z = 0.2 }, Position = { X = -41.9, Y = 0.9, Z = -194 }, Color = "#F8FAFC", Material = "SmoothPlastic", Rotation = { X = 0, Y = 90, Z = 0 }, Surface = "Label", WeaponId = "BLASTER", Label = "BLASTER", Sublabel = "블래스터 · 균형형", AccentColor = "#22D3EE" })
+
+addNexusPart({ Name = "Pedestal_RAPID", Role = "Pedestal", Shape = "Cylinder", Size = { X = 1.2, Y = 3, Z = 3 }, Position = { X = -44, Y = 0.6, Z = -170 }, Color = "#F8FAFC", Material = "Metal" })
+addNexusPart({ Name = "PedestalGlow_RAPID", Role = "PedestalGlow", Shape = "Cylinder", Size = { X = 0.08, Y = 3.5, Z = 3.5 }, Position = { X = -44, Y = 1.24, Z = -170 }, Color = "#38BDF8", Material = "Neon", Transparency = 0.25, WeaponId = "RAPID" })
+addNexusPart({ Name = "Case_RAPID_Back", Role = "Case", Shape = "Block", Size = { X = 0.15, Y = 5.2, Z = 5.0 }, Position = { X = -45.95, Y = 3.8, Z = -170 }, Color = "#BAE6FD", Material = "Glass", Transparency = 0.6, WeaponId = "RAPID" })
+addNexusPart({ Name = "Case_RAPID_Top", Role = "Case", Shape = "Block", Size = { X = 3.95, Y = 0.15, Z = 5.0 }, Position = { X = -44, Y = 6.48, Z = -170 }, Color = "#BAE6FD", Material = "Glass", Transparency = 0.6, WeaponId = "RAPID" })
+addNexusPart({ Name = "Weapon_RAPID_Body", Role = "Weapon", Shape = "Block", Size = { X = 0.7, Y = 0.8, Z = 1.9 }, Position = { X = -44, Y = 2.7, Z = -170 }, Color = "#38BDF8", Material = "SmoothPlastic", WeaponId = "RAPID" })
+addNexusPart({ Name = "Weapon_RAPID_BarrelTop", Role = "Weapon", Shape = "Block", Size = { X = 0.3, Y = 0.3, Z = 1.4 }, Position = { X = -44, Y = 2.95, Z = -171.4 }, Color = "#F8FAFC", Material = "SmoothPlastic", WeaponId = "RAPID" })
+addNexusPart({ Name = "Weapon_RAPID_BarrelBottom", Role = "Weapon", Shape = "Block", Size = { X = 0.3, Y = 0.3, Z = 1.4 }, Position = { X = -44, Y = 2.55, Z = -171.4 }, Color = "#E2E8F0", Material = "SmoothPlastic", WeaponId = "RAPID" })
+addNexusPart({ Name = "Weapon_RAPID_Grip", Role = "Weapon", Shape = "Block", Size = { X = 0.5, Y = 1.0, Z = 0.5 }, Position = { X = -44, Y = 2.0, Z = -169.4 }, Color = "#F8FAFC", Material = "SmoothPlastic", WeaponId = "RAPID" })
+addNexusPart({ Name = "WeaponSign_RAPID", Role = "WeaponSign", Shape = "Block", Size = { X = 4.2, Y = 1.4, Z = 0.2 }, Position = { X = -41.9, Y = 0.9, Z = -170 }, Color = "#F8FAFC", Material = "SmoothPlastic", Rotation = { X = 0, Y = 90, Z = 0 }, Surface = "Label", WeaponId = "RAPID", Label = "RAPID", Sublabel = "래피드 · 근접 연사형", AccentColor = "#38BDF8" })
+
+addNexusPart({ Name = "Pedestal_CHARGER", Role = "Pedestal", Shape = "Cylinder", Size = { X = 1.2, Y = 3, Z = 3 }, Position = { X = -44, Y = 0.6, Z = -146 }, Color = "#F8FAFC", Material = "Metal" })
+addNexusPart({ Name = "PedestalGlow_CHARGER", Role = "PedestalGlow", Shape = "Cylinder", Size = { X = 0.08, Y = 3.5, Z = 3.5 }, Position = { X = -44, Y = 1.24, Z = -146 }, Color = "#A78BFA", Material = "Neon", Transparency = 0.25, WeaponId = "CHARGER" })
+addNexusPart({ Name = "Case_CHARGER_Back", Role = "Case", Shape = "Block", Size = { X = 0.15, Y = 5.2, Z = 5.0 }, Position = { X = -45.95, Y = 3.8, Z = -146 }, Color = "#BAE6FD", Material = "Glass", Transparency = 0.6, WeaponId = "CHARGER" })
+addNexusPart({ Name = "Case_CHARGER_Top", Role = "Case", Shape = "Block", Size = { X = 3.95, Y = 0.15, Z = 5.0 }, Position = { X = -44, Y = 6.48, Z = -146 }, Color = "#BAE6FD", Material = "Glass", Transparency = 0.6, WeaponId = "CHARGER" })
+addNexusPart({ Name = "Weapon_CHARGER_Body", Role = "Weapon", Shape = "Block", Size = { X = 0.6, Y = 0.8, Z = 2.2 }, Position = { X = -44, Y = 2.7, Z = -146 }, Color = "#A78BFA", Material = "SmoothPlastic", WeaponId = "CHARGER" })
+addNexusPart({ Name = "Weapon_CHARGER_Barrel", Role = "Weapon", Shape = "Block", Size = { X = 0.3, Y = 0.3, Z = 2.0 }, Position = { X = -44, Y = 2.8, Z = -147.3 }, Color = "#22D3EE", Material = "Neon", WeaponId = "CHARGER" })
+addNexusPart({ Name = "Weapon_CHARGER_Scope", Role = "Weapon", Shape = "Block", Size = { X = 0.35, Y = 0.35, Z = 1.2 }, Position = { X = -44, Y = 3.4, Z = -145.8 }, Color = "#C4B5FD", Material = "SmoothPlastic", WeaponId = "CHARGER" })
+addNexusPart({ Name = "Weapon_CHARGER_Grip", Role = "Weapon", Shape = "Block", Size = { X = 0.5, Y = 1.1, Z = 0.5 }, Position = { X = -44, Y = 1.95, Z = -145.3 }, Color = "#22D3EE", Material = "SmoothPlastic", WeaponId = "CHARGER" })
+addNexusPart({ Name = "WeaponSign_CHARGER", Role = "WeaponSign", Shape = "Block", Size = { X = 4.2, Y = 1.4, Z = 0.2 }, Position = { X = -41.9, Y = 0.9, Z = -146 }, Color = "#F8FAFC", Material = "SmoothPlastic", Rotation = { X = 0, Y = 90, Z = 0 }, Surface = "Label", WeaponId = "CHARGER", Label = "CHARGER", Sublabel = "차저 · 고위력 저격형", AccentColor = "#A78BFA" })
+
+-- ── 8) 캐릭터 전시: 흰 원형 스테이지 + 하늘빛 링 조명(할로) + 흰 이름표 ──
+addNexusPart({ Name = "Stage_Platform", Role = "Stage", Shape = "Cylinder", Size = { X = 0.5, Y = 8, Z = 8 }, Position = { X = -34, Y = 0.25, Z = -170 }, Color = "#F8FAFC", Material = "Metal" })
+addNexusPart({ Name = "Stage_GlowRim", Role = "StageFrame", Shape = "Cylinder", Size = { X = 0.08, Y = 9.4, Z = 9.4 }, Position = { X = -34, Y = 0.55, Z = -170 }, Color = "#38BDF8", Material = "Neon", Transparency = 0.3 })
+addNexusPart({ Name = "Stage_Halo", Role = "StageFrame", Shape = "Cylinder", Size = { X = 0.2, Y = 11, Z = 11 }, Position = { X = -39.4, Y = 5.6, Z = -170 }, Color = "#38BDF8", Material = "Neon", Transparency = 0.4, Rotation = { X = 0, Y = 0, Z = -90 } })
+addNexusPart({ Name = "Stage_HaloCore", Role = "StageFrame", Shape = "Cylinder", Size = { X = 0.15, Y = 9.4, Z = 9.4 }, Position = { X = -39.25, Y = 5.6, Z = -170 }, Color = "#F0F9FF", Material = "SmoothPlastic", Rotation = { X = 0, Y = 0, Z = -90 } })
+addNexusPart({ Name = "Stage_Sign", Role = "StageFrame", Shape = "Block", Size = { X = 6.4, Y = 1.9, Z = 0.2 }, Position = { X = -38.85, Y = 10.9, Z = -170 }, Color = "#F8FAFC", Material = "SmoothPlastic", Rotation = { X = 0, Y = 90, Z = 0 }, Surface = "Label", Label = "캐릭터 전시", Sublabel = "링 조명 스테이지", AccentColor = "#38BDF8" })
+
+-- ── 9) 3D 현황판(남동쪽 · 스폰을 바라보는 -108° 회전): 흰 프레임·받침 + 짙은 남색 화면(글자 가독성용 · 데이터는 LobbyController가 기록) ──
+addNexusPart({ Name = "LobbyBoard_Stand", Role = "Board", Shape = "Block", Size = { X = 11.5, Y = 1.0, Z = 1.8 }, Position = { X = 34.24, Y = 0.5, Z = -138.88 }, Color = "#E2E8F0", Material = "Metal", Rotation = { X = 0, Y = -108, Z = 0 } })
+addNexusPart({ Name = "LobbyBoard_Frame", Role = "Board", Shape = "Block", Size = { X = 14.6, Y = 10.6, Z = 0.5 }, Position = { X = 34.24, Y = 6.4, Z = -138.88 }, Color = "#F8FAFC", Material = "SmoothPlastic", Rotation = { X = 0, Y = -108, Z = 0 } })
+addNexusPart({ Name = "LobbyBoard_Screen", Role = "Board", Shape = "Block", Size = { X = 13.6, Y = 9.6, Z = 0.2 }, Position = { X = 34.03, Y = 6.4, Z = -138.95 }, Color = "#0B1626", Material = "SmoothPlastic", Rotation = { X = 0, Y = -108, Z = 0 }, Surface = "Board" })
+
 local Lobby: LobbyConfig = {
-	Center = { X = 0, Y = 0, Z = -170 },
-	Size = { X = 104, Y = 30, Z = 84 },
-	-- 스폰 자리 8곳 (홀 중심 기준 상대 X/Z → 월드 Z = -170 + Z · Y = Center.Y + 4)
+	Center = { X = NEXUS_CENTER_X, Y = 0, Z = NEXUS_CENTER_Z },
+	Size = { X = 120, Y = 30, Z = 120 },
+	AtriumRadius = NEXUS_RADIUS,
+	AtriumSegments = NEXUS_WALL_SEGMENTS,
+	AtriumWallHeight = NEXUS_WALL_HEIGHT,
+	-- 스폰 자리 8곳 (아트리움 중심 기준 상대 X/Z → 월드 Z = -170 + Z · Y = Center.Y + 4) — 남쪽 스폰 원판 안
 	Spots = {
-		{ X = 0, Z = 20 },
-		{ X = -5, Z = 20 },
-		{ X = 5, Z = 20 },
-		{ X = -9, Z = 17 },
-		{ X = 9, Z = 17 },
-		{ X = -3, Z = 15 },
-		{ X = 3, Z = 15 },
-		{ X = 0, Z = 25 },
+		{ X = 0, Z = 26 },
+		{ X = -4, Z = 26 },
+		{ X = 4, Z = 26 },
+		{ X = -7, Z = 23.5 },
+		{ X = 7, Z = 23.5 },
+		{ X = -3, Z = 29 },
+		{ X = 3, Z = 29 },
+		{ X = 0, Z = 30.5 },
 	},
 	MaxStageParts = 130,
 	MaxLobbyStageParts = 130,
@@ -1113,15 +1463,15 @@ local Lobby: LobbyConfig = {
 	MaxPlayersDisplayed = 8,
 	PortalTriggerInterval = 0.2,
 	PortalSelectCooldown = 1.0,
-	PortalIdleTransparency = 0.62,
-	PortalSelectedTransparency = 0.3,
-	PadIdleTransparency = 0.28,
-	PadSelectedTransparency = 0.1,
-	PortalIdleLightBrightness = 0.9,
-	PortalSelectedLightBrightness = 2.6,
+	PortalIdleTransparency = NEXUS_PORTAL_IDLE_TRANSPARENCY,
+	PortalSelectedTransparency = NEXUS_PORTAL_SELECTED_TRANSPARENCY,
+	PadIdleTransparency = NEXUS_PAD_IDLE_TRANSPARENCY,
+	PadSelectedTransparency = NEXUS_PAD_SELECTED_TRANSPARENCY,
 	CoreLightColor = "#22D3EE",
-	CoreLightRange = 38,
-	CoreLightBrightness = 2.2,
+	CoreLightRange = 44,
+	CoreLightBrightness = 2.4,
+	SignTextColor = "#0369A1",
+	SignStrokeColor = "#38BDF8",
 	BoardTopCount = 5,
 	BoardTitle = "대기 현황",
 	BoardEmptyWaitingText = "대기 중인 플레이어 없음",
@@ -1134,165 +1484,18 @@ local Lobby: LobbyConfig = {
 		{ WeaponId = "RAPID", AccentColor = "#38BDF8" },
 		{ WeaponId = "CHARGER", AccentColor = "#A78BFA" },
 	},
-	Portals = {
-		{
-			ModeId = "FFA",
-			Title = "개인전",
-			Code = "FFA",
-			Tagline = "빠르게 전투를 시작하세요!",
-			Color = "#38BDF8",
-			PadPosition = { X = -26, Y = 0, Z = -200 },
-			TriggerRadius = 4.2,
-			TriggerHeight = 6,
-		},
-		{
-			ModeId = "Duel",
-			Title = "1대1",
-			Code = "DUEL",
-			Tagline = "실력으로 승부하세요!",
-			Color = "#A78BFA",
-			PadPosition = { X = 0, Y = 0.6, Z = -204 },
-			TriggerRadius = 4.0,
-			TriggerHeight = 6,
-		},
-		{
-			ModeId = "Duo",
-			Title = "2대2",
-			Code = "DUO",
-			Tagline = "팀원과 함께 승리를!",
-			Color = "#34D399",
-			PadPosition = { X = 26, Y = 0, Z = -200 },
-			TriggerRadius = 4.2,
-			TriggerHeight = 6,
-		},
-		{
-			ModeId = "Practice",
-			Title = "연습장",
-			Code = "PRACTICE",
-			Tagline = "무기·이동 자유 연습",
-			Color = "#F59E0B",
-			PadPosition = { X = 42, Y = 0, Z = -170 },
-			TriggerRadius = 4.0,
-			TriggerHeight = 6,
-		},
-	},
-	StageParts = {
-		{ Name = "Hub_Floor", Role = "Floor", Shape = "Block", Size = { X = 104, Y = 2, Z = 84 }, Position = { X = 0, Y = -1, Z = -170 }, Color = "#1E293B", Material = "Concrete" },
-		{ Name = "Hub_Wall_N", Role = "Wall", Shape = "Block", Size = { X = 104, Y = 28, Z = 2 }, Position = { X = 0, Y = 14, Z = -211 }, Color = "#0F172A", Material = "SmoothPlastic" },
-		{ Name = "Hub_Wall_S", Role = "Wall", Shape = "Block", Size = { X = 104, Y = 28, Z = 2 }, Position = { X = 0, Y = 14, Z = -129 }, Color = "#0F172A", Material = "SmoothPlastic" },
-		{ Name = "Hub_Wall_W", Role = "Wall", Shape = "Block", Size = { X = 2, Y = 28, Z = 80 }, Position = { X = -51, Y = 14, Z = -170 }, Color = "#0F172A", Material = "SmoothPlastic" },
-		{ Name = "Hub_Wall_E", Role = "Wall", Shape = "Block", Size = { X = 2, Y = 28, Z = 80 }, Position = { X = 51, Y = 14, Z = -170 }, Color = "#0F172A", Material = "SmoothPlastic" },
-		{ Name = "Tile_X1", Role = "Tile", Shape = "Block", Size = { X = 92, Y = 0.08, Z = 0.25 }, Position = { X = 0, Y = 0.04, Z = -196 }, Color = "#334155", Material = "SmoothPlastic", Transparency = 0.15 },
-		{ Name = "Tile_X2", Role = "Tile", Shape = "Block", Size = { X = 92, Y = 0.08, Z = 0.25 }, Position = { X = 0, Y = 0.04, Z = -170 }, Color = "#334155", Material = "SmoothPlastic", Transparency = 0.15 },
-		{ Name = "Tile_X3", Role = "Tile", Shape = "Block", Size = { X = 92, Y = 0.08, Z = 0.25 }, Position = { X = 0, Y = 0.04, Z = -144 }, Color = "#334155", Material = "SmoothPlastic", Transparency = 0.15 },
-		{ Name = "Tile_Z1", Role = "Tile", Shape = "Block", Size = { X = 0.25, Y = 0.08, Z = 76 }, Position = { X = -26, Y = 0.04, Z = -170 }, Color = "#334155", Material = "SmoothPlastic", Transparency = 0.15 },
-		{ Name = "Tile_Z2", Role = "Tile", Shape = "Block", Size = { X = 0.25, Y = 0.08, Z = 76 }, Position = { X = 0, Y = 0.04, Z = -170 }, Color = "#334155", Material = "SmoothPlastic", Transparency = 0.15 },
-		{ Name = "Tile_Z3", Role = "Tile", Shape = "Block", Size = { X = 0.25, Y = 0.08, Z = 76 }, Position = { X = 26, Y = 0.04, Z = -170 }, Color = "#334155", Material = "SmoothPlastic", Transparency = 0.15 },
-		{ Name = "Trim_N_Low", Role = "Trim", Shape = "Block", Size = { X = 98, Y = 0.4, Z = 0.2 }, Position = { X = 0, Y = 1.4, Z = -209.85 }, Color = "#38BDF8", Material = "Neon", Transparency = 0.15 },
-		{ Name = "Trim_S_Low", Role = "Trim", Shape = "Block", Size = { X = 98, Y = 0.4, Z = 0.2 }, Position = { X = 0, Y = 1.4, Z = -130.15 }, Color = "#22D3EE", Material = "Neon", Transparency = 0.15 },
-		{ Name = "Trim_W_Low", Role = "Trim", Shape = "Block", Size = { X = 0.2, Y = 0.4, Z = 78 }, Position = { X = -50.15, Y = 1.4, Z = -170 }, Color = "#22D3EE", Material = "Neon", Transparency = 0.15 },
-		{ Name = "Trim_E_Low", Role = "Trim", Shape = "Block", Size = { X = 0.2, Y = 0.4, Z = 78 }, Position = { X = 50.15, Y = 1.4, Z = -170 }, Color = "#38BDF8", Material = "Neon", Transparency = 0.15 },
-		{ Name = "Trim_N_High", Role = "Trim", Shape = "Block", Size = { X = 98, Y = 0.4, Z = 0.2 }, Position = { X = 0, Y = 27, Z = -209.85 }, Color = "#38BDF8", Material = "Neon", Transparency = 0.15 },
-		{ Name = "Trim_S_High", Role = "Trim", Shape = "Block", Size = { X = 98, Y = 0.4, Z = 0.2 }, Position = { X = 0, Y = 27, Z = -130.15 }, Color = "#22D3EE", Material = "Neon", Transparency = 0.15 },
-		{ Name = "Trim_W_High", Role = "Trim", Shape = "Block", Size = { X = 0.2, Y = 0.4, Z = 78 }, Position = { X = -50.15, Y = 27, Z = -170 }, Color = "#22D3EE", Material = "Neon", Transparency = 0.15 },
-		{ Name = "Trim_E_High", Role = "Trim", Shape = "Block", Size = { X = 0.2, Y = 0.4, Z = 78 }, Position = { X = 50.15, Y = 27, Z = -170 }, Color = "#38BDF8", Material = "Neon", Transparency = 0.15 },
-		{ Name = "Pillar_1", Role = "Pillar", Shape = "Block", Size = { X = 2, Y = 28, Z = 2 }, Position = { X = -45, Y = 14, Z = -207 }, Color = "#1E293B", Material = "Metal" },
-		{ Name = "Pillar_2", Role = "Pillar", Shape = "Block", Size = { X = 2, Y = 28, Z = 2 }, Position = { X = 45, Y = 14, Z = -207 }, Color = "#1E293B", Material = "Metal" },
-		{ Name = "Pillar_3", Role = "Pillar", Shape = "Block", Size = { X = 2, Y = 28, Z = 2 }, Position = { X = -45, Y = 14, Z = -133 }, Color = "#1E293B", Material = "Metal" },
-		{ Name = "Pillar_4", Role = "Pillar", Shape = "Block", Size = { X = 2, Y = 28, Z = 2 }, Position = { X = 45, Y = 14, Z = -133 }, Color = "#1E293B", Material = "Metal" },
-		{ Name = "Ceiling_Beam_N", Role = "Ceiling", Shape = "Block", Size = { X = 104, Y = 1.2, Z = 2.2 }, Position = { X = 0, Y = 28.6, Z = -211 }, Color = "#1E293B", Material = "SmoothPlastic" },
-		{ Name = "Ceiling_Beam_S", Role = "Ceiling", Shape = "Block", Size = { X = 104, Y = 1.2, Z = 2.2 }, Position = { X = 0, Y = 28.6, Z = -129 }, Color = "#1E293B", Material = "SmoothPlastic" },
-		{ Name = "Ceiling_Beam_W", Role = "Ceiling", Shape = "Block", Size = { X = 2.2, Y = 1.2, Z = 84 }, Position = { X = -51, Y = 28.6, Z = -170 }, Color = "#1E293B", Material = "SmoothPlastic" },
-		{ Name = "Ceiling_Beam_E", Role = "Ceiling", Shape = "Block", Size = { X = 2.2, Y = 1.2, Z = 84 }, Position = { X = 51, Y = 28.6, Z = -170 }, Color = "#1E293B", Material = "SmoothPlastic" },
-		{ Name = "Ceiling_Rib_1", Role = "Ceiling", Shape = "Block", Size = { X = 102, Y = 0.9, Z = 1.2 }, Position = { X = 0, Y = 29.2, Z = -200 }, Color = "#334155", Material = "SmoothPlastic" },
-		{ Name = "Ceiling_Rib_2", Role = "Ceiling", Shape = "Block", Size = { X = 102, Y = 0.9, Z = 1.2 }, Position = { X = 0, Y = 29.2, Z = -184 }, Color = "#334155", Material = "SmoothPlastic" },
-		{ Name = "Ceiling_Rib_3", Role = "Ceiling", Shape = "Block", Size = { X = 102, Y = 0.9, Z = 1.2 }, Position = { X = 0, Y = 29.2, Z = -156 }, Color = "#334155", Material = "SmoothPlastic" },
-		{ Name = "Ceiling_Rib_4", Role = "Ceiling", Shape = "Block", Size = { X = 102, Y = 0.9, Z = 1.2 }, Position = { X = 0, Y = 29.2, Z = -140 }, Color = "#334155", Material = "SmoothPlastic" },
-		{ Name = "Ceiling_LightRib_1", Role = "LightRib", Shape = "Block", Size = { X = 94, Y = 0.35, Z = 0.5 }, Position = { X = 0, Y = 28.55, Z = -200 }, Color = "#22D3EE", Material = "Neon", Transparency = 0.2 },
-		{ Name = "Ceiling_LightRib_2", Role = "LightRib", Shape = "Block", Size = { X = 94, Y = 0.35, Z = 0.5 }, Position = { X = 0, Y = 28.55, Z = -184 }, Color = "#38BDF8", Material = "Neon", Transparency = 0.2 },
-		{ Name = "Ceiling_LightRib_3", Role = "LightRib", Shape = "Block", Size = { X = 94, Y = 0.35, Z = 0.5 }, Position = { X = 0, Y = 28.55, Z = -156 }, Color = "#22D3EE", Material = "Neon", Transparency = 0.2 },
-		{ Name = "Ceiling_LightRib_4", Role = "LightRib", Shape = "Block", Size = { X = 94, Y = 0.35, Z = 0.5 }, Position = { X = 0, Y = 28.55, Z = -140 }, Color = "#38BDF8", Material = "Neon", Transparency = 0.2 },
-		{ Name = "Core_Base", Role = "CoreBase", Shape = "Cylinder", Size = { X = 0.6, Y = 18, Z = 18 }, Position = { X = 0, Y = 0.3, Z = -170 }, Color = "#334155", Material = "Metal" },
-		{ Name = "Core_GlowBase", Role = "CoreGlow", Shape = "Cylinder", Size = { X = 0.1, Y = 14, Z = 14 }, Position = { X = 0, Y = 0.67, Z = -170 }, Color = "#0EA5E9", Material = "Neon", Transparency = 0.25 },
-		{ Name = "Core_Column", Role = "Core", Shape = "Cylinder", Size = { X = 20, Y = 4.2, Z = 4.2 }, Position = { X = 0, Y = 10.8, Z = -170 }, Color = "#38BDF8", Material = "Neon", Transparency = 0.45 },
-		{ Name = "Core_InnerColumn", Role = "Core", Shape = "Cylinder", Size = { X = 21.5, Y = 2.2, Z = 2.2 }, Position = { X = 0, Y = 11.15, Z = -170 }, Color = "#67E8F9", Material = "Neon", Transparency = 0.05 },
-		{ Name = "Core_Ring_A", Role = "CoreRing", Shape = "Cylinder", Size = { X = 0.3, Y = 12, Z = 12 }, Position = { X = 0, Y = 8.6, Z = -170 }, Color = "#22D3EE", Material = "Neon", Transparency = 0.55, Rotation = { X = 18, Y = 0, Z = 12 } },
-		{ Name = "Core_Ring_B", Role = "CoreRing", Shape = "Cylinder", Size = { X = 0.3, Y = 15, Z = 15 }, Position = { X = 0, Y = 14.8, Z = -170 }, Color = "#38BDF8", Material = "Neon", Transparency = 0.6, Rotation = { X = -14, Y = 20, Z = -16 } },
-		{ Name = "Sign_Pulse", Role = "Sign", Shape = "Block", Size = { X = 20, Y = 4.6, Z = 0.7 }, Position = { X = 0, Y = 24.3, Z = -170 }, Color = "#0B1220", Material = "SmoothPlastic", Surface = "Pulse" },
-		{ Name = "Sign_PulseGlow", Role = "Sign", Shape = "Block", Size = { X = 16, Y = 0.4, Z = 0.3 }, Position = { X = 0, Y = 21.55, Z = -169.6 }, Color = "#22D3EE", Material = "Neon", Transparency = 0.1 },
-		{ Name = "Portal_FFA_Left", Role = "Portal", Shape = "Block", Size = { X = 1, Y = 9, Z = 1 }, Position = { X = -30.6, Y = 4.5, Z = -203.4 }, Color = "#1E293B", Material = "Metal" },
-		{ Name = "Portal_FFA_Right", Role = "Portal", Shape = "Block", Size = { X = 1, Y = 9, Z = 1 }, Position = { X = -21.4, Y = 4.5, Z = -203.4 }, Color = "#1E293B", Material = "Metal" },
-		{ Name = "Portal_FFA_Top", Role = "Portal", Shape = "Block", Size = { X = 10.4, Y = 1.1, Z = 1 }, Position = { X = -26, Y = 9.55, Z = -203.4 }, Color = "#1E293B", Material = "Metal" },
-		{ Name = "PortalGlow_FFA", Role = "PortalGlow", Shape = "Block", Size = { X = 8, Y = 7.4, Z = 0.35 }, Position = { X = -26, Y = 4.6, Z = -203.35 }, Color = "#38BDF8", Material = "Neon", Transparency = 0.62, PortalMode = "FFA" },
-		{ Name = "PortalPad_FFA", Role = "PortalPad", Shape = "Cylinder", Size = { X = 0.16, Y = 8.4, Z = 8.4 }, Position = { X = -26, Y = 0.09, Z = -200 }, Color = "#38BDF8", Material = "Neon", Transparency = 0.28, PortalMode = "FFA" },
-		{ Name = "PortalSign_FFA", Role = "PortalSign", Shape = "Block", Size = { X = 9.6, Y = 2.4, Z = 0.35 }, Position = { X = -26, Y = 11.55, Z = -203.05 }, Color = "#0F172A", Material = "SmoothPlastic", PortalMode = "FFA", Surface = "PortalSign" },
-		{ Name = "Portal_Duo_Left", Role = "Portal", Shape = "Block", Size = { X = 1, Y = 9, Z = 1 }, Position = { X = 21.4, Y = 4.5, Z = -203.4 }, Color = "#1E293B", Material = "Metal" },
-		{ Name = "Portal_Duo_Right", Role = "Portal", Shape = "Block", Size = { X = 1, Y = 9, Z = 1 }, Position = { X = 30.6, Y = 4.5, Z = -203.4 }, Color = "#1E293B", Material = "Metal" },
-		{ Name = "Portal_Duo_Top", Role = "Portal", Shape = "Block", Size = { X = 10.4, Y = 1.1, Z = 1 }, Position = { X = 26, Y = 9.55, Z = -203.4 }, Color = "#1E293B", Material = "Metal" },
-		{ Name = "PortalGlow_Duo", Role = "PortalGlow", Shape = "Block", Size = { X = 8, Y = 7.4, Z = 0.35 }, Position = { X = 26, Y = 4.6, Z = -203.35 }, Color = "#34D399", Material = "Neon", Transparency = 0.62, PortalMode = "Duo" },
-		{ Name = "PortalPad_Duo", Role = "PortalPad", Shape = "Cylinder", Size = { X = 0.16, Y = 8.4, Z = 8.4 }, Position = { X = 26, Y = 0.09, Z = -200 }, Color = "#34D399", Material = "Neon", Transparency = 0.28, PortalMode = "Duo" },
-		{ Name = "PortalSign_Duo", Role = "PortalSign", Shape = "Block", Size = { X = 9.6, Y = 2.4, Z = 0.35 }, Position = { X = 26, Y = 11.55, Z = -203.05 }, Color = "#0F172A", Material = "SmoothPlastic", PortalMode = "Duo", Surface = "PortalSign" },
-		{ Name = "Terminal_Duel_Platform", Role = "Platform", Shape = "Block", Size = { X = 12, Y = 0.6, Z = 11 }, Position = { X = 0, Y = 0.3, Z = -204.5 }, Color = "#1E293B", Material = "Metal" },
-		{ Name = "Portal_Duel_Left", Role = "Portal", Shape = "Block", Size = { X = 1, Y = 9, Z = 1 }, Position = { X = -4.2, Y = 5.1, Z = -207.4 }, Color = "#1E293B", Material = "Metal" },
-		{ Name = "Portal_Duel_Right", Role = "Portal", Shape = "Block", Size = { X = 1, Y = 9, Z = 1 }, Position = { X = 4.2, Y = 5.1, Z = -207.4 }, Color = "#1E293B", Material = "Metal" },
-		{ Name = "Portal_Duel_Top", Role = "Portal", Shape = "Block", Size = { X = 9.6, Y = 1.1, Z = 1 }, Position = { X = 0, Y = 10.15, Z = -207.4 }, Color = "#1E293B", Material = "Metal" },
-		{ Name = "PortalGlow_Duel", Role = "PortalGlow", Shape = "Block", Size = { X = 7.2, Y = 7.4, Z = 0.35 }, Position = { X = 0, Y = 5.2, Z = -207.35 }, Color = "#A78BFA", Material = "Neon", Transparency = 0.62, PortalMode = "Duel" },
-		{ Name = "PortalPad_Duel", Role = "PortalPad", Shape = "Cylinder", Size = { X = 0.16, Y = 8, Z = 8 }, Position = { X = 0, Y = 0.69, Z = -204 }, Color = "#A78BFA", Material = "Neon", Transparency = 0.28, PortalMode = "Duel" },
-		{ Name = "PortalSign_Duel", Role = "PortalSign", Shape = "Block", Size = { X = 8.8, Y = 2.4, Z = 0.35 }, Position = { X = 0, Y = 12.15, Z = -207.05 }, Color = "#0F172A", Material = "SmoothPlastic", PortalMode = "Duel", Surface = "PortalSign" },
-		{ Name = "Portal_Practice_Left", Role = "Portal", Shape = "Block", Size = { X = 1, Y = 9, Z = 1 }, Position = { X = 47, Y = 4.5, Z = -174.4 }, Color = "#1E293B", Material = "Metal" },
-		{ Name = "Portal_Practice_Right", Role = "Portal", Shape = "Block", Size = { X = 1, Y = 9, Z = 1 }, Position = { X = 47, Y = 4.5, Z = -165.6 }, Color = "#1E293B", Material = "Metal" },
-		{ Name = "Portal_Practice_Top", Role = "Portal", Shape = "Block", Size = { X = 1, Y = 1.1, Z = 10.4 }, Position = { X = 47, Y = 9.55, Z = -170 }, Color = "#1E293B", Material = "Metal" },
-		{ Name = "PortalGlow_Practice", Role = "PortalGlow", Shape = "Block", Size = { X = 0.35, Y = 7.4, Z = 8 }, Position = { X = 46.95, Y = 4.6, Z = -170 }, Color = "#F59E0B", Material = "Neon", Transparency = 0.62, PortalMode = "Practice" },
-		{ Name = "PortalPad_Practice", Role = "PortalPad", Shape = "Cylinder", Size = { X = 0.16, Y = 8, Z = 8 }, Position = { X = 42, Y = 0.09, Z = -170 }, Color = "#F59E0B", Material = "Neon", Transparency = 0.28, PortalMode = "Practice" },
-		{ Name = "PortalSign_Practice", Role = "PortalSign", Shape = "Block", Size = { X = 9.6, Y = 2.4, Z = 0.35 }, Position = { X = 46.65, Y = 11.55, Z = -170 }, Color = "#0F172A", Material = "SmoothPlastic", Rotation = { X = 0, Y = -90, Z = 0 }, PortalMode = "Practice", Surface = "PortalSign" },
-		{ Name = "Stage_Platform", Role = "Stage", Shape = "Cylinder", Size = { X = 0.4, Y = 8, Z = 8 }, Position = { X = -34, Y = 0.2, Z = -170 }, Color = "#334155", Material = "Metal" },
-		{ Name = "Stage_GlowRim", Role = "StageFrame", Shape = "Cylinder", Size = { X = 0.1, Y = 9.2, Z = 9.2 }, Position = { X = -34, Y = 0.44, Z = -170 }, Color = "#38BDF8", Material = "Neon", Transparency = 0.3 },
-		{ Name = "Stage_Backdrop", Role = "StageFrame", Shape = "Block", Size = { X = 0.5, Y = 9, Z = 10 }, Position = { X = -40, Y = 4.5, Z = -170 }, Color = "#1E293B", Material = "SmoothPlastic" },
-		{ Name = "Stage_SpotArm", Role = "StageFrame", Shape = "Block", Size = { X = 11, Y = 0.35, Z = 0.35 }, Position = { X = -45, Y = 10, Z = -170 }, Color = "#334155", Material = "Metal" },
-		{ Name = "Stage_SpotHead", Role = "StageFrame", Shape = "Block", Size = { X = 0.5, Y = 0.5, Z = 3.2 }, Position = { X = -39.3, Y = 9.7, Z = -170 }, Color = "#22D3EE", Material = "Neon", Transparency = 0.15 },
-		{ Name = "Stage_Sign", Role = "StageFrame", Shape = "Block", Size = { X = 7, Y = 2.2, Z = 0.3 }, Position = { X = -39.55, Y = 7.2, Z = -170 }, Color = "#0F172A", Material = "SmoothPlastic", Rotation = { X = 0, Y = 90, Z = 0 }, Surface = "Label", Label = "캐릭터 전시", Sublabel = "스포트라이트 스테이지", AccentColor = "#38BDF8" },
-		{ Name = "Pedestal_BLASTER", Role = "Pedestal", Shape = "Cylinder", Size = { X = 0.5, Y = 3, Z = 3 }, Position = { X = -46, Y = 0.25, Z = -194 }, Color = "#334155", Material = "Metal" },
-		{ Name = "PedestalGlow_BLASTER", Role = "PedestalGlow", Shape = "Cylinder", Size = { X = 0.1, Y = 3.4, Z = 3.4 }, Position = { X = -46, Y = 0.53, Z = -194 }, Color = "#22D3EE", Material = "Neon", Transparency = 0.3, WeaponId = "BLASTER" },
-		{ Name = "Weapon_BLASTER_Body", Role = "Weapon", Shape = "Block", Size = { X = 0.7, Y = 0.9, Z = 2.2 }, Position = { X = -46, Y = 2.7, Z = -194 }, Color = "#22D3EE", Material = "SmoothPlastic", WeaponId = "BLASTER" },
-		{ Name = "Weapon_BLASTER_Barrel", Role = "Weapon", Shape = "Block", Size = { X = 0.35, Y = 0.35, Z = 1.4 }, Position = { X = -46, Y = 2.85, Z = -195.6 }, Color = "#38BDF8", Material = "SmoothPlastic", WeaponId = "BLASTER" },
-		{ Name = "Weapon_BLASTER_Grip", Role = "Weapon", Shape = "Block", Size = { X = 0.5, Y = 1.1, Z = 0.6 }, Position = { X = -46, Y = 1.95, Z = -193.3 }, Color = "#155E75", Material = "SmoothPlastic", WeaponId = "BLASTER" },
-		{ Name = "WeaponSign_BLASTER", Role = "WeaponSign", Shape = "Block", Size = { X = 4.2, Y = 1.4, Z = 0.2 }, Position = { X = -43.4, Y = 0.75, Z = -194 }, Color = "#0F172A", Material = "SmoothPlastic", Rotation = { X = 0, Y = 90, Z = 0 }, Surface = "Label", WeaponId = "BLASTER", Label = "BLASTER", Sublabel = "블래스터 · 균형형", AccentColor = "#22D3EE" },
-		{ Name = "Pedestal_RAPID", Role = "Pedestal", Shape = "Cylinder", Size = { X = 0.5, Y = 3, Z = 3 }, Position = { X = -46, Y = 0.25, Z = -170 }, Color = "#334155", Material = "Metal" },
-		{ Name = "PedestalGlow_RAPID", Role = "PedestalGlow", Shape = "Cylinder", Size = { X = 0.1, Y = 3.4, Z = 3.4 }, Position = { X = -46, Y = 0.53, Z = -170 }, Color = "#38BDF8", Material = "Neon", Transparency = 0.3, WeaponId = "RAPID" },
-		{ Name = "Weapon_RAPID_Body", Role = "Weapon", Shape = "Block", Size = { X = 0.7, Y = 0.8, Z = 1.9 }, Position = { X = -46, Y = 2.7, Z = -170 }, Color = "#38BDF8", Material = "SmoothPlastic", WeaponId = "RAPID" },
-		{ Name = "Weapon_RAPID_BarrelTop", Role = "Weapon", Shape = "Block", Size = { X = 0.3, Y = 0.3, Z = 1.4 }, Position = { X = -46, Y = 2.95, Z = -171.4 }, Color = "#F8FAFC", Material = "SmoothPlastic", WeaponId = "RAPID" },
-		{ Name = "Weapon_RAPID_BarrelBottom", Role = "Weapon", Shape = "Block", Size = { X = 0.3, Y = 0.3, Z = 1.4 }, Position = { X = -46, Y = 2.55, Z = -171.4 }, Color = "#E2E8F0", Material = "SmoothPlastic", WeaponId = "RAPID" },
-		{ Name = "Weapon_RAPID_Grip", Role = "Weapon", Shape = "Block", Size = { X = 0.5, Y = 1, Z = 0.5 }, Position = { X = -46, Y = 2, Z = -169.4 }, Color = "#F8FAFC", Material = "SmoothPlastic", WeaponId = "RAPID" },
-		{ Name = "WeaponSign_RAPID", Role = "WeaponSign", Shape = "Block", Size = { X = 4.2, Y = 1.4, Z = 0.2 }, Position = { X = -43.4, Y = 0.75, Z = -170 }, Color = "#0F172A", Material = "SmoothPlastic", Rotation = { X = 0, Y = 90, Z = 0 }, Surface = "Label", WeaponId = "RAPID", Label = "RAPID", Sublabel = "래피드 · 근접 연사형", AccentColor = "#38BDF8" },
-		{ Name = "Pedestal_CHARGER", Role = "Pedestal", Shape = "Cylinder", Size = { X = 0.5, Y = 3, Z = 3 }, Position = { X = -46, Y = 0.25, Z = -146 }, Color = "#334155", Material = "Metal" },
-		{ Name = "PedestalGlow_CHARGER", Role = "PedestalGlow", Shape = "Cylinder", Size = { X = 0.1, Y = 3.4, Z = 3.4 }, Position = { X = -46, Y = 0.53, Z = -146 }, Color = "#A78BFA", Material = "Neon", Transparency = 0.3, WeaponId = "CHARGER" },
-		{ Name = "Weapon_CHARGER_Body", Role = "Weapon", Shape = "Block", Size = { X = 0.6, Y = 0.8, Z = 2.2 }, Position = { X = -46, Y = 2.7, Z = -146 }, Color = "#A78BFA", Material = "SmoothPlastic", WeaponId = "CHARGER" },
-		{ Name = "Weapon_CHARGER_Barrel", Role = "Weapon", Shape = "Block", Size = { X = 0.3, Y = 0.3, Z = 2 }, Position = { X = -46, Y = 2.8, Z = -147.9 }, Color = "#22D3EE", Material = "Neon", WeaponId = "CHARGER" },
-		{ Name = "Weapon_CHARGER_Scope", Role = "Weapon", Shape = "Block", Size = { X = 0.35, Y = 0.35, Z = 1.2 }, Position = { X = -46, Y = 3.4, Z = -145.8 }, Color = "#C4B5FD", Material = "SmoothPlastic", WeaponId = "CHARGER" },
-		{ Name = "Weapon_CHARGER_Grip", Role = "Weapon", Shape = "Block", Size = { X = 0.5, Y = 1.1, Z = 0.5 }, Position = { X = -46, Y = 1.95, Z = -145.3 }, Color = "#22D3EE", Material = "SmoothPlastic", WeaponId = "CHARGER" },
-		{ Name = "WeaponSign_CHARGER", Role = "WeaponSign", Shape = "Block", Size = { X = 4.2, Y = 1.4, Z = 0.2 }, Position = { X = -43.4, Y = 0.75, Z = -146 }, Color = "#0F172A", Material = "SmoothPlastic", Rotation = { X = 0, Y = 90, Z = 0 }, Surface = "Label", WeaponId = "CHARGER", Label = "CHARGER", Sublabel = "차저 · 고위력 저격형", AccentColor = "#A78BFA" },
-		{ Name = "LobbyBoard_Stand", Role = "Board", Shape = "Block", Size = { X = 2.4, Y = 2.8, Z = 1.2 }, Position = { X = 40, Y = 1.4, Z = -144 }, Color = "#1E293B", Material = "Metal" },
-		{ Name = "LobbyBoard_Frame", Role = "Board", Shape = "Block", Size = { X = 14.6, Y = 10.6, Z = 0.5 }, Position = { X = 40, Y = 8, Z = -144 }, Color = "#1E293B", Material = "SmoothPlastic", Rotation = { X = 0, Y = -28, Z = 0 } },
-		{ Name = "LobbyBoard_Screen", Role = "Board", Shape = "Block", Size = { X = 13.6, Y = 9.6, Z = 0.2 }, Position = { X = 39.897, Y = 8, Z = -143.806 }, Color = "#0F172A", Material = "SmoothPlastic", Rotation = { X = 0, Y = -28, Z = 0 }, Surface = "Board" },
-		{ Name = "Decor_Line_FFA", Role = "Decor", Shape = "Block", Size = { X = 0.45, Y = 0.08, Z = 25.978 }, Position = { X = -14.725, Y = 0.06, Z = -187 }, Color = "#38BDF8", Material = "Neon", Transparency = 0.3, Rotation = { X = 0, Y = -138.98, Z = 0 } },
-		{ Name = "Decor_Line_Duel", Role = "Decor", Shape = "Block", Size = { X = 0.45, Y = 0.08, Z = 20.3 }, Position = { X = 0, Y = 0.06, Z = -189.65 }, Color = "#A78BFA", Material = "Neon", Transparency = 0.3, Rotation = { X = 0, Y = 180, Z = 0 } },
-		{ Name = "Decor_Line_Duo", Role = "Decor", Shape = "Block", Size = { X = 0.45, Y = 0.08, Z = 25.978 }, Position = { X = 14.725, Y = 0.06, Z = -187 }, Color = "#34D399", Material = "Neon", Transparency = 0.3, Rotation = { X = 0, Y = 138.98, Z = 0 } },
-		{ Name = "Decor_Line_Practice", Role = "Decor", Shape = "Block", Size = { X = 0.45, Y = 0.08, Z = 28.5 }, Position = { X = 23.75, Y = 0.06, Z = -170 }, Color = "#F59E0B", Material = "Neon", Transparency = 0.3, Rotation = { X = 0, Y = 90, Z = 0 } },
-		{ Name = "Decor_Line_Display", Role = "Decor", Shape = "Block", Size = { X = 0.45, Y = 0.08, Z = 20.5 }, Position = { X = -19.75, Y = 0.06, Z = -170 }, Color = "#38BDF8", Material = "Neon", Transparency = 0.3, Rotation = { X = 0, Y = -90, Z = 0 } },
-		{ Name = "Decor_Line_Spawn", Role = "Decor", Shape = "Block", Size = { X = 0.45, Y = 0.08, Z = 8.5 }, Position = { X = 0, Y = 0.06, Z = -156.25 }, Color = "#22D3EE", Material = "Neon", Transparency = 0.3, Rotation = { X = 0, Y = 0, Z = 0 } },
-		{ Name = "Decor_SpawnRing", Role = "Decor", Shape = "Cylinder", Size = { X = 0.08, Y = 8, Z = 8 }, Position = { X = 0, Y = 0.1, Z = -148 }, Color = "#22D3EE", Material = "Neon", Transparency = 0.5 },
-	},
+	Portals = nexusPortals,
+	StageParts = nexusParts,
 }
 
 Config.Lobby = Lobby
 Config.LobbyStageRoles = {
 	"Floor",
 	"Wall",
-	"Tile",
+	"Skylight",
+	"Ceiling",
 	"Trim",
 	"Pillar",
-	"Ceiling",
-	"LightRib",
 	"CoreBase",
 	"CoreGlow",
 	"Core",
@@ -1307,16 +1510,18 @@ Config.LobbyStageRoles = {
 	"StageFrame",
 	"Pedestal",
 	"PedestalGlow",
+	"Case",
 	"Weapon",
 	"WeaponSign",
 	"Board",
+	"Inlay",
 	"Decor",
 }
-Config.LobbySolidRoles = { "Floor", "Wall", "CoreBase", "Platform", "Stage", "Pedestal" }
+Config.LobbySolidRoles = { "Floor", "Wall", "Pillar", "CoreBase", "Platform", "Stage", "Pedestal" }
 Config.LobbyStageShapes = { "Block", "Cylinder" }
 
 -- ────────────────────────────────────────────────────────────────
--- 5-3. 6단계 수정(v0.6.3): 로비 실내 조명 프리셋 (미래형 실내 블루/시안 네온 ↔ 기존 아레나 조명)
+-- 5-3. 6단계 수정(v0.6.4): 로비 조명 프리셋 (PULSE NEXUS 한낮의 밝은 아트리움 ↔ 기존 GRID 아레나 조명)
 --   · MapService.setLobbyLighting(lobbyVisible)가 로비 상태면 Lobby, 매치(GRID)면 Match 값을 Lighting에 적용합니다.
 --   · 색은 { R, G, B } 0~1 숫자 표이며, Roblox Color3·Atmosphere 인스턴스는 MapService가 만듭니다.
 --   · Match 값은 default.project.json의 기존 Lighting 값(Brightness 2 · Ambient 0.35/0.39/0.47 ·
@@ -1352,19 +1557,20 @@ type LightingConfig = {
 }
 
 local Lighting: LightingConfig = {
-	-- 6.3 실내 블루/시안 네온 허브: 어두운 실내(ClockTime 0)지만 코어·터미널·네온 라인이 또렷하고
-	-- 캐릭터가 어둡지 않도록 Ambient를 푸른 계열로 유지합니다(Brightness 2.2).
+	-- 6.4 PULSE NEXUS 밝은 아트리움: 어두운 실내(ClockTime 0)를 버리고 한낮의 밝고 청량한 실내 조명.
+	--   · GRID의 매치 프리셋(회색 낮 조명 Brightness 2 · Ambient 0.35/0.39/0.47)보다 밝고 푸른 하늘빛이며,
+	--     안개는 하늘색이지만 FogEnd 100000으로 사실상 없습니다. 매치(GRID) 프리셋 값은 그대로 둡니다.
 	Lobby = {
-		Brightness = 2.2,
-		ClockTime = 0,
-		Ambient = { 0.28, 0.38, 0.54 },
-		OutdoorAmbient = { 0.22, 0.32, 0.48 },
-		FogColor = { 0.05, 0.12, 0.22 },
-		FogStart = 60,
-		FogEnd = 320,
+		Brightness = 2.8,
+		ClockTime = 12,
+		Ambient = { 0.62, 0.70, 0.80 },
+		OutdoorAmbient = { 0.70, 0.78, 0.88 },
+		FogColor = { 0.72, 0.86, 0.96 },
+		FogStart = 0,
+		FogEnd = 100000,
 		GlobalShadows = true,
-		EnvironmentDiffuseScale = 0.35,
-		EnvironmentSpecularScale = 0.25,
+		EnvironmentDiffuseScale = 0.5,
+		EnvironmentSpecularScale = 0.45,
 	},
 	-- 기존 GRID 아레나 조명 (default.project.json 값 유지)
 	Match = {
@@ -1379,14 +1585,14 @@ local Lighting: LightingConfig = {
 		EnvironmentDiffuseScale = 0,
 		EnvironmentSpecularScale = 0,
 	},
-	-- 로비에서만 켜는 실내 네온 안개(Atmosphere) — 매치 중에는 제거합니다.
+	-- 로비에서만 켜는 아주 옅고 맑은 하늘빛 안개(Atmosphere) — 매치 중에는 제거합니다.
 	LobbyAtmosphere = {
-		Density = 0.18,
-		Offset = 0.05,
-		Color = { 0.35, 0.65, 0.9 },
-		Decay = { 0.25, 0.45, 0.65 },
-		Glare = 0.1,
-		Haze = 1.2,
+		Density = 0.05,
+		Offset = 0.25,
+		Color = { 0.72, 0.86, 1.0 },
+		Decay = { 0.35, 0.5, 0.68 },
+		Glare = 0.0,
+		Haze = 0.4,
 	},
 }
 
@@ -1519,6 +1725,10 @@ type UIConfig = {
 	LobbyLogoHeight: number,
 	LobbySprintButtonWidth: number,
 	LobbySprintButtonHeight: number,
+	-- 6단계 수정(v0.6.4): 밝은 아트리움의 3D 간판·이름표(흰 바탕 + 짙은 글씨)
+	LobbySignTextColor: string,
+	LobbySignSubTextColor: string,
+	LobbyLabelBackdropColor: string,
 }
 
 local UI: UIConfig = {
@@ -1609,6 +1819,10 @@ local UI: UIConfig = {
 	LobbyPlayButtonHeight = 54,
 	LobbyRecordsWidth = 380,
 	LobbyRecordsHeight = 250,
+	-- 6단계 수정(v0.6.4): 밝은 아트리움 3D 간판·이름표 — 흰 펄 바탕 + 짙은 글씨(밝은 바닥 위 가독성)
+	LobbySignTextColor = "#0B1220", -- 3D 간판·이름표 큰 글씨(짙은 남색)
+	LobbySignSubTextColor = "#334155", -- 3D 간판·이름표 작은 설명(짙은 슬레이트)
+	LobbyLabelBackdropColor = "#F8FAFC", -- 3D 이름표 바탕(흰 펄)
 }
 
 Config.UI = UI
@@ -2464,6 +2678,10 @@ function Config.validate(): (boolean, { string })
 	checkHexColor(issues, "UI.LobbySprintButtonColor", UI.LobbySprintButtonColor)
 	checkHexColor(issues, "UI.LobbySprintActiveColor", UI.LobbySprintActiveColor)
 	check(UI.LobbyPlayButtonColor ~= UI.LobbyPlayButtonColor2, "PLAY 버튼은 시안→블루 그라데이션 두 색이어야 합니다.")
+	checkHexColor(issues, "UI.LobbySignTextColor", UI.LobbySignTextColor)
+	checkHexColor(issues, "UI.LobbySignSubTextColor", UI.LobbySignSubTextColor)
+	checkHexColor(issues, "UI.LobbyLabelBackdropColor", UI.LobbyLabelBackdropColor)
+	check(UI.LobbySignTextColor ~= UI.LobbySignSubTextColor and UI.LobbyLabelBackdropColor ~= UI.LobbySignTextColor, "밝은 아트리움 3D 간판·이름표 색(흰 바탕 + 짙은 글씨)이 구분됩니다.")
 	check(UI.LobbySprintButtonColor ~= UI.LobbySprintActiveColor, "달리기 토글 켜짐/꺼짐 색이 구분됩니다.")
 	check(UI.LobbyLogoWidth >= 80 and UI.LobbyLogoHeight >= 28, "PULSE 로고 배지 크기가 너무 작습니다.")
 	check(UI.LobbySprintButtonWidth >= 56 and UI.LobbySprintButtonWidth <= 84 and UI.LobbySprintButtonHeight >= 40 and UI.LobbySprintButtonHeight <= 56, "달리기 토글 버튼은 작고 누르기 쉬운 56~84 × 40~56px여야 합니다.")
@@ -2537,21 +2755,25 @@ function Config.validate(): (boolean, { string })
 	check(Effects.HitFlashDuration > 0 and Effects.HitFlashTransparency >= 0 and Effects.HitFlashTransparency <= 1, "피격 플래시 설정이 올바르지 않습니다.")
 	checkHexColor(issues, "Effects.HitFlashColor", Effects.HitFlashColor)
 
-	-- 6단계 수정(v0.6.3): 실내 3D 에너지 허브 로비 (Config.Lobby) — 다크 슬레이트 홀 · 코어 · 터미널 4종 · 전시 구역
+	-- 6단계 수정(v0.6.4): "PULSE NEXUS" 밝은 화이트·펄 원형 아트리움 로비 (Config.Lobby) — GRID와 정반대 계열
 	check(type(Lobby) == "table", "Config.Lobby 설정이 있어야 합니다.")
-	check(isPositive(Lobby.Size.X) and isPositive(Lobby.Size.Z) and Lobby.Size.X >= 100 and Lobby.Size.Z >= 80, "실내 허브 홀은 100×80 studs 이상이어야 합니다.")
+	check(isPositive(Lobby.Size.X) and isPositive(Lobby.Size.Z) and Lobby.Size.X >= 100 and Lobby.Size.Z >= 100, "아트리움 바운딩 크기는 100×100 studs 이상이어야 합니다.")
 	check(Lobby.Size.Y >= 28, "실내 허브 천장 높이(Lobby.Size.Y)는 28 이상이어야 합니다.")
 	check(Lobby.Center.Y == 0, "로비 홀 바닥 높이(Lobby.Center.Y)는 0이어야 합니다.")
+	check(Lobby.AtriumRadius >= 56 and Lobby.AtriumRadius <= 60, "아트리움 원형 바닥 반지름(AtriumRadius)은 56~60이어야 합니다.")
+	check(Lobby.AtriumSegments >= 8 and Lobby.AtriumSegments <= 16, "원주 외벽 분할 수(AtriumSegments)는 8~16이어야 합니다.")
+	check(Lobby.AtriumWallHeight >= 26 and Lobby.AtriumWallHeight <= 30, "원주 외벽 높이(AtriumWallHeight)는 26~30이어야 합니다.")
+	check(Lobby.Size.X >= Lobby.AtriumRadius * 2 and Lobby.Size.Z >= Lobby.AtriumRadius * 2, "아트리움 바운딩 크기는 원형 바닥 지름 이상이어야 합니다.")
 	local lobbyDefaultMap: MapSpec? = Maps[Config.DefaultMap]
+	local gridFloorColor: string = if lobbyDefaultMap ~= nil then lobbyDefaultMap.FloorColor else "#1E293B"
 	if lobbyDefaultMap ~= nil then
-		check((Lobby.Center.Z + Lobby.Size.Z / 2) < -(lobbyDefaultMap.Size.Z / 2), "로비 홀은 GRID 경기장 밖(북쪽)에 있어야 합니다.")
+		check((Lobby.Center.Z + Lobby.AtriumRadius) < -(lobbyDefaultMap.Size.Z / 2), "로비 아트리움은 GRID 경기장 밖(북쪽)에 있어야 합니다.")
 	end
 	check(#Lobby.Spots == 8 and #Lobby.Spots <= Lobby.MaxPlayersDisplayed, "Lobby.Spots는 8곳(최대 표시 인원)이어야 합니다.")
 	local spotKeys: { [string]: boolean } = {}
-	local lobbyHalfX = Lobby.Size.X / 2
-	local lobbyHalfZ = Lobby.Size.Z / 2
 	for index, spot in Lobby.Spots do
-		check(math.abs(spot.X) <= lobbyHalfX - 2 and math.abs(spot.Z) <= lobbyHalfZ - 2, "Lobby.Spots[" .. tostring(index) .. "]가 홀 안이어야 합니다.")
+		local spotRadius = math.sqrt(spot.X * spot.X + spot.Z * spot.Z)
+		check(spotRadius <= Lobby.AtriumRadius - 2, "Lobby.Spots[" .. tostring(index) .. "]가 원형 아트리움 안이어야 합니다.")
 		local key = tostring(spot.X) .. "," .. tostring(spot.Z)
 		check(not spotKeys[key], "Lobby.Spots 자리가 중복됩니다.")
 		spotKeys[key] = true
@@ -2560,13 +2782,14 @@ function Config.validate(): (boolean, { string })
 	check(Lobby.PortalSelectCooldown >= 0.2 and Lobby.PortalSelectCooldown <= 3, "Lobby.PortalSelectCooldown은 0.2~3초여야 합니다.")
 	check(Lobby.PortalSelectedTransparency < Lobby.PortalIdleTransparency and Lobby.PortalSelectedTransparency >= 0, "선택된 터미널이 더 밝아야 합니다(투명도가 더 낮아야 함).")
 	check(Lobby.PadSelectedTransparency < Lobby.PadIdleTransparency and Lobby.PadSelectedTransparency >= 0, "선택된 터미널 발판이 더 밝아야 합니다.")
-	check(Lobby.PortalSelectedLightBrightness > Lobby.PortalIdleLightBrightness and Lobby.PortalIdleLightBrightness > 0, "선택된 터미널 조명이 더 밝아야 합니다.")
 	check(Lobby.BoardTopCount >= 1 and Lobby.BoardTopCount <= 8, "Lobby.BoardTopCount는 1~8이어야 합니다.")
 	check(#Lobby.BoardTitle > 0 and #Lobby.BoardEmptyWaitingText > 0 and #Lobby.BoardEmptyRecordsText > 0 and #Lobby.SignTitle > 0, "현황판·로고 문구가 비어 있습니다.")
 	check(Lobby.PlayButtonText == "PLAY" and #Lobby.CancelButtonText > 0 and Lobby.PlayButtonText ~= Lobby.CancelButtonText, "PLAY 버튼 문구는 PLAY, 참여 중에는 참여 취소로 구분됩니다.")
 	checkHexColor(issues, "Lobby.LightColor", Lobby.LightColor)
 	checkHexColor(issues, "Lobby.CoreLightColor", Lobby.CoreLightColor)
 	check(isPositive(Lobby.CoreLightRange) and isPositive(Lobby.CoreLightBrightness), "코어 조명 범위·밝기는 양수여야 합니다.")
+	checkHexColor(issues, "Lobby.SignTextColor", Lobby.SignTextColor)
+	checkHexColor(issues, "Lobby.SignStrokeColor", Lobby.SignStrokeColor)
 
 	-- 터미널 4종 (FFA · Duel · Duo · Practice — 모든 모드 선택 가능)
 	check(#Lobby.Portals == 4 and #Lobby.Portals == #Config.ModeOrder, "로비 터미널은 4종(모든 게임 모드)이어야 합니다.")
@@ -2581,7 +2804,8 @@ function Config.validate(): (boolean, { string })
 		check(portal.TriggerHeight >= 2 and portal.TriggerHeight <= 12, "로비 터미널 " .. tostring(portal.ModeId) .. ": TriggerHeight는 2~12여야 합니다.")
 		local pdx = portal.PadPosition.X - Lobby.Center.X
 		local pdz = portal.PadPosition.Z - Lobby.Center.Z
-		check(math.abs(pdx) + portal.TriggerRadius <= lobbyHalfX - 1 and math.abs(pdz) + portal.TriggerRadius <= lobbyHalfZ - 1, "로비 터미널 " .. tostring(portal.ModeId) .. ": 발판이 홀 안에 있어야 합니다.")
+		local padRadius = math.sqrt(pdx * pdx + pdz * pdz)
+		check(padRadius + portal.TriggerRadius <= Lobby.AtriumRadius - 2, "로비 터미널 " .. tostring(portal.ModeId) .. ": 발판이 원형 아트리움 안에 있어야 합니다.")
 		check(portal.PadPosition.Y >= Lobby.Center.Y and portal.PadPosition.Y <= Lobby.Center.Y + 4, "로비 터미널 " .. tostring(portal.ModeId) .. ": 발판 높이가 홀 바닥 범위를 벗어났습니다.")
 		-- 다른 터미널 발판과 겹치지 않고, 스폰 자리와도 떨어져 있어야 합니다.
 		for _, other in Lobby.Portals do
@@ -2617,9 +2841,9 @@ function Config.validate(): (boolean, { string })
 		displayColors[entry.AccentColor] = true
 	end
 
-	-- 실내 허브 구성 파트 (95~120개 · 역할·재질·색·범위 검사)
-	check(Lobby.MaxLobbyStageParts == Lobby.MaxStageParts and Lobby.MaxStageParts >= 95 and Lobby.MaxStageParts <= 130, "Lobby.MaxLobbyStageParts는 95~130이어야 합니다(모바일 파트 예산).")
-	check(#Lobby.StageParts >= 95 and #Lobby.StageParts <= 120 and #Lobby.StageParts <= Lobby.MaxStageParts, "실내 허브 파트 수는 95~120개(상한 이하)여야 합니다(현재 " .. tostring(#Lobby.StageParts) .. "개).")
+	-- 아트리움 구성 파트 (105~130개 · 역할·재질·색·범위 검사)
+	check(Lobby.MaxLobbyStageParts == Lobby.MaxStageParts and Lobby.MaxStageParts >= 105 and Lobby.MaxStageParts <= 140, "Lobby.MaxLobbyStageParts는 105~140이어야 합니다(모바일 파트 예산).")
+	check(#Lobby.StageParts >= 105 and #Lobby.StageParts <= 130 and #Lobby.StageParts <= Lobby.MaxStageParts, "아트리움 파트 수는 105~130개(상한 이하)여야 합니다(현재 " .. tostring(#Lobby.StageParts) .. "개).")
 	local validStageRoles: { [string]: boolean } = {}
 	for _, roleName in Config.LobbyStageRoles do
 		validStageRoles[roleName] = true
@@ -2633,6 +2857,9 @@ function Config.validate(): (boolean, { string })
 		validStageShapes[shapeName] = true
 	end
 	local validSurfaces: { [string]: boolean } = { PortalSign = true, Pulse = true, Board = true, Label = true }
+	-- GRID의 어두운 네이비 계열(경계벽 #0F172A · 바닥 #1E293B · 2층 #1D4E73)은 로비 구조 파트에 쓰지 않습니다.
+	local gridForbiddenColors: { [string]: boolean } = { ["#0F172A"] = true, ["#1E293B"] = true, ["#1D4E73"] = true }
+	local structureRoleSet: { [string]: boolean } = { Floor = true, Wall = true, Pillar = true, Ceiling = true, Skylight = true, Platform = true, Stage = true, CoreBase = true }
 	local stageRoleCounts: { [string]: number } = {}
 	local stageNames: { [string]: boolean } = {}
 	local portalGlowCounts: { [string]: number } = {}
@@ -2640,17 +2867,19 @@ function Config.validate(): (boolean, { string })
 	local portalSignCounts: { [string]: number } = {}
 	local weaponPartCounts: { [string]: number } = {}
 	local weaponSignCounts: { [string]: number } = {}
+	local casePartCounts: { [string]: number } = {}
 	local pulseSignCount = 0
 	local boardScreenCount = 0
 	local labelSignCount = 0
+	local floorPartSpec: LobbyStagePart? = nil
 	for _, part in Lobby.StageParts do
-		check(#part.Name > 0 and not stageNames[part.Name], "실내 허브 파트 이름이 비었거나 중복됩니다: " .. tostring(part.Name))
+		check(#part.Name > 0 and not stageNames[part.Name], "아트리움 파트 이름이 비었거나 중복됩니다: " .. tostring(part.Name))
 		stageNames[part.Name] = true
-		check(validStageRoles[part.Role] == true, "실내 허브 파트 " .. part.Name .. ": 알 수 없는 Role " .. tostring(part.Role))
-		check(validStageShapes[part.Shape] == true, "실내 허브 파트 " .. part.Name .. ": 알 수 없는 Shape " .. tostring(part.Shape))
+		check(validStageRoles[part.Role] == true, "아트리움 파트 " .. part.Name .. ": 알 수 없는 Role " .. tostring(part.Role))
+		check(validStageShapes[part.Shape] == true, "아트리움 파트 " .. part.Name .. ": 알 수 없는 Shape " .. tostring(part.Shape))
 		stageRoleCounts[part.Role] = (stageRoleCounts[part.Role] or 0) + 1
-		check(isPositive(part.Size.X) and isPositive(part.Size.Y) and isPositive(part.Size.Z), "실내 허브 파트 " .. part.Name .. ": Size는 양수여야 합니다.")
-		checkHexColor(issues, "실내 허브 파트 " .. part.Name .. " Color", part.Color)
+		check(isPositive(part.Size.X) and isPositive(part.Size.Y) and isPositive(part.Size.Z), "아트리움 파트 " .. part.Name .. ": Size는 양수여야 합니다.")
+		checkHexColor(issues, "아트리움 파트 " .. part.Name .. " Color", part.Color)
 		local validMaterial = false
 		for _, materialName in Config.MapMaterials do
 			if materialName == part.Material then
@@ -2658,25 +2887,49 @@ function Config.validate(): (boolean, { string })
 				break
 			end
 		end
-		check(validMaterial, "실내 허브 파트 " .. part.Name .. ": 허용되지 않은 Material " .. tostring(part.Material))
+		check(validMaterial, "아트리움 파트 " .. part.Name .. ": 허용되지 않은 Material " .. tostring(part.Material))
 		if part.Transparency ~= nil then
-			check(part.Transparency >= 0 and part.Transparency <= 1, "실내 허브 파트 " .. part.Name .. ": Transparency는 0~1이어야 합니다.")
+			check(part.Transparency >= 0 and part.Transparency <= 1, "아트리움 파트 " .. part.Name .. ": Transparency는 0~1이어야 합니다.")
 		end
 		if part.Rotation ~= nil then
-			check(part.Rotation.X == part.Rotation.X and part.Rotation.Y == part.Rotation.Y and part.Rotation.Z == part.Rotation.Z, "실내 허브 파트 " .. part.Name .. ": Rotation에 NaN이 있습니다.")
+			check(part.Rotation.X == part.Rotation.X and part.Rotation.Y == part.Rotation.Y and part.Rotation.Z == part.Rotation.Z, "아트리움 파트 " .. part.Name .. ": Rotation에 NaN이 있습니다.")
 		end
 		local dx = part.Position.X - Lobby.Center.X
 		local dz = part.Position.Z - Lobby.Center.Z
+		local partRadius = math.sqrt(dx * dx + dz * dz)
 		-- Cylinder는 Size.X가 두께(축 방향) — 회전하지 않은 원기둥의 연직 두께는 Size.X입니다.
 		local verticalThickness = if part.Shape == "Cylinder" then part.Size.X else part.Size.Y
-		check(math.abs(dx) <= 110 and math.abs(dz) <= 100, "실내 허브 파트 " .. part.Name .. "가 홀 주변 범위(±110×±100)를 벗어났습니다.")
-		check(part.Position.Y - verticalThickness / 2 >= Lobby.Center.Y - 2.1, "실내 허브 파트 " .. part.Name .. "가 홀 바닥 아래로 내려갔습니다.")
-		check(part.Position.Y + verticalThickness / 2 <= 60, "실내 허브 파트 " .. part.Name .. "가 너무 높습니다.")
+		check(partRadius <= Lobby.AtriumRadius + 8, "아트리움 파트 " .. part.Name .. "가 아트리움 범위(반지름 + 8)를 벗어났습니다.")
+		check(part.Position.Y - verticalThickness / 2 >= Lobby.Center.Y - 2.1, "아트리움 파트 " .. part.Name .. "가 홀 바닥 아래로 내려갔습니다.")
+		check(part.Position.Y + verticalThickness / 2 <= 60, "아트리움 파트 " .. part.Name .. "가 너무 높습니다.")
+		if structureRoleSet[part.Role] == true then
+			check(not gridForbiddenColors[part.Color], "로비 구조 파트 색이 GRID 네이비(#0F172A/#1E293B/#1D4E73)와 겹치면 안 됩니다: " .. part.Name .. " " .. tostring(part.Color))
+		end
 		if solidRoleSet[part.Role] == true then
-			check(math.abs(dx) + part.Size.X / 2 <= lobbyHalfX + 1e-6 and math.abs(dz) + part.Size.Z / 2 <= lobbyHalfZ + 1e-6, "단단한 로비 파트 " .. part.Name .. "는 홀 바닥 안에 있어야 합니다.")
+			if part.Role == "Wall" then
+				check(partRadius >= Lobby.AtriumRadius - 3 and partRadius <= Lobby.AtriumRadius + 0.5, "아트리움 외벽 " .. part.Name .. "은 원주(반지름 " .. tostring(Lobby.AtriumRadius) .. " 부근)에 있어야 합니다.")
+				check(part.Size.Y >= Lobby.AtriumWallHeight - 1e-6, "아트리움 외벽 " .. part.Name .. " 높이는 AtriumWallHeight 이상이어야 합니다.")
+			elseif part.Shape == "Cylinder" then
+				check(partRadius + part.Size.Y / 2 <= Lobby.AtriumRadius + 0.01, "단단한 로비 파트 " .. part.Name .. "는 원형 바닥 안에 있어야 합니다.")
+			else
+				local halfDiagonal = math.sqrt((part.Size.X / 2) * (part.Size.X / 2) + (part.Size.Z / 2) * (part.Size.Z / 2))
+				check(partRadius + halfDiagonal <= Lobby.AtriumRadius, "단단한 로비 파트 " .. part.Name .. "는 원형 바닥 안에 있어야 합니다.")
+			end
+		end
+		if part.Role == "Floor" then
+			check(floorPartSpec == nil, "아트리움 원형 바닥(Floor)은 1개여야 합니다.")
+			floorPartSpec = part
+		end
+		if part.Role == "Skylight" then
+			check(part.Material == "Glass", "스카이라이트 " .. part.Name .. "는 Glass 재질이어야 합니다.")
+			check(part.Color == "#BAE6FD", "스카이라이트 " .. part.Name .. "는 하늘빛 #BAE6FD여야 합니다.")
+			check(part.Position.Y >= 28.5 and part.Position.Y <= 30, "스카이라이트는 천장 높이(28.5~30)에 있어야 합니다.")
+		end
+		if part.Role == "Case" then
+			check(part.Material == "Glass", "진열 케이스 " .. part.Name .. "는 Glass 재질이어야 합니다.")
 		end
 		if part.Surface ~= nil then
-			check(validSurfaces[part.Surface] == true, "실내 허브 파트 " .. part.Name .. ": 알 수 없는 Surface " .. tostring(part.Surface))
+			check(validSurfaces[part.Surface] == true, "아트리움 파트 " .. part.Name .. ": 알 수 없는 Surface " .. tostring(part.Surface))
 		end
 		if part.Role == "PortalGlow" or part.Role == "PortalPad" or part.Role == "PortalSign" then
 			local portal: LobbyPortalSpec? = if part.PortalMode ~= nil then portalByMode[part.PortalMode] else nil
@@ -2709,11 +2962,21 @@ function Config.validate(): (boolean, { string })
 		if part.WeaponId ~= nil then
 			check(Config.getWeapon(part.WeaponId) ~= nil, "로비 파트 " .. part.Name .. ": WeaponId가 무기 3종이 아닙니다: " .. tostring(part.WeaponId))
 			weaponPartCounts[part.WeaponId] = (weaponPartCounts[part.WeaponId] or 0) + 1
+			if part.Role == "Case" then
+				casePartCounts[part.WeaponId] = (casePartCounts[part.WeaponId] or 0) + 1
+			end
 			if part.Role == "WeaponSign" then
 				check(part.Surface == "Label" and part.Label == part.WeaponId, "전시 무기 이름표 " .. part.Name .. ": Label이 무기 id와 같아야 합니다.")
 				weaponSignCounts[part.WeaponId] = (weaponSignCounts[part.WeaponId] or 0) + 1
 			end
 		end
+	end
+	-- 원형 바닥: 지름 2×AtriumRadius Cylinder · GRID 바닥(#1E293B)과 다른 색
+	check(floorPartSpec ~= nil, "아트리움 원형 바닥(Floor)이 필요합니다.")
+	if floorPartSpec ~= nil then
+		check(floorPartSpec.Shape == "Cylinder" and math.abs(floorPartSpec.Size.Y - Lobby.AtriumRadius * 2) < 1e-3 and math.abs(floorPartSpec.Size.Z - Lobby.AtriumRadius * 2) < 1e-3, "아트리움 바닥은 지름 " .. tostring(Lobby.AtriumRadius * 2) .. " 원형(Cylinder)이어야 합니다.")
+		check(floorPartSpec.Color ~= gridFloorColor, "로비 바닥 색은 GRID 바닥색(" .. tostring(gridFloorColor) .. ")과 달라야 합니다.")
+		check(not gridForbiddenColors[floorPartSpec.Color], "로비 바닥 색은 GRID 네이비(#0F172A/#1E293B/#1D4E73)가 아니어야 합니다.")
 	end
 	for _, portal in Lobby.Portals do
 		check((portalGlowCounts[portal.ModeId] or 0) >= 1, "로비 터미널 " .. portal.ModeId .. ": 발광 패널(PortalGlow)이 필요합니다.")
@@ -2726,22 +2989,24 @@ function Config.validate(): (boolean, { string })
 	for _, weaponId in Config.WeaponOrder do
 		check((weaponSignCounts[weaponId] or 0) >= 1, "전시 무기 " .. weaponId .. ": 이름표(WeaponSign)가 필요합니다.")
 		check((weaponPartCounts[weaponId] or 0) >= 4, "전시 무기 " .. weaponId .. ": 조형물(Weapon) 파트가 3개 이상 필요합니다.")
+		check((casePartCounts[weaponId] or 0) >= 2, "전시 무기 " .. weaponId .. ": 투명 유리 진열 케이스(Case 후면·상단)가 2개 이상 필요합니다.")
 	end
-	check((stageRoleCounts["Floor"] or 0) >= 1, "실내 허브 바닥(Floor)이 필요합니다.")
-	check((stageRoleCounts["Wall"] or 0) >= 4, "실내 허브 외벽 4면(Wall)이 필요합니다.")
-	check((stageRoleCounts["Tile"] or 0) >= 3, "바닥 패널 격자(Tile)가 3개 이상 필요합니다.")
+	check((stageRoleCounts["Floor"] or 0) == 1, "아트리움 원형 바닥(Floor)은 1개여야 합니다.")
+	check((stageRoleCounts["Wall"] or 0) == Lobby.AtriumSegments, "원주 외벽(Wall)은 AtriumSegments(" .. tostring(Lobby.AtriumSegments) .. ")개여야 합니다.")
+	check((stageRoleCounts["Skylight"] or 0) >= 1, "하늘빛 유리 스카이라이트(Skylight)가 필요합니다.")
 	check((stageRoleCounts["Trim"] or 0) >= 4, "벽면 네온 트림(Trim)이 4개 이상 필요합니다.")
-	check((stageRoleCounts["Pillar"] or 0) >= 4, "실내 기둥(Pillar)이 4개 이상 필요합니다.")
-	check((stageRoleCounts["Ceiling"] or 0) >= 4, "천장 들보/프레임(Ceiling)이 4개 이상 필요합니다.")
-	check((stageRoleCounts["LightRib"] or 0) >= 2, "천장 조명 리브(LightRib)가 2개 이상 필요합니다.")
-	check((stageRoleCounts["CoreBase"] or 0) >= 1 and (stageRoleCounts["Core"] or 0) >= 1 and (stageRoleCounts["CoreGlow"] or 0) >= 1, "중앙 에너지 코어(CoreBase·CoreGlow·Core)가 필요합니다.")
-	check((stageRoleCounts["CoreRing"] or 0) >= 2, "에너지 코어를 감싸는 네온 링(CoreRing) 2개가 필요합니다.")
-	check((stageRoleCounts["Portal"] or 0) >= 12, "모드 터미널·연습장 입구 구조물(Portal)이 4곳 모두 필요합니다.")
-	check((stageRoleCounts["Pedestal"] or 0) >= 3, "무기 전시 페데스탈(Pedestal) 3개가 필요합니다.")
+	check((stageRoleCounts["Pillar"] or 0) >= 4, "화이트 기둥(Pillar)이 4개 이상 필요합니다.")
+	check((stageRoleCounts["Ceiling"] or 0) >= 4, "천장 화이트 구조 리브(Ceiling)가 4개 이상 필요합니다.")
+	check((stageRoleCounts["CoreBase"] or 0) == 1 and (stageRoleCounts["Core"] or 0) >= 2 and (stageRoleCounts["CoreGlow"] or 0) == 1, "중앙 에너지 코어(CoreBase·CoreGlow·Core 2중)가 필요합니다.")
+	check((stageRoleCounts["CoreRing"] or 0) >= 2, "에너지 코어를 감싸는 홀로그램 링(CoreRing) 2개가 필요합니다.")
+	check((stageRoleCounts["Portal"] or 0) >= 9, "모드 터미널·연습장 입구 구조물(Portal)이 4곳 모두 필요합니다.")
+	check((stageRoleCounts["Pedestal"] or 0) == 3, "무기 전시 페데스탈(Pedestal) 3개가 필요합니다.")
 	check((stageRoleCounts["Weapon"] or 0) >= 9, "전시 무기 조형물(Weapon)이 3종 모두 3파트 이상 필요합니다.")
-	check((stageRoleCounts["Stage"] or 0) >= 1 and (stageRoleCounts["StageFrame"] or 0) >= 2, "캐릭터 전시 플랫폼(Stage·StageFrame)이 필요합니다.")
+	check((stageRoleCounts["Case"] or 0) >= 6, "무기 3종 투명 유리 진열 케이스(Case 후면·상단)가 6개 이상 필요합니다.")
+	check((stageRoleCounts["Stage"] or 0) == 1 and (stageRoleCounts["StageFrame"] or 0) >= 2, "캐릭터 전시 스테이지(Stage·StageFrame)가 필요합니다.")
 	check((stageRoleCounts["Board"] or 0) >= 2, "3D 현황판(Board)이 필요합니다.")
-	check((stageRoleCounts["Decor"] or 0) >= 5, "바닥 에너지 라인·스폰 링(Decor)이 필요합니다.")
+	check((stageRoleCounts["Inlay"] or 0) >= 4, "바닥 동심원 인레이(Inlay)가 필요합니다.")
+	check((stageRoleCounts["Decor"] or 0) >= 12, "바닥 방사형 스트립·화살표·스폰 림(Decor)이 필요합니다.")
 	-- 에너지 코어는 홀 중앙에 있어야 합니다.
 	local coreBasePart: LobbyStagePart? = nil
 	local coreColumnPart: LobbyStagePart? = nil
@@ -2759,7 +3024,7 @@ function Config.validate(): (boolean, { string })
 		check(coreColumnPart.Position.X == Lobby.Center.X and coreColumnPart.Position.Z == Lobby.Center.Z, "에너지 코어 기둥은 홀 중앙(Center)에 있어야 합니다.")
 	end
 
-	-- 6단계 수정(v0.6.3): 조명 프리셋 (Config.Lighting) — 실내 블루/시안 네온 ↔ 매치 아레나
+	-- 6단계 수정(v0.6.4): 조명 프리셋 (Config.Lighting) — 밝은 낮 아트리움 ↔ 매치 아레나(GRID 프리셋 무변경)
 	check(type(Config.Lighting) == "table", "Config.Lighting 설정이 있어야 합니다.")
 	local function checkLightingPreset(label: string, preset: any)
 		check(type(preset) == "table", label .. " 프리셋이 있어야 합니다.")
@@ -2787,19 +3052,23 @@ function Config.validate(): (boolean, { string })
 	end
 	checkLightingPreset("Lighting.Lobby", Config.Lighting.Lobby)
 	checkLightingPreset("Lighting.Match", Config.Lighting.Match)
-	-- 6.3 실내 조명: 어두운 실내(ClockTime 0)에서 푸른 Ambient로 코어·네온을 살리고 캐릭터도 어둡지 않게
+	-- 6.4 밝은 아트리움 조명: 어두운 실내(ClockTime 0) 폐기 → 한낮의 밝고 청량한 하늘빛(매치 프리셋보다 밝음)
 	local lobbyLighting = Config.Lighting.Lobby
 	local matchLighting = Config.Lighting.Match
-	check(lobbyLighting.Brightness >= 2 and lobbyLighting.Brightness <= 3, "실내 로비 Brightness는 2~3이어야 합니다.")
-	check(lobbyLighting.ClockTime == 0, "실내 로비 ClockTime은 0(실내 조명)이어야 합니다.")
-	check(matchLighting.ClockTime == 14 and math.abs(matchLighting.Brightness - 2) < 1e-6, "매치(GRID) 조명 프리셋은 기존 값(Brightness 2 · ClockTime 14)을 유지해야 합니다.")
+	check(lobbyLighting.Brightness >= 2.6 and lobbyLighting.Brightness <= 3.0, "밝은 로비 Brightness는 2.6~3.0이어야 합니다.")
+	check(lobbyLighting.ClockTime >= 10 and lobbyLighting.ClockTime <= 14 and lobbyLighting.ClockTime ~= 0, "밝은 낮 로비 ClockTime은 10~14(0 아님)여야 합니다.")
+	check(lobbyLighting.Brightness > matchLighting.Brightness, "로비 조명은 매치(GRID) 프리셋보다 밝아야 합니다.")
+	check(lobbyLighting.Ambient[1] > matchLighting.Ambient[1], "로비 Ambient는 매치(GRID) 프리셋보다 밝아야 합니다.")
+	check(matchLighting.ClockTime == 14 and math.abs(matchLighting.Brightness - 2) < 1e-6 and math.abs(matchLighting.Ambient[1] - 0.35) < 1e-6, "매치(GRID) 조명 프리셋은 기존 값(Brightness 2 · ClockTime 14 · Ambient 0.35/0.39/0.47)을 유지해야 합니다.")
 	local lobbyAmbientSum = lobbyLighting.Ambient[1] + lobbyLighting.Ambient[2] + lobbyLighting.Ambient[3]
-	check(lobbyLighting.Ambient[3] > lobbyLighting.Ambient[1] and lobbyAmbientSum >= 0.9 and lobbyAmbientSum <= 1.5, "실내 로비 Ambient는 푸른 계열이며 캐릭터가 어둡지 않을 밝기(합 0.9~1.5)여야 합니다.")
-	check(lobbyLighting.OutdoorAmbient[3] > lobbyLighting.OutdoorAmbient[1], "실내 로비 OutdoorAmbient도 푸른 계열이어야 합니다.")
+	check(lobbyLighting.Ambient[3] >= lobbyLighting.Ambient[2] and lobbyLighting.Ambient[2] >= lobbyLighting.Ambient[1] and lobbyAmbientSum >= 1.8 and lobbyAmbientSum <= 2.5, "밝은 로비 Ambient는 밝고 푸른 계열(합 1.8~2.5)이어야 합니다.")
+	check(lobbyLighting.OutdoorAmbient[3] > lobbyLighting.OutdoorAmbient[1] and lobbyLighting.OutdoorAmbient[1] >= 0.6, "밝은 로비 OutdoorAmbient도 밝고 푸른 계열이어야 합니다.")
+	check(lobbyLighting.FogEnd >= 5000, "로비 안개는 사실상 없어야 합니다(FogEnd 5000 이상).")
 	local lobbyAtmosphere: any = Config.Lighting.LobbyAtmosphere
 	check(type(lobbyAtmosphere) == "table", "Lighting.LobbyAtmosphere가 있어야 합니다.")
 	if type(lobbyAtmosphere) == "table" then
 		check(lobbyAtmosphere.Density >= 0 and lobbyAtmosphere.Density <= 1, "LobbyAtmosphere.Density는 0~1이어야 합니다.")
+		check(lobbyAtmosphere.Density <= 0.15, "로비 Atmosphere는 맑고 옅어야 합니다(Density 0.15 이하).")
 		check(lobbyAtmosphere.Offset >= 0 and lobbyAtmosphere.Offset <= 1, "LobbyAtmosphere.Offset은 0~1이어야 합니다.")
 		check(lobbyAtmosphere.Glare >= 0 and lobbyAtmosphere.Glare <= 1, "LobbyAtmosphere.Glare는 0~1이어야 합니다.")
 		check(lobbyAtmosphere.Haze >= 0 and lobbyAtmosphere.Haze <= 4, "LobbyAtmosphere.Haze는 0~4여야 합니다.")
@@ -2904,7 +3173,7 @@ return Config
 
 local Constants = {}
 
-Constants.Version = "0.6.3-phase6"
+Constants.Version = "0.6.4-phase6"
 
 -- ────────────────────────────────────────────────────────────────
 -- Remote 이름
@@ -3053,7 +3322,7 @@ Constants.Attributes = {
 	RespawnRemaining = "Pulse_RespawnRemaining", -- 리스폰까지 남은 시간(초), 살아 있으면 0
 	MapPartRole = "Pulse_MapPartRole", -- GRID 맵 파트 역할 ("Boundary"|"Cover"|"SecondFloor"|"Ramp"|"Railing"|"Pillar"|"Barrier"|"Decor"|"Floor")
 	-- 6단계: 로비 3D 전시 무대
-	LobbyStageRole = "Pulse_LobbyStageRole", -- 로비 무대 파트 역할 ("Floor"|"Wall"|"Tile"|"Trim"|"Pillar"|"Ceiling"|"LightRib"|"CoreBase"|"CoreGlow"|"Core"|"CoreRing"|"Sign"|"Portal"|"PortalGlow"|"PortalPad"|"PortalSign"|"Platform"|"Stage"|"StageFrame"|"Pedestal"|"PedestalGlow"|"Weapon"|"WeaponSign"|"Board"|"Decor")
+	LobbyStageRole = "Pulse_LobbyStageRole", -- 로비 무대 파트 역할 (6.4: "Floor"|"Wall"|"Skylight"|"Ceiling"|"Trim"|"Pillar"|"CoreBase"|"CoreGlow"|"Core"|"CoreRing"|"Sign"|"Portal"|"PortalGlow"|"PortalPad"|"PortalSign"|"Platform"|"Stage"|"StageFrame"|"Pedestal"|"PedestalGlow"|"Case"|"Weapon"|"WeaponSign"|"Board"|"Inlay"|"Decor")
 	-- 6단계 수정(v0.6.2): 로비 광장 포탈(선택 강조)
 	LobbyPortalMode = "Pulse_LobbyPortalMode", -- 포탈 파트가 가리키는 모드 id ("FFA"|"Duel"|"Duo"|"Practice")
 	LobbyPortalSelected = "Pulse_LobbyPortalSelected", -- 지금 선택된 터미널인가(boolean · 발광 패널·발판에 붙음)
@@ -3851,6 +4120,9 @@ export type LobbyWeaponDisplay = {
 export type LobbyConfig = {
 	Center: Vec3,
 	Size: Vec3,
+	AtriumRadius: number,
+	AtriumSegments: number,
+	AtriumWallHeight: number,
 	Spots: { LobbySpot },
 	MaxStageParts: number,
 	MaxLobbyStageParts: number,
@@ -3863,11 +4135,11 @@ export type LobbyConfig = {
 	PortalSelectedTransparency: number,
 	PadIdleTransparency: number,
 	PadSelectedTransparency: number,
-	PortalIdleLightBrightness: number,
-	PortalSelectedLightBrightness: number,
 	CoreLightColor: string,
 	CoreLightRange: number,
 	CoreLightBrightness: number,
+	SignTextColor: string,
+	SignStrokeColor: string,
 	BoardTopCount: number,
 	BoardTitle: string,
 	BoardEmptyWaitingText: string,
@@ -7323,6 +7595,7 @@ local MATERIALS: { [string]: Enum.Material } = {
 	Plastic = Enum.Material.Plastic,
 	Metal = Enum.Material.Metal,
 	Neon = Enum.Material.Neon,
+	Glass = Enum.Material.Glass, -- 6.4: PULSE NEXUS 스카이라이트·무기 진열 케이스
 }
 
 local TEST_ZONE_FOLDER_NAME = "PulseTestZone"
@@ -7558,19 +7831,19 @@ function MapService.buildGridMap(): number
 end
 
 -- ────────────────────────────────────────────────────────────────
--- 6단계 수정(v0.6.3): 실내 3D 에너지 허브 로비 (Workspace.PulseLobbyStage)
---   · Config.Lobby.StageParts로 미래형 실내 허브(다크 슬레이트 홀 104×84·외벽 4면·천장 프레임/조명 리브·기둥·
---     중앙 에너지 코어 + PULSE 로고·4모드 독립 터미널(FFA/Duel/Duo/Practice 연습장 입구)·무기 3종/캐릭터 전시 구역·
---     3D 현황판·바닥 에너지 라인, 104파트)을 만듭니다(GRID 경기장 밖 북쪽).
---   · 단단한 파트(CanCollide=true)는 Config.LobbySolidRoles(Floor · Wall · CoreBase · Platform · Stage · Pedestal)뿐이고,
---     나머지 장식/네온/전시 조형물은 CanCollide=false · CanQuery=false · CanTouch=false · CastShadow=false 입니다.
+-- 6단계 수정(v0.6.4): 밝은 미래형 실내 아트리움 로비 "PULSE NEXUS" (Workspace.PulseLobbyStage)
+--   · Config.Lobby.StageParts로 GRID와 정반대 계열의 밝은 원형 아트리움(지름 116 원형 펄 바닥 · 12각 화이트 외벽 ·
+--     유리 스카이라이트 + 화이트 리브 6 · 중앙 에너지 코어 + 떠 있는 PULSE 흰 간판 · 4모드 독립 홀로그램 키오스크 ·
+--     Glass 진열 케이스 무기 3종 · 링 조명 캐릭터 스테이지 · 동심원 인레이 · 6방향 발광 스트립 · 화살표 · 흰 3D 현황판, 114파트)을 만듭니다.
+--   · 단단한 파트(CanCollide=true)는 Config.LobbySolidRoles(Floor · Wall · Pillar · CoreBase · Platform · Stage · Pedestal)뿐이고,
+--     나머지 장식/네온/유리/전시 조형물은 CanCollide=false · CanQuery=false · CanTouch=false · CastShadow=false 입니다.
 --   · 로비 상태(Idle/Waiting/Returning)일 때만 보이고, 경기 중에는 투명하게 숨깁니다(안내판 SurfaceGui도 끔).
---   · 발광 패널(PortalGlow)에는 PointLight(PortalLight · 모드 색)를, 코어 발광(CoreGlow)에는 PointLight(CoreLight · 시안)를 답니다.
---     선택된 모드의 터미널만 밝게 강조합니다(MapService.setLobbyPortalSelected).
+--   · PointLight는 코어 발광(CoreGlow)의 CoreLight 하나뿐입니다(모바일 부담 최소화 — 밝은 낮 분위기).
+--     터미널 강조는 네온 패널·발판 투명도로 하고, 선택된 모드만 밝게 강조합니다(MapService.setLobbyPortalSelected).
 --   · 안내판 SurfaceGui는 모두 파트의 +Z(Back) 면에 붙습니다: 터미널 안내판 4 · PULSE 로고 1 · 현황판 1 · 이름표 4
---     (캐릭터 전시 + 무기 BLASTER/RAPID/CHARGER). 서쪽 전시 구역 이름표는 Rotation Y = 90으로 홀 안쪽(동쪽)을 향합니다.
+--     (캐릭터 전시 + 무기 BLASTER/RAPID/CHARGER). 6.4부터 간판·이름표는 흰 바탕 + 짙은 글씨(가독성), 현황판 화면만 짙은 남색입니다.
 --   · Cylinder도 Rotation(오일러 각)을 지원합니다: 기본 자세(축 = Y, CFrame.Angles(0,0,90))에 회전을 곱해
---     코어 네온 링을 기울입니다.
+--     코어 네온 링을 기울이고(기울기), Stage_Halo는 Z=-90으로 회전시켜 동쪽을 향하는 수직 원판으로 만듭니다.
 -- ────────────────────────────────────────────────────────────────
 
 local LOBBY_SOLID_ROLES: { [string]: boolean } = {}
@@ -7581,7 +7854,6 @@ end
 type PortalEntry = {
 	GlowPart: BasePart?,
 	PadPart: BasePart?,
-	Light: PointLight?,
 }
 
 local portalEntries: { [string]: PortalEntry } = {}
@@ -7620,7 +7892,8 @@ local function applySurfaceGui(surfaceKind: string, part: BasePart, partSpec: an
 		title.Size = UDim2.fromScale(0.92, 0.52)
 		title.Font = Enum.Font.GothamBlack
 		title.TextScaled = true
-		title.TextColor3 = Color3.fromHex("#F8FAFC")
+		-- 6.4: 흰 안내판 위 짙은 글씨 + 모드 색 외곽선(밝은 아트리움에서 가독성)
+		title.TextColor3 = Color3.fromHex(Config.UI.LobbySignTextColor)
 		title.Text = if portal ~= nil then portal.Title .. "  ·  " .. portal.Code else tostring(partSpec.PortalMode)
 		title.Parent = sg
 		local titleStroke = Instance.new("UIStroke")
@@ -7636,7 +7909,7 @@ local function applySurfaceGui(surfaceKind: string, part: BasePart, partSpec: an
 		tagline.Size = UDim2.fromScale(0.92, 0.3)
 		tagline.Font = Enum.Font.GothamBold
 		tagline.TextScaled = true
-		tagline.TextColor3 = Color3.fromHex(if portal ~= nil then portal.Color else "#CBD5E1")
+		tagline.TextColor3 = Color3.fromHex(Config.UI.LobbySignSubTextColor)
 		tagline.Text = if portal ~= nil then portal.Tagline else ""
 		tagline.Parent = sg
 	elseif surfaceKind == "Pulse" then
@@ -7648,12 +7921,13 @@ local function applySurfaceGui(surfaceKind: string, part: BasePart, partSpec: an
 		title.Size = UDim2.fromScale(0.96, 0.92)
 		title.Font = Enum.Font.GothamBlack
 		title.TextScaled = true
-		title.TextColor3 = Color3.fromHex(Config.UI.LobbyLogoColor)
+		-- 6.4: 흰 간판 위 짙은 하늘색 PULSE 로고 + 하늘빛 외곽선
+		title.TextColor3 = Color3.fromHex(lobby.SignTextColor)
 		title.Text = lobby.SignTitle
 		title.Parent = sg
 		local stroke = Instance.new("UIStroke")
 		stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Contextual
-		stroke.Color = Color3.fromHex(Config.UI.EnergyColor)
+		stroke.Color = Color3.fromHex(lobby.SignStrokeColor)
 		stroke.Thickness = 5
 		stroke.Transparency = 0.1
 		stroke.Parent = title
@@ -7661,20 +7935,20 @@ local function applySurfaceGui(surfaceKind: string, part: BasePart, partSpec: an
 		underline.Name = "PulseUnderline"
 		underline.Position = UDim2.fromScale(0.2, 0.9)
 		underline.Size = UDim2.fromScale(0.6, 0.05)
-		underline.BackgroundColor3 = Color3.fromHex(Config.UI.EnergyColor)
+		underline.BackgroundColor3 = Color3.fromHex(lobby.SignStrokeColor)
 		underline.BackgroundTransparency = 0.1
 		underline.BorderSizePixel = 0
 		underline.Parent = sg
 	elseif surfaceKind == "Label" then
-		-- 6.3 이름표: 큰 글씨(무기 영문 이름 / 캐릭터 전시) + 작은 설명. 다크 글래스 + 네온 강조색.
+		-- 6.4 이름표: 큰 글씨(무기 영문 이름 / 캐릭터 전시) + 작은 설명. 흰 펄 바탕 + 강조색 테두리 + 짙은 글씨.
 		local accentHex = if type(partSpec.AccentColor) == "string" then partSpec.AccentColor else Config.UI.EnergyColor
 		sg.CanvasSize = Vector2.new(420, 140)
 		local backdrop = Instance.new("Frame")
 		backdrop.Name = "LabelBackdrop"
 		backdrop.Position = UDim2.fromScale(0.02, 0.04)
 		backdrop.Size = UDim2.fromScale(0.96, 0.92)
-		backdrop.BackgroundColor3 = Color3.fromHex(Config.UI.LobbyStatusCardColor)
-		backdrop.BackgroundTransparency = 0.1
+		backdrop.BackgroundColor3 = Color3.fromHex(Config.UI.LobbyLabelBackdropColor)
+		backdrop.BackgroundTransparency = 0.05
 		backdrop.BorderSizePixel = 0
 		backdrop.Parent = sg
 		local corner = Instance.new("UICorner")
@@ -7693,7 +7967,7 @@ local function applySurfaceGui(surfaceKind: string, part: BasePart, partSpec: an
 		title.Size = UDim2.fromScale(0.92, 0.54)
 		title.Font = Enum.Font.GothamBlack
 		title.TextScaled = true
-		title.TextColor3 = Color3.fromHex("#F8FAFC")
+		title.TextColor3 = Color3.fromHex(Config.UI.LobbySignTextColor)
 		title.Text = if type(partSpec.Label) == "string" then partSpec.Label else ""
 		title.Parent = backdrop
 		local sub = Instance.new("TextLabel")
@@ -7703,7 +7977,7 @@ local function applySurfaceGui(surfaceKind: string, part: BasePart, partSpec: an
 		sub.Size = UDim2.fromScale(0.92, 0.3)
 		sub.Font = Enum.Font.GothamBold
 		sub.TextScaled = true
-		sub.TextColor3 = Color3.fromHex(accentHex)
+		sub.TextColor3 = Color3.fromHex(Config.UI.LobbySignSubTextColor)
 		sub.Text = if type(partSpec.Sublabel) == "string" then partSpec.Sublabel else ""
 		sub.Parent = backdrop
 	else
@@ -7745,18 +8019,10 @@ local function applySurfaceGui(surfaceKind: string, part: BasePart, partSpec: an
 	return sg
 end
 
--- 6.3: 역할별로 붙이는 PointLight (터미널 발광 패널 = 모드 색 · 코어 발광 = 시안)
+-- 6.4: PointLight는 코어 발광(CoreGlow)에만 1개 붙입니다(CoreLight · 시안).
+--   · 밝은 낮 아트리움에서는 터미널 PointLight가 거의 보이지 않고 모바일 부담만 커지므로, 터미널 강조는 네온 패널·발판 투명도로 합니다.
 local function createLobbyLight(role: string, part: BasePart, partSpec: any, lobby: any): PointLight?
-	if role == "PortalGlow" then
-		local pointLight = Instance.new("PointLight")
-		pointLight.Name = "PortalLight"
-		pointLight.Color = Color3.fromHex(partSpec.Color)
-		pointLight.Range = 18
-		pointLight.Brightness = lobby.PortalIdleLightBrightness
-		pointLight.Enabled = true
-		pointLight.Parent = part
-		return pointLight
-	elseif role == "CoreGlow" then
+	if role == "CoreGlow" then
 		local pointLight = Instance.new("PointLight")
 		pointLight.Name = "CoreLight"
 		pointLight.Color = Color3.fromHex(lobby.CoreLightColor)
@@ -7791,7 +8057,7 @@ function MapService.buildLobbyStage(): number
 		local part = Instance.new("Part")
 		part.Name = partSpec.Name
 		part.Anchored = true
-		-- 단단한 파트(Floor·Wall·CoreBase·Platform·Stage·Pedestal)만 충돌합니다. 장식·네온·전시 조형물은 판정/그림자에 영향 없음.
+		-- 단단한 파트(Floor·Wall·Pillar·CoreBase·Platform·Stage·Pedestal)만 충돌합니다. 장식·네온·유리·전시 조형물은 판정/그림자에 영향 없음.
 		local solid = LOBBY_SOLID_ROLES[partSpec.Role] == true
 		part.CanCollide = solid
 		if not solid then
@@ -7846,11 +8112,10 @@ function MapService.buildLobbyStage(): number
 			part:SetAttribute(Constants.Attributes.LobbyPortalMode, partSpec.PortalMode)
 			CollectionService:AddTag(part, Constants.Tags.LobbyPortal)
 			local portalModeId: string = partSpec.PortalMode
-			local entry: PortalEntry = portalEntries[portalModeId] or { GlowPart = nil, PadPart = nil, Light = nil }
+			local entry: PortalEntry = portalEntries[portalModeId] or { GlowPart = nil, PadPart = nil }
 			portalEntries[portalModeId] = entry
 			if partSpec.Role == "PortalGlow" then
 				entry.GlowPart = part
-				entry.Light = light
 			elseif partSpec.Role == "PortalPad" then
 				entry.PadPart = part
 			end
@@ -7876,22 +8141,22 @@ function MapService.buildLobbyStage(): number
 	MapService.setLobbyPortalSelected(Config.DefaultMode)
 
 	print(
-		"[PulseServer] MapService: 실내 허브 로비 생성 — 파트 "
+		"[PulseServer] MapService: PULSE NEXUS 밝은 아트리움 로비 생성 — 파트 "
 			.. tostring(created)
 			.. "개(단단함 "
 			.. tostring(solidCount)
-			.. " · 바닥 "
+			.. " · 원형 바닥 "
 			.. tostring(roleCounts["Floor"] or 0)
-			.. " · 외벽 "
+			.. " · 원주 외벽 "
 			.. tostring(roleCounts["Wall"] or 0)
-			.. " · 타일 "
-			.. tostring(roleCounts["Tile"] or 0)
+			.. " · 스카이라이트 "
+			.. tostring(roleCounts["Skylight"] or 0)
+			.. " · 천장 리브 "
+			.. tostring(roleCounts["Ceiling"] or 0)
 			.. " · 네온 트림 "
 			.. tostring(roleCounts["Trim"] or 0)
 			.. " · 기둥 "
 			.. tostring(roleCounts["Pillar"] or 0)
-			.. " · 천장 "
-			.. tostring((roleCounts["Ceiling"] or 0) + (roleCounts["LightRib"] or 0))
 			.. " · 코어 "
 			.. tostring((roleCounts["CoreBase"] or 0) + (roleCounts["CoreGlow"] or 0) + (roleCounts["Core"] or 0) + (roleCounts["CoreRing"] or 0))
 			.. " · 터미널 구조 "
@@ -7904,6 +8169,8 @@ function MapService.buildLobbyStage(): number
 			.. tostring(roleCounts["PortalSign"] or 0)
 			.. " · 전시 무기 "
 			.. tostring(roleCounts["Weapon"] or 0)
+			.. " · 유리 케이스 "
+			.. tostring(roleCounts["Case"] or 0)
 			.. " · 페데스탈 "
 			.. tostring(roleCounts["Pedestal"] or 0)
 			.. " · 캐릭터 스테이지 "
@@ -7912,9 +8179,11 @@ function MapService.buildLobbyStage(): number
 			.. tostring(roleCounts["WeaponSign"] or 0)
 			.. " · 현황판 "
 			.. tostring(roleCounts["Board"] or 0)
-			.. " · 바닥 라인/장식 "
+			.. " · 바닥 인레이 "
+			.. tostring(roleCounts["Inlay"] or 0)
+			.. " · 스트립/화살표/림 "
 			.. tostring(roleCounts["Decor"] or 0)
-			.. ") + SurfaceGui 안내판 (홀 중심 "
+			.. ") + SurfaceGui 안내판 (아트리움 중심 "
 			.. tostring(lobby.Center.X)
 			.. ", "
 			.. tostring(lobby.Center.Y)
@@ -7927,7 +8196,7 @@ function MapService.buildLobbyStage(): number
 	return created
 end
 
--- 로비 광장 보이기/숨기기 (로비 상태에서만 보임). 파트를 다시 만들지 않고 투명도·조명·안내판만 바꿉니다.
+-- 로비 아트리움 보이기/숨기기 (로비 상태에서만 보임). 파트를 다시 만들지 않고 투명도·조명·안내판만 바꿉니다.
 function MapService.setLobbyStageVisible(visible: boolean): ()
 	lobbyStageVisible = visible
 	for _, entry in lobbyStageEntries do
@@ -7948,7 +8217,7 @@ function MapService.setLobbyStageVisible(visible: boolean): ()
 	end
 end
 
--- 6.2: 선택된 모드의 포탈만 밝게 강조합니다(발광 패널·발판 투명도 ↓, PointLight 밝기 ↑, 속성 LobbyPortalSelected).
+-- 6.4: 선택된 모드의 터미널만 밝게 강조합니다(네온 패널·발판 투명도 ↓, 속성 LobbyPortalSelected).
 --   · 포탈 진입(걷기)은 이 선택 상태만 바꿉니다 — 매치 자동 시작 없음.
 function MapService.setLobbyPortalSelected(modeId: string?): boolean
 	local lobby = Config.Lobby
@@ -7965,10 +8234,6 @@ function MapService.setLobbyPortalSelected(modeId: string?): boolean
 			padPart.Transparency = if selected then lobby.PadSelectedTransparency else lobby.PadIdleTransparency
 			padPart:SetAttribute(Constants.Attributes.LobbyPortalSelected, selected)
 		end
-		local light = entry.Light
-		if light ~= nil then
-			light.Brightness = if selected then lobby.PortalSelectedLightBrightness else lobby.PortalIdleLightBrightness
-		end
 	end
 	return modeId ~= nil
 end
@@ -7977,7 +8242,7 @@ function MapService.getSelectedLobbyPortal(): string?
 	return selectedPortalMode
 end
 
--- 6.3: 로비(미래형 실내 블루/시안 네온 조명 + 은은한 안개) ↔ 매치(기존 GRID 아레나 조명) 전환.
+-- 6.4: 로비(PULSE NEXUS 한낮의 밝은 아트리움 조명 + 맑은 하늘빛 안개) ↔ 매치(기존 GRID 아레나 조명) 전환.
 --   · Lighting 서비스가 없는 환경(테스트 스텁 등)에서는 pcall로 조용히 건너뜁니다.
 --   · 로비에서는 Atmosphere(PulseLobbyAtmosphere)를 만들어 켜고, 매치에서는 제거합니다.
 function MapService.setLobbyLighting(lobbyVisible: boolean): boolean
@@ -16362,6 +16627,8 @@ return InputController
 	PULSE · LobbyController (Client / StarterPlayerScripts.PulseClient.LobbyController)
 	────────────────────────────────────────────────────────────────────────
 	6단계 수정(v0.6.3-phase6): 로비를 "미래형 실내 3D 에너지 허브"에 맞춰 파랑/청록 네온 테두리 다크 글래스 UI로 재디자인했습니다.
+	6단계 수정(v0.6.4-phase6): 3D 로비는 밝은 화이트·펄 아트리움 "PULSE NEXUS"로 바뀌었지만, 화면이 하얗게 씻기지 않도록
+	이 오버레이(다크 글래스 + 파랑/청록 네온 테두리 · 기능·문구·배치 규칙)는 그대로 유지합니다.
 
 	화면 구성 (최대한 가벼운 오버레이 — 가운데 3D 홀과 에너지 코어를 가리지 않습니다)
 	  · 상단 왼쪽 PULSE 로고 배지(LogoBadge — 컴팩트 다크 글래스 + 시안 네온 테두리)
